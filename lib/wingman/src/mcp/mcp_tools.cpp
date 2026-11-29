@@ -1,6 +1,7 @@
-// MCP tools 实现（7 个）。零平台宏于调用面：平台差异只出现在
-// screen_shot 的 vision 编译分支与生产单例的运行时降级（Linux 无 UIA
-// 工厂 → 明确报不支持）。Windows CI（codecov 唯一数据源）整文件编译。
+// MCP tools implementation (7 tools). No platform macros at the call surface: platform
+// differences appear only in screen_shot's vision build branch and in the runtime fallback of the
+// production singleton (no UIA factory on Linux -> explicit "not supported" error). Windows CI
+// (the sole codecov data source) compiles this whole file.
 #include "wingman/mcp/mcp_tools.hpp"
 
 #include "wingman/process.hpp"
@@ -31,7 +32,7 @@ namespace wingman::mcp {
 
 namespace {
 
-// ========== 公共形状 ==========
+// ========== Common shapes ==========
 
 nlohmann::json textContent(const nlohmann::json& payload) {
     return {{"type", "text"}, {"text", payload.dump()}};
@@ -50,7 +51,8 @@ nlohmann::json errorResult(const std::string& message) {
 
 // ========== UIA ==========
 
-// UIARole → 字符串（全枚举；仓库无现成 helper，LLM 消费面要名字不要整数）。
+// UIARole -> string (full enumeration; the repo has no ready-made helper, and the LLM consumer
+// wants names, not integers).
 const char* roleToString(UIARole role) {
     switch (role) {
         case UIARole::Unknown: return "Unknown";
@@ -78,7 +80,8 @@ const char* roleToString(UIARole role) {
     return "Unknown";
 }
 
-// 字符串 → UIARole（uia_find 的 role 入参；未知名 → Unknown 交由调用方报错）。
+// String -> UIARole (the role parameter of uia_find; an unknown name maps to Unknown and the
+// caller reports the error).
 UIARole roleFromString(const std::string& name) {
     static const std::map<std::string, UIARole> table = {
         {"Unknown", UIARole::Unknown},
@@ -107,9 +110,10 @@ UIARole roleFromString(const std::string& name) {
     return it != table.end() ? it->second : UIARole::Unknown;
 }
 
-// UIA 元素句柄注册表（misc_modules.cpp 同款先例：int handle 从 1 自增，
-// 0 无效）。MCP 会话内单线程（McpServer::run 单线程前提），注册表无锁、
-// 只增不减——进程生命周期与 server 一致，泄漏量以会话查询过的元素数为上界。
+// UIA element handle registry (same pattern as misc_modules.cpp: int handles increment from 1,
+// 0 is invalid). The MCP session is single-threaded (McpServer::run's single-thread premise), so
+// the registry is lock-free and grows only -- its lifetime matches the process and the server, and
+// the leaked amount is bounded by the number of elements queried in a session.
 std::map<int, std::shared_ptr<IUIAElement>>& elementRegistry() {
     static std::map<int, std::shared_ptr<IUIAElement>> registry;
     return registry;
@@ -137,7 +141,7 @@ nlohmann::json boundsToJson(const Rect& bounds) {
     };
 }
 
-// 元素 JSON 键沿用 misc_modules uia 模块口径（+handle / role 名字化）。
+// Element JSON keys follow the misc_modules uia module convention (plus handle / role as a name).
 nlohmann::json elementToJson(const std::shared_ptr<IUIAElement>& element,
                              bool withHandle, int depth = 0) {
     const auto info = element->getInfo();
@@ -167,8 +171,9 @@ nlohmann::json elementToJson(const std::shared_ptr<IUIAElement>& element,
     return node;
 }
 
-// 解析 UIA 后端：注入优先（测试 mock），生产走 wingman::uia() 门面（懒初始
-// 化幂等；Linux 工厂返回 nullptr → initialize false → 明确报不支持）。
+// Resolves the UIA backend: injected instance first (test mock), production goes through the
+// wingman::uia() facade (lazy init is idempotent; the Linux factory returns nullptr ->
+// initialize false -> explicit "not supported" error).
 bool resolveUia(const ToolContext& ctx, std::string& error) {
     if (ctx.uiaManager != nullptr) {
         return true;
@@ -209,7 +214,8 @@ nlohmann::json uiaTreeTool(const ToolContext& ctx, const nlohmann::json& args) {
         return errorResult(error);
     }
 
-    // window 缺省 = 前台窗口；给了标题找不到 = 明确错误（不静默换前台）。
+    // Default window = the foreground window; a given title that cannot be found = explicit error
+    // (never silently switch to the foreground).
     WindowHandle hwnd = 0;
     if (args.contains("window") && args.at("window").is_string()) {
         const auto title = args.at("window").get<std::string>();
@@ -223,7 +229,7 @@ nlohmann::json uiaTreeTool(const ToolContext& ctx, const nlohmann::json& args) {
 
     const auto root = elementFromWindow(ctx, hwnd);
     if (!root) {
-        // 无元素是正常空结果（该窗口无 UIA 树），不是错误。
+        // No element is a normal empty result (that window has no UIA tree), not an error.
         return textResult({{"window", hwnd}, {"elements", nlohmann::json::array()}});
     }
     return textResult({{"window", hwnd},
@@ -257,7 +263,8 @@ nlohmann::json uiaFindTool(const ToolContext& ctx, const nlohmann::json& args) {
         }
         selector.withRole(role);
     }
-    // 空选择器 = 全量匹配 ≈ 整棵桌面树倒给 LLM——明确拒绝。
+    // An empty selector = match everything ~ dump the entire desktop tree to the LLM -- explicitly
+    // rejected.
     if (selector.name.empty() && selector.id.empty() && selector.className.empty() &&
         selector.text.empty() && role == UIARole::Unknown) {
         return errorResult("at least one criterion is required: name/id/className/role/text");
@@ -265,7 +272,8 @@ nlohmann::json uiaFindTool(const ToolContext& ctx, const nlohmann::json& args) {
 
     nlohmann::json matches = nlohmann::json::array();
     if (role != UIARole::Unknown) {
-        // 角色可枚举：findAllByRole（后端唯一的多元素查询面）+ 选择器过滤。
+        // Roles are enumerable: findAllByRole (the backend's only multi-element query surface)
+        // plus selector filtering.
         for (const auto& element : findAllByRole(ctx, role)) {
             if (element && selector.matches(element->getInfo())) {
                 matches.push_back(elementToJson(element, /*withHandle=*/true));
@@ -279,7 +287,8 @@ nlohmann::json uiaFindTool(const ToolContext& ctx, const nlohmann::json& args) {
     return textResult({{"elements", std::move(matches)}});
 }
 
-// click 定位顺序：handle → name/id 选择器。失败明确报错，绝不静默转坐标。
+// click resolution order: handle -> name/id selector. Failures report explicit errors and never
+// silently fall back to coordinates.
 nlohmann::json uiaClickTool(const ToolContext& ctx, const nlohmann::json& args) {
     std::string error;
     if (!resolveUia(ctx, error)) {
@@ -368,7 +377,7 @@ nlohmann::json uiaActionTool(const ToolContext& ctx, const nlohmann::json& args)
 
 nlohmann::json screenShotTool(const ToolContext& /*ctx*/, const nlohmann::json& args) {
 #ifdef WINGMAN_ENABLE_VISION
-    // region: [x, y, width, height]；缺省 = 全屏（主显示器边界）。
+    // region: [x, y, width, height]; default = full screen (primary monitor bounds).
     Rect region = Screen::getScreenBounds();
     if (args.contains("region") && args.at("region").is_array() &&
         args.at("region").size() == 4) {
@@ -397,7 +406,8 @@ nlohmann::json screenShotTool(const ToolContext& /*ctx*/, const nlohmann::json& 
     }
     const std::vector<uint8_t> bytes(jpegBuffer.begin(), jpegBuffer.end());
 
-    // MCP image content block（客户端可直接渲染）+ text 元数据（结构化消费面）。
+    // MCP image content block (directly renderable by clients) + text metadata (structured
+    // consumer surface).
     return {
         {"content", nlohmann::json::array({
             {{"type", "image"},
@@ -432,8 +442,9 @@ nlohmann::json inputClickTool(const ToolContext& ctx, const nlohmann::json& args
     if (input == nullptr) {
         return errorResult("input backend unavailable");
     }
-    // 共享单例可能已被进程内其他链路初始化；重复 initialize 会替换底层
-    // display 连接（X11 泄漏），BackendInfo.isInitialized 先探再 init。
+    // The shared singleton may already be initialized by another path in the process; calling
+    // initialize again replaces the underlying display connection (an X11 leak), so probe
+    // BackendInfo.isInitialized first, then init.
     if (!input->getBackendInfo().isInitialized && !input->initialize({})) {
         return errorResult("input backend initialization failed (no display?)");
     }
@@ -448,7 +459,8 @@ nlohmann::json inputClickTool(const ToolContext& ctx, const nlohmann::json& args
 
 // ========== script_run ==========
 
-// 临时脚本文件 RAII（进程级唯一名，掺 pid 防并行互踩）。
+// RAII for the temporary script file (process-wide unique name, includes the pid to avoid
+// collisions between parallel runs).
 class TempScriptFile {
 public:
     TempScriptFile(const std::string& code, const char* extension) {
@@ -498,13 +510,14 @@ nlohmann::json scriptRunTool(const ToolContext& ctx, const nlohmann::json& args)
         return errorResult("failed to write temp script file");
     }
 
-    // 局部 manager：会话隔离（脚本名/输出回调/env 不与其它链路共享）；
-    // ctx.scriptManager 非空时用注入实例（测试缝）。
+    // Local manager: session isolation (script names / output callback / env are not shared with
+    // other paths); uses the injected instance when ctx.scriptManager is non-null (test seam).
     ScriptManager localManager;
     ScriptManager& manager =
         ctx.scriptManager != nullptr ? *ctx.scriptManager : localManager;
-    // Lua 引擎由宿主进程注册（wingman-agent main / 测试 SetUp），lib 编译期
-    // 不可见——运行时探测，未注册给明确错误而非哑失败。
+    // The Lua engine is registered by the host process (wingman-agent main / test SetUp) and is
+    // not visible to lib at compile time -- detect it at runtime; if unregistered, report an
+    // explicit error instead of failing silently.
     const auto& languages = manager.getAvailableLanguages();
     if (std::find(languages.begin(), languages.end(), "lua") == languages.end()) {
         return errorResult("script engine unavailable (no lua engine registered)");
@@ -519,7 +532,7 @@ nlohmann::json scriptRunTool(const ToolContext& ctx, const nlohmann::json& args)
     const std::string scriptName = "__mcp__:" + file.path().filename().string();
     ScriptConfig config;
     config.name = scriptName;
-    config.sandboxed = true; // MCP 面向 LLM：默认沙箱（与 CLI script 命令同口径）
+    config.sandboxed = true; // MCP faces an LLM: sandbox by default (same as the CLI script command)
     config.timeoutMs = timeoutMs;
     if (!manager.loadScript(scriptName, file.path().string(), config)) {
         return errorResult("failed to load script");
@@ -531,8 +544,9 @@ nlohmann::json scriptRunTool(const ToolContext& ctx, const nlohmann::json& args)
         {"output", output},
     };
     if (!ok && info && !info->lastError.empty()) {
-        payload["error"] = info->lastError; // 超时/脚本异常文案（协作停止语义见
-                                            // script_manager.cpp 超时收尾）
+        payload["error"] = info->lastError; // timeout / script exception text (for cooperative-stop
+                                            // semantics see the timeout wrap-up in
+                                            // script_manager.cpp)
     }
     manager.unloadScript(scriptName);
     return textResult(std::move(payload));

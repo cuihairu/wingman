@@ -229,3 +229,6 @@
 - [x] 剩余缺口如实记录（不硬凑）（2026-11-15 复核：缺口逐文件已记载、本轮 92.1% 为本地 Linux 口径天花板，条目闭环）：clipboard.cpp 58% 的缺口全部是 NullClipboard（TU-private 空实现，仅在平台工厂返回空时装配，X11 工厂永不下空 → 本地不可达）；crypt.cpp 75% 缺 79 行（Base64/HMAC 大量错误分支矩阵，属历史基线非本轮点名短板）；其余 <95% 文件（ui_automation.cpp 80%、hotkey.cpp 83%、update.cpp 86% 等）为平台/网络错误路径长尾。本轮 92.1% 是本地 Linux 口径的天花板；codecov（Windows 视图）预计显著更高（script/modules 点名三件均已 87%+，本地 96%/93%/87%）。
 
 
+
+- [x] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-001（第一批：lib/wingman 根层 40 文件 + CMakeLists.txt/version.hpp.in，CJK 归零；core_tests 2385 跑/2287 过/0 失败/97 环境跳过，平台边界门绿；commit `i18n: translate lib/wingman/ batch 1`）
+- [ ] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-002

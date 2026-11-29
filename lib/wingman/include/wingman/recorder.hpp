@@ -34,7 +34,7 @@ struct RecordedEvent {
     int delay;             // Delay time
 };
 
-// RecordedEventType → 事件载荷字符串（macro.recorded 事件用）
+// RecordedEventType → event payload string (used by macro.recorded events)
 inline const char* recordedEventTypeName(RecordedEventType type) {
     switch (type) {
         case RecordedEventType::MouseMove:  return "mouse_move";
@@ -50,19 +50,19 @@ inline const char* recordedEventTypeName(RecordedEventType type) {
     return "unknown";
 }
 
-// 宏状态事件统一分发到 wingman.event（source "macro"）：三平台 recorder 实现
-// 共用此内联助手，避免逐文件重复 emit 代码。state ∈ idle/recording/paused/
-// playing/stopped。注意 emit 同步执行订阅者回调——状态点由脚本调用线程或其
-// 内部工作线程触发，脚本侧非线程安全 callable 同受 systemwatch 同款约束。
+// Macro state events are dispatched uniformly to wingman.event (source "macro"): all three platform recorder
+// implementations share this inline helper to avoid duplicating emit code in each file. state ∈ idle/recording/paused/
+// playing/stopped. Note emit runs subscriber callbacks synchronously — state points are triggered by the script calling
+// thread or its internal worker thread, and non-thread-safe script-side callables have the same constraints as systemwatch.
 inline void emitMacroState(const char* state) {
     EventHub::instance().emit("macro.state", {{"state", state}}, "macro");
 }
 
-// Macro recorder：事件存取/去重/导出/回放等平台无关逻辑统一在 src/recorder.cpp
-// （三平台实现曾各自复制一份且已漂移：win32/cocoa 锁内快照、x11 无锁直读）。
-// 平台采集（Win 低层钩子线程 / Linux XRecord / macOS 事件 tap）与平台态收在
-// Impl，由 src/platform/{win,linux,mac}/*_recorder.cpp 给出完整定义，头文件
-// 零平台宏（平台边界守卫 allowlist 末项）。
+// Macro recorder: platform-independent logic for event storage/deduplication/export/playback is unified in src/recorder.cpp
+// (the three platform implementations once each had their own copies and had drifted: win32/cocoa snapshot under lock,
+// x11 unlocked direct reads). Platform capture (Win low-level hook thread / Linux XRecord / macOS event tap) and
+// platform state live in Impl, fully defined in src/platform/{win,linux,mac}/*_recorder.cpp; the header contains
+// no platform macros (last entry in the platform boundary guard allowlist).
 class MacroRecorder {
 public:
     MacroRecorder();
@@ -71,7 +71,7 @@ public:
     MacroRecorder(const MacroRecorder&) = delete;
     MacroRecorder& operator=(const MacroRecorder&) = delete;
 
-    // Start/Stop recording（平台采集：装/卸钩子、事件 tap、XRecord context）
+    // Start/Stop recording (platform capture: install/remove hooks, event tap, XRecord context)
     void start();
 
     // Stop recording
@@ -106,20 +106,20 @@ public:
     uint64_t getStartTime() const { return m_startTime; }
 
 private:
-    // 拷贝一份事件快照（带锁），供 const 方法在锁外做 I/O / 回放
+    // Take a snapshot copy of the events (under lock) for const methods to do I/O / playback outside the lock
     std::vector<RecordedEvent> getEventsSnapshot() const;
 
     std::vector<RecordedEvent> m_events;
     std::atomic<bool> m_recording{false};
     std::atomic<bool> m_paused{false};
     uint64_t m_startTime{0};
-    // 保护 m_events（hook 线程写，其它线程读/写）。
+    // Protects m_events (written by the hook thread, read/written by other threads).
     mutable std::mutex m_eventMutex;
 
-    // 平台态与平台采集逻辑（钩子句柄/线程、XRecord context、事件 tap 等）。
-    // 完整类型只在平台实现文件可见，构造/析构亦随平台文件（unique_ptr 析构
-    // 需完整类型）；事件回调经公有 API（isRecording/recordEvent 等）回访，
-    // Impl 不需要友元。
+    // Platform state and platform capture logic (hook handles/thread, XRecord context, event tap, etc.).
+    // The complete type is visible only in the platform implementation files; construction/destruction live there too
+    // (unique_ptr destruction needs the complete type). Event callbacks come back through the public API
+    // (isRecording/recordEvent etc.), so Impl does not need to be a friend.
     struct Impl;
     std::unique_ptr<Impl> m_impl;
 };

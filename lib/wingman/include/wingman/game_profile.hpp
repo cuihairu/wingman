@@ -150,7 +150,7 @@ public:
     // Create default profile template (pure: does not register)
     GameProfile createTemplate(const std::string& gameName) const;
 
-    // Create a template AND register it（供脚本 API 使用，返回 id；已存在则返回空串）
+    // Create a template AND register it (for the script API; returns the id, or an empty string if it already exists)
     std::string createProfileTemplate(const std::string& gameName);
 
 private:

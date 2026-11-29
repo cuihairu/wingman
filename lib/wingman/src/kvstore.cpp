@@ -1,6 +1,6 @@
 #include "wingman/kvstore.hpp"
 
-#include <algorithm>  // std::remove_if（显式包含，不依赖传递包含）
+#include <algorithm>  // std::remove_if (included explicitly, no reliance on transitive includes)
 #include <unordered_map>
 #include <list>
 #include <mutex>
@@ -86,7 +86,7 @@ public:
     bool saveToSqlite(const std::string& filepath) {
         sqlite3* raw = nullptr;
         if (sqlite3_open(filepath.c_str(), &raw) != SQLITE_OK) {
-            // sqlite 失败时 handle 仍非空（供取错误信息），必须关闭（LSan 实测泄漏）
+            // On sqlite failure the handle is still non-null (available for error details) and must be closed (leak seen with LSan)
             if (raw) sqlite3_close(raw);
             return false;
         }
@@ -122,7 +122,7 @@ public:
     bool loadFromSqlite(const std::string& filepath) {
         sqlite3* raw = nullptr;
         if (sqlite3_open(filepath.c_str(), &raw) != SQLITE_OK) {
-            // sqlite 失败时 handle 仍非空（供取错误信息），必须关闭（LSan 实测泄漏）
+            // On sqlite failure the handle is still non-null (available for error details) and must be closed (leak seen with LSan)
             if (raw) sqlite3_close(raw);
             return false;
         }

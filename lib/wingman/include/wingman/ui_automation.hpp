@@ -132,15 +132,19 @@ public:
     virtual bool isValid() const = 0;
     virtual UIAElementInfo getInfo() const = 0;
 
-    // Plan 6: 新增接口
+    // Plan 6: new interfaces
     virtual std::vector<std::shared_ptr<IUIAElement>> getChildren() = 0;
     virtual std::shared_ptr<IUIAElement> getParent() = 0;
 
-    // 编程选中：可选中项 Select（SelectionItem）；容器返回首个选中子项（Selection）
+    // Programmatic selection: selectable items implement the Select pattern
+    // (SelectionItem); containers return their first selected child
+    // (Selection).
     virtual bool select() = 0;
     virtual std::shared_ptr<IUIAElement> getSelection() = 0;
 
-    // 右键点击：UIA 无对应 pattern，落在元素中心发右键（win SendInput / mac AXShowMenu）
+    // Right-click: UIA has no corresponding pattern; fall back to a right
+    // mouse button down/up at the element center (win SendInput / mac
+    // AXShowMenu).
     virtual bool rightClick() = 0;
     virtual bool expand() = 0;
     virtual bool collapse() = 0;
@@ -162,12 +166,13 @@ public:
     virtual std::shared_ptr<IUIAElement> getElementFromPoint(const Point& point) = 0;
     virtual std::shared_ptr<IUIAElement> findElement(const UIASelector& selector) = 0;
 
-    // Plan 6: 新增接口
+    // Plan 6: new interfaces
     virtual std::shared_ptr<IUIAElement> getElementFromWindow(uint64_t hwnd) = 0;
     virtual std::vector<std::shared_ptr<IUIAElement>> findAllByRole(UIARole role) = 0;
     virtual std::shared_ptr<IUIAElement> waitForElement(const UIASelector& selector, int timeoutMs) = 0;
 
-    // Plan 6 Phase 2: 事件监听接口（返回 listenerId，0=注册失败）
+    // Plan 6 Phase 2: event-listener interfaces (returns listenerId; 0 =
+    // registration failure)
     using UIAEventCallback = std::function<void(std::shared_ptr<IUIAElement>)>;
     virtual uint64_t addPropertyChangedListener(const UIASelector& selector, UIAEventCallback cb) = 0;
     virtual uint64_t addStructureChangedListener(const UIASelector& selector, UIAEventCallback cb) = 0;
@@ -182,7 +187,8 @@ public:
  */
 class UIAutomation {
 public:
-    // 门面层别名，复用 IUIAManager 的回调类型，便于门面方法直接使用 UIAEventCallback 名称
+    // Facade-layer alias reusing IUIAManager's callback type so facade methods
+    // can use the UIAEventCallback name directly.
     using UIAEventCallback = IUIAManager::UIAEventCallback;
 
     UIAutomation();
@@ -199,17 +205,18 @@ public:
     std::shared_ptr<IUIAElement> getFocusedElement();
     std::shared_ptr<IUIAElement> getElementFromPoint(int x, int y);
 
-    // Plan 6: 新增门面方法
+    // Plan 6: new facade methods
     std::shared_ptr<IUIAElement> fromWindow(uint64_t hwnd);
     std::vector<std::shared_ptr<IUIAElement>> findAllByRole(UIARole role);
     std::shared_ptr<IUIAElement> waitForName(const std::string& name, int timeoutMs);
 
-    // Plan 6 Phase 3: 等待类接口（选选择器 / 按 ID / 按角色；超时返回 nullptr）
+    // Plan 6 Phase 3: wait-style interfaces (by selector / by ID / by role;
+    // returns nullptr on timeout).
     std::shared_ptr<IUIAElement> waitFor(const UIASelector& selector, int timeoutMs);
     std::shared_ptr<IUIAElement> waitForId(const std::string& id, int timeoutMs);
     std::shared_ptr<IUIAElement> waitForRole(UIARole role, int timeoutMs);
 
-    // Plan 6 Phase 2: 事件监听门面方法
+    // Plan 6 Phase 2: event-listener facade methods
     uint64_t addPropertyChangedListener(const UIASelector& selector, UIAEventCallback cb);
     uint64_t addStructureChangedListener(const UIASelector& selector, UIAEventCallback cb);
     bool removeEventListener(uint64_t listenerId);

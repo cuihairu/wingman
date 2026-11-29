@@ -50,25 +50,27 @@ struct ScriptConfig {
 enum class ScriptState {
 	unloaded,
 	loaded,
-	starting,   // 正在启动（初始化引擎）
+	starting,   // Starting up (initializing the engine)
 	running,
 	paused,
-	stopping,   // 正在停止
-	completed,  // 正常完成
+	stopping,   // Stopping
+	completed,  // Completed normally
 	error
 };
 
-// 执行统计（进程内累计，不持久化）。口径：runCount 在运行启动时计数
-// （含超时/停止/被超越的运行）；successCount/failCount 只在终局归属本代时
-// 计数（用户主动 stop 不计成败；失败=执行失败/超时/线程启动失败）；
-// 耗时只对走到成败终局的运行累计。
+// Execution statistics (accumulated in-process, not persisted). Semantics:
+// runCount counts at run start (including runs that timed out / were stopped /
+// superseded); successCount/failCount count only when the final outcome is
+// attributed to the current generation (a user-initiated stop counts as neither
+// success nor failure; failure = execution failure / timeout / thread start
+// failure); duration accumulates only for runs that reach a final outcome.
 struct ScriptStats {
 	uint64_t runCount = 0;
 	uint64_t successCount = 0;
 	uint64_t failCount = 0;
 	uint64_t lastDurationMs = 0;
 	uint64_t totalDurationMs = 0;
-	uint64_t lastRunAt = 0;  // 最近一次运行启动时刻（epoch ms）
+	uint64_t lastRunAt = 0;  // Start time of the most recent run (epoch ms)
 };
 
 // Script info
@@ -80,28 +82,35 @@ struct ScriptInfo {
 	uint64_t lastLoaded = 0;
 	ScriptStats stats;
 
-	// 协作停止请求：stopScript 置位，runScriptInternal 的等待循环在
-	// m_mutex 之外轮询（故必须是 atomic）。atomic 不可拷贝，这里显式按
-	// 当前值复制以保住 ScriptInfo 的值语义（getAllScriptInfos 仍可拷贝）。
+	// Cooperative stop request: set by stopScript; the wait loop in
+	// runScriptInternal polls it outside m_mutex (hence it must be atomic).
+	// atomic is not copyable, so copy the current value explicitly here to
+	// preserve ScriptInfo's value semantics (getAllScriptInfos still copies).
 	std::atomic<bool> stopRequested{false};
 
-	// 运行代号：每次进入新的执行（runScriptInternal 首个加锁段）自增。
-	// 供等待线程收尾时判断自己是否已被更新的运行「超越」（reload 对执行中
-	// 脚本 stop 后立即重启即产生两代并存），被超越时不写状态、不动引擎。
+	// Run generation: incremented each time a new execution begins (first
+	// locked section of runScriptInternal). Lets a finishing wait thread tell
+	// whether it has been superseded by a newer run (reload on a running
+	// script stops it and immediately restarts, producing two coexisting
+	// generations); when superseded, do not write state or touch the engine.
 	uint32_t runGeneration = 0;
 
 	// Language-agnostic script engine instance
-	// shared_ptr：执行线程与 ScriptManager 共享持有——runScript 超时 detach
-	// 后线程继续跑完脚本，manager 侧必须能先释放引用（否则下次运行会与
-	// detached 线程并发复用同一引擎）
+	// shared_ptr: co-owned by the execution thread and ScriptManager — after
+	// runScript times out and detaches, the thread keeps running the script to
+	// completion, so the manager side must be able to drop its reference first
+	// (otherwise the next run would reuse the same engine concurrently with
+	// the detached thread)
 	std::shared_ptr<script::IScriptEngine> engine;
 	std::string language;
 
 	// Script stored data
 	std::unordered_map<std::string, std::string> data;
 
-	// atomic 成员使隐式拷贝被删除；显式给出拷贝构造（按值复制 stopRequested），
-	// 用户声明的拷贝构造同时抑制隐式移动——右值初始化回落到拷贝，保持值语义
+	// The atomic member deletes the implicit copy; an explicit copy constructor
+	// is provided (copies stopRequested by value), and the user-declared copy
+	// constructor also suppresses the implicit move — rvalue initialization
+	// falls back to copy, preserving value semantics
 	ScriptInfo() = default;
 	ScriptInfo(const ScriptInfo& other)
 		: config(other.config),

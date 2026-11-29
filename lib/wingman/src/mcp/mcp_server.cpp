@@ -6,8 +6,8 @@ namespace wingman::mcp {
 
 namespace {
 
-// 供回显的已知协议版本（本地 @modelcontextprotocol/sdk 2026.8.31
-// SUPPORTED_PROTOCOL_VERSIONS 核对；首项 = 服务端最新，协商失败回退项）。
+// Known protocol versions for echo-back (checked against local @modelcontextprotocol/sdk 2026.8.31
+// SUPPORTED_PROTOCOL_VERSIONS; first entry = server latest, fallback when negotiation fails).
 constexpr const char* kSupportedVersions[] = {
     "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05",
 };
@@ -31,7 +31,7 @@ nlohmann::json resultFrame(const nlohmann::json& id, nlohmann::json result) {
     };
 }
 
-// CallToolResult 文本块：tool 返回结构化 JSON 一律包成 text（LLM 消费面统一）。
+// CallToolResult text block: structured JSON returned by a tool is always wrapped as text (uniform LLM-facing surface).
 nlohmann::json textContent(const nlohmann::json& payload) {
     return {{"type", "text"}, {"text", payload.dump()}};
 }
@@ -53,7 +53,8 @@ McpServer::McpServer(std::string serverName, std::string serverVersion,
 nlohmann::json McpServer::handleInitialize(const nlohmann::json& request) {
     const auto& params = request.value("params", nlohmann::json::object());
     const auto requested = params.value("protocolVersion", "");
-    // 回显受支持版本；未知/缺失回退服务端最新（客户端不认会自行断开，规范语义）。
+    // Echo a supported version; unknown/missing falls back to the server's latest (if the client does not accept it, it
+    // disconnects on its own — the specified behavior).
     std::string negotiated = kLatestVersion;
     for (const auto* v : kSupportedVersions) {
         if (requested == v) {
@@ -63,17 +64,17 @@ nlohmann::json McpServer::handleInitialize(const nlohmann::json& request) {
     }
     return {
         {"protocolVersion", negotiated},
-        // capabilities 必带：声明 tools 能力，否则客户端不发 tools/list。
-        // 空对象要显式 json::object()——裸 {} 会被 nlohmann 序列化成 null，
-        // 客户端会读成「未声明 tools 能力」。
+        // capabilities is mandatory: declare the tools capability, otherwise clients will not send tools/list.
+        // The empty object must be an explicit json::object() — a bare {} is serialized to null by nlohmann,
+        // which clients read as "tools capability not declared".
         {"capabilities", {{"tools", nlohmann::json::object()}}},
         {"serverInfo", {{"name", serverName_}, {"version", serverVersion_}}},
     };
 }
 
 std::vector<nlohmann::json> toolCatalog() {
-    // 嵌套大括号聚合初始化与 nlohmann init-list 语义冲突（lambda 调用混入
-    // 多层 init-list 后解析崩坏），故逐 tool 命令式构造。
+    // Nested-brace aggregate initialization conflicts with nlohmann init-list semantics (parsing breaks once
+    // lambda calls are mixed into multi-level init-lists), so each tool is constructed imperatively.
     const auto schema = [](std::vector<std::pair<std::string, nlohmann::json>> properties,
                            std::vector<std::string> required = {}) {
         nlohmann::json props = nlohmann::json::object();
@@ -199,8 +200,8 @@ std::optional<nlohmann::json> McpServer::handleToolsCall(const nlohmann::json& r
         return errorFrame(request.at("id"), -32602, "tools/call arguments must be an object");
     }
 
-    // 未知 tool 是协议级错误（客户端选错了名字）；tool 执行失败是
-    // isError 结果（LLM 需看见错误自行纠正）——SDK 规范注释原文语义。
+    // An unknown tool is a protocol-level error (the client picked a wrong name); an in-tool execution failure is an
+    // isError result (the LLM needs to see the error and correct itself) — per the SDK spec comment's original semantics.
     try {
         auto result = callTool(name, args, toolsContext_);
         if (!result) {
@@ -218,7 +219,7 @@ std::optional<nlohmann::json> McpServer::handleMessage(const nlohmann::json& req
     if (!request.is_object()) {
         return errorFrame(nullptr, -32600, "request must be a JSON object");
     }
-    // 无 id = notification：规范要求不回帧（含 notifications/initialized）。
+    // No id = notification: the spec requires not replying (including notifications/initialized).
     if (!request.contains("id")) {
         return std::nullopt;
     }
@@ -246,10 +247,10 @@ void McpServer::run(std::istream& in, std::ostream& out) {
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') {
-            line.pop_back(); // 容忍 CRLF 客户端
+            line.pop_back(); // tolerate CRLF clients
         }
         if (line.empty()) {
-            continue; // 空行零输出
+            continue; // empty lines produce zero output
         }
 
         std::optional<nlohmann::json> response;
@@ -257,14 +258,14 @@ void McpServer::run(std::istream& in, std::ostream& out) {
             const auto request = nlohmann::json::parse(line);
             response = handleMessage(request);
         } catch (const nlohmann::json::parse_error&) {
-            response = errorFrame(nullptr, -32700, "Parse error"); // id 未知 → null
+            response = errorFrame(nullptr, -32700, "Parse error"); // id unknown → null
         } catch (...) {
             response = errorFrame(nullptr, -32700, "Parse error");
         }
 
         if (response) {
             out << response->dump() << '\n';
-            out.flush(); // 逐行 flush：客户端按行读，不 flush 会死锁
+            out.flush(); // flush per line: clients read line by line, not flushing would deadlock
         }
     }
 }

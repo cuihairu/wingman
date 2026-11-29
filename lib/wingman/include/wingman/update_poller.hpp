@@ -14,19 +14,21 @@
 
 namespace wingman {
 
-// 更新轮询器（ROADMAP M8.1 的「runtime 轮询触发」半）。
+// Update poller (the "runtime polling trigger" half of ROADMAP M8.1).
 //
-// 拥有自己的 worker 线程做周期轮询：checkUpdateLatest 走 HTTP，最坏要等
-// 传输超时，绝不能阻塞本地 IPC 的 handler 线程。GUI 经 update.check /
-// update.download RPC 触发即时动作，poller 在 worker 上执行并通过
-// onStateChanged 回调把状态投给调用方（runtime 侧转投 EventBuffer，
-// GUI 经 events.drain 拉取）。
+// Owns a worker thread for periodic polling: checkUpdateLatest goes over HTTP and can wait up to
+// the transport timeout, so it must never block the local IPC handler thread. The GUI triggers
+// immediate actions via the update.check / update.download RPCs; the poller runs them on the worker
+// and delivers state through onStateChanged (the runtime forwards it to EventBuffer, and the GUI
+// pulls it via events.drain).
 //
-// 安全口径：制品只下载到本地目录并做 sha256 校验（先校验后落名，由
-// downloadUpdateArtifact 保证），本组件不执行、不替换自身进程——静默自替换
-// 是各平台原生行为，需在真机桌面会话中单独验收，见 docs/development-todo.md。
+// Safety policy: artifacts are only downloaded to a local directory and sha256-verified (verify
+// before naming, guaranteed by downloadUpdateArtifact); this component never executes or replaces
+// its own process -- silent self-replacement is a native platform behavior that needs separate
+// acceptance testing in a real desktop session, see docs/development-todo.md.
 
-// 传输注入点。签名与 update.hpp 的对应函数一致，便于默认实现直接绑定。
+// Transport injection points. Signatures match the corresponding functions in update.hpp so the
+// default implementations can be bound directly.
 using UpdateCheckFn =
     std::function<bool(const std::string& baseUrl,
                        const std::string& channel,
@@ -38,40 +40,41 @@ using UpdateDownloadFn = std::function<bool(const std::string& url,
                                             const std::string& sha256Hex)>;
 
 struct UpdatePollConfig {
-    // Go server 的 HTTP API 基址（如 http://192.168.1.10:9527）。
-    // 空 = 更新功能禁用（pollOnce 恒返回 false 并给出可读错误）。
+    // HTTP API base URL of the Go server (e.g. http://192.168.1.10:9527).
+    // Empty = update feature disabled (pollOnce always returns false with a readable error).
     std::string baseUrl;
     std::string channel = "stable";
-    // platform/arch 留空则用服务端默认（stable/windows/amd64）。
+    // Empty platform/arch uses the server default (stable/windows/amd64).
     std::string platform;
     std::string arch;
-    // 当前运行版本（WINGMAN_VERSION），用于与 manifest 比较。
+    // Currently running version (WINGMAN_VERSION), used to compare against the manifest.
     std::string localVersion;
-    // 校验通过的制品落盘目录。
+    // Directory where verified artifacts are written.
     std::string downloadDir;
-    // 轮询周期（秒）。< 60 收敛为 60，避免给服务端造成无意义压力。
+    // Polling interval (seconds). Values < 60 clamp to 60 to avoid pointless server load.
     int pollIntervalSeconds = 3600;
     UpdateCheckFn checkFn;
     UpdateDownloadFn downloadFn;
 };
 
-// 一次轮询/下载的可见状态。toJson() 由 RPC handler 直接回给 GUI。
+// Visible state of one poll/download cycle. toJson() is returned directly to the GUI by the RPC
+// handler.
 struct UpdateStatus {
-    bool enabled = false;      // baseUrl 已配置
-    bool available = false;    // 有新版本且尚未下载
-    bool downloading = false;  // 下载进行中（GUI 防重入）
-    bool downloaded = false;   // 制品已校验落盘
+    bool enabled = false;      // baseUrl is configured
+    bool available = false;    // a newer version exists and has not been downloaded yet
+    bool downloading = false;  // download in progress (GUI re-entry guard)
+    bool downloaded = false;   // artifact verified and written to disk
     std::string localVersion;
     UpdateManifest candidate;
     std::string downloadPath;
-    int64_t lastCheckMs = 0;  // epoch 毫秒；0 = 尚未检查
+    int64_t lastCheckMs = 0;  // epoch milliseconds; 0 = never checked
     std::string lastError;
 
     nlohmann::json toJson() const;
 };
 
-// 状态变更回调：仅在 (available, downloaded, candidate.version, lastError)
-// 组合变化时触发，避免每个轮询周期重复发事件。
+// State-change callback: fires only when the (available, downloaded, candidate.version, lastError)
+// combination changes, to avoid emitting an event every polling cycle.
 using UpdateStateCallback = std::function<void(const UpdateStatus&)>;
 
 class UpdatePoller {
@@ -82,23 +85,26 @@ public:
     UpdatePoller(const UpdatePoller&) = delete;
     UpdatePoller& operator=(const UpdatePoller&) = delete;
 
-    // 启动周期轮询。重复调用无效；stop() 后可再次 start()。
+    // Starts periodic polling. Repeated calls are no-ops; start() may be called again after
+    // stop().
     bool start();
     void stop();
     bool isRunning() const { return running_.load(); }
 
-    // 请求立即检查一次（worker 线程执行，不阻塞调用方）。
+    // Requests an immediate check (executed on the worker thread, never blocks the caller).
     void requestCheck();
-    // 请求下载当前候选（worker 线程执行，不阻塞调用方）。
+    // Requests a download of the current candidate (executed on the worker thread, never blocks
+    // the caller).
     void requestDownload();
 
     void setOnStateChanged(UpdateStateCallback cb);
 
-    // 以下为 worker 执行的核心逻辑，公开以便单测在无网络下直接断言状态机。
+    // The core worker logic below is public so unit tests can assert the state machine directly
+    // without a network.
     bool pollOnce();
     bool downloadCandidate();
 
-    // 重置为初始状态（配置变更/热重建时使用）。
+    // Resets to the initial state (used on config change / hot rebuild).
     void reset();
 
     UpdateStatus status() const;
@@ -128,13 +134,15 @@ private:
     std::string lastReportKey_;
 };
 
-// 把 manifest 里的 url（服务端返回相对路径，如 /api/v1/update/download/1）
-// 解析成绝对地址；已是 http(s) 开头则原样返回。
+// Resolves the manifest url (the server returns a relative path such as
+// /api/v1/update/download/1) into an absolute address; values already starting with http(s)
+// are returned unchanged.
 std::string resolveArtifactUrl(const std::string& baseUrl, const std::string& url);
 
-// 为候选制品选本地落盘文件名：优先 manifest.fileName，其次 url 路径末段，
-// 最后回退 wingman-<version>。只取末段并剔除空/点号/路径分隔符，避免写出
-// 到 downloadDir 之外。
+// Picks a local file name for the candidate artifact: prefers manifest.fileName, then the last
+// path segment of the url, then falls back to wingman-<version>. Only the final segment is used,
+// with empty parts, dots and path separators stripped, so nothing can be written outside
+// downloadDir.
 std::string artifactFileName(const UpdateManifest& m, const std::string& fallbackVersion);
 
 } // namespace wingman

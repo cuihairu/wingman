@@ -154,8 +154,9 @@ public:
 	virtual void enableSandbox(const EngineConfig& config) = 0;
 	virtual void disableSandbox() = 0;
 
-	// Output capture：脚本 print/stdout 重定向到此回调。
-	// 默认空实现（不捕获）；Lua 引擎 override 内置 print，Python 引擎重定向 sys.stdout。
+	// Output capture: script print/stdout is redirected to this callback.
+	// Default is a no-op (no capture); the Lua engine overrides the built-in print,
+	// the Python engine redirects sys.stdout.
 	virtual void setOutputCallback(const std::function<void(const std::string&)>& /*callback*/) {}
 };
 

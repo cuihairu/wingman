@@ -5,22 +5,29 @@
 
 namespace wingman::platform {
 
-/// 用户级应用数据目录（不存在则创建）。
-/// Win: %LOCALAPPDATA%\wingman；Linux: $XDG_DATA_HOME（须绝对路径）未设时
-/// ~/.local/share/wingman；macOS: ~/Library/Application Support/wingman。
-/// 失败返回空路径，调用方自行降级。
+/// User-level application data directory (created if missing).
+/// Win: %LOCALAPPDATA%\wingman; Linux: $XDG_DATA_HOME (must be absolute),
+/// falling back to ~/.local/share/wingman when unset; macOS:
+/// ~/Library/Application Support/wingman. Returns an empty path on failure;
+/// callers degrade gracefully.
 std::filesystem::path appDataDir();
 
-/// 漫游级应用数据根目录（不含 wingman 段、不建目录）。
-/// Win: %APPDATA%（Roaming，脚本库等跨机漫游数据）；非 Windows 保持历史
-/// 口径 ~/.local/share。失败返回空路径，调用方自行降级。
+/// Root of the roaming-level application data directory (no wingman segment,
+/// not created).
+/// Win: %APPDATA% (Roaming, cross-machine roaming data such as script
+/// libraries); non-Windows keeps the historical convention
+/// ~/.local/share. Returns an empty path on failure; callers degrade
+/// gracefully.
 std::filesystem::path roamingAppDataDir();
 
-/// 可执行文件所在目录（Win: GetModuleFileNameA 的父目录；非 Windows 保持
-/// 历史口径返回当前工作目录）。Win 侧查询失败返回空路径，调用方自行降级。
+/// Directory containing the executable (parent of GetModuleFileNameA on
+/// Win; non-Windows keeps the historical convention of returning the current
+/// working directory). Returns an empty path on Win-side query failure;
+/// callers degrade gracefully.
 std::filesystem::path executableDir();
 
-/// 当前平台短名（windows / linux / macos），用于崩溃注解等自描述元数据。
+/// Short platform name (windows / linux / macos), used for self-describing
+/// metadata such as crash annotations.
 std::string platformName();
 
 } // namespace wingman::platform

@@ -6,10 +6,11 @@
 
 namespace wingman {
 
-// 跨平台进程标识：Windows 侧 DWORD、POSIX 侧 pid_t，两者宽度一致，统一为
-// 无符号 32 位；平台差异（有符号/错误码）收在实现层转换，见
-// src/platform/win/win32_process.cpp 与 src/platform/*/posix_process.cpp。
-// 约定 0 = 不存在/无结果。
+// Cross-platform process id: DWORD on Windows, pid_t on POSIX; both are the same
+// width, so it is unified as unsigned 32-bit. Platform differences (signedness /
+// error codes) are converted at the implementation layer; see
+// src/platform/win/win32_process.cpp and src/platform/*/posix_process.cpp.
+// Convention: 0 = absent / no result.
 using ProcessId = uint32_t;
 
 struct ProcessInfo {

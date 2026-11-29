@@ -1,12 +1,15 @@
-// Bitmap 纯核心实现（A2，自 screen.cpp 抽出）。
+// Bitmap pure core implementation (A2, extracted from screen.cpp).
 //
-// 只包含零平台宏依赖的 Bitmap 内存语义（构造/拷贝/移动/赋值/像素读写），
-// 使 Android NDK 构建与本机 lua_tests 都能轻量链接 Bitmap，而无需拖入
-// screen.cpp 的平台分支（Win GDI+/mac CoreGraphics/Linux X11——注意
-// __ANDROID__ 亦定义 __linux__，X11 装配在 NDK 下不适用）。
+// Contains only Bitmap memory semantics with zero platform-macro
+// dependencies (construction/copy/move/assignment/pixel read-write), so
+// both the Android NDK build and the local lua_tests can link Bitmap
+// lightly without dragging in screen.cpp's platform branches (Win GDI+ /
+// mac CoreGraphics / Linux X11 — note that __ANDROID__ also defines
+// __linux__, so X11 wiring does not apply under the NDK).
 //
-// fromFile/save/平台 Screen 实现仍在 screen.cpp（该文件在平台边界
-// allowlist 内，平台宏改动不新增清单条目）。
+// fromFile/save and the platform Screen implementations remain in
+// screen.cpp (that file is within the platform-boundary allowlist, and
+// platform-macro changes add no new allowlist entry).
 
 #include "wingman/screen.hpp"
 

@@ -47,11 +47,11 @@ std::string base64Encode(const std::vector<uint8_t>& data) {
     result.reserve(((data.size() + 2) / 3) * 4);
 
     for (size_t i = 0; i < data.size(); i += 3) {
-        // 剩余字节数（1、2 或 3）
+        // Number of remaining bytes (1, 2, or 3)
         const size_t remaining = data.size() - i;
         const size_t chunk = remaining < 3 ? remaining : 3;
 
-        // 将字节打包到高位，不足 3 字节时低位补零
+        // Pack bytes into the high bits, zero-padding the low bits when fewer than 3 bytes remain
         uint32_t value = 0;
         for (size_t j = 0; j < chunk; ++j) {
             value = (value << 8) | static_cast<uint8_t>(data[i + j]);
@@ -60,8 +60,8 @@ std::string base64Encode(const std::vector<uint8_t>& data) {
 
         for (size_t j = 0; j < 4; ++j) {
             size_t index = (value >> (6 * (3 - j))) & 0x3F;
-            // 每个有效字节贡献 4 个 base64 字符中的 8/6 个：
-            // 1 字节 -> 2 个实字符 + 2 个 '='；2 字节 -> 3 个实字符 + 1 个 '='
+            // Each valid byte contributes 8/6 of the 4 base64 characters:
+            // 1 byte -> 2 real characters + 2 '='; 2 bytes -> 3 real characters + 1 '='
             if (j < (chunk * 8 + 5) / 6) {
                 result += base64Chars[index];
             } else {
@@ -83,7 +83,7 @@ std::vector<uint8_t> base64Decode(const std::string& encoded) {
         int8_t index = base64DecodeTable[c];
         if (index < 0) continue;
 
-        // 掩码限制在 24 位窗口内，避免长输入累积溢出
+        // Mask to a 24-bit window to avoid overflow accumulating over long inputs
         value = ((value << 6) | index) & 0xFFFFFF;
         bits += 6;
 
@@ -467,10 +467,11 @@ namespace {
 
 constexpr size_t kGcmKeyLength = 32;      // AES-256
 constexpr size_t kGcmTagLength = 16;      // 128-bit auth tag
-constexpr size_t kGcmMaxIvLength = 16;    // 12 是推荐值；这里只拒绝明显不合理的长度
+constexpr size_t kGcmMaxIvLength = 16;    // 12 is recommended; here we only reject clearly unreasonable lengths
 
-/// 统一 OpenSSL 返回值检查——本组函数以异常表达失败（调用方 runtime 打包/加载链
-/// 整体在 try/catch 里，且原始字节载荷无法用「空串 = 失败」表达：空明文是合法输入）
+/// Unified OpenSSL return-code check — this group of functions reports failure via exceptions (the caller's runtime
+/// packing/loading chain is entirely inside try/catch, and a raw byte payload cannot express failure as "empty string":
+/// empty plaintext is valid input)
 inline void requireOpenSSL(int rc, const char* what) {
     if (rc == 1) {
         return;
@@ -517,7 +518,7 @@ std::vector<uint8_t> aesGcmEncrypt(const std::vector<uint8_t>& key,
     std::vector<uint8_t> out(plaintext.size() + AES_BLOCK_SIZE);
     int len = 0;
     if (!plaintext.empty()) {
-        // 空 plaintext 时 .data() 可能为 nullptr，OpenSSL 不接受 null 指针参数（与 size 是否为 0 无关）
+        // With empty plaintext, .data() may be nullptr; OpenSSL does not accept null pointer arguments (regardless of whether size is 0)
         requireOpenSSL(EVP_EncryptUpdate(ctx.get(), out.data(), &len, plaintext.data(),
                                          static_cast<int>(plaintext.size())),
                        "Encryption failed");
@@ -527,7 +528,7 @@ std::vector<uint8_t> aesGcmEncrypt(const std::vector<uint8_t>& key,
                    "Encryption finalization failed");
     written += len;
 
-    // 给 tag 留出位置后原地写入（EVP_CIPHER_CTX_ctrl 按指针写入，不改长度）
+    // Reserve space for the tag and write it in place (EVP_CIPHER_CTX_ctrl writes through the pointer and does not change the length)
     out.resize(static_cast<size_t>(written) + kGcmTagLength);
     requireOpenSSL(EVP_CIPHER_CTX_ctrl(ctx.get(), EVP_CTRL_GCM_GET_TAG, static_cast<int>(kGcmTagLength),
                                        out.data() + written),
@@ -569,11 +570,11 @@ std::vector<uint8_t> aesGcmDecrypt(const std::vector<uint8_t>& key,
     }
     int written = len;
 
-    // SET_TAG 的接口签名要求非 const 指针，故上面先把 tag 拷进 vector
+    // SET_TAG's interface signature requires a non-const pointer, hence the tag is copied into a vector above
     requireOpenSSL(EVP_CIPHER_CTX_ctrl(ctx.get(), EVP_CTRL_GCM_SET_TAG, static_cast<int>(kGcmTagLength), tag.data()),
                    "Failed to set auth tag");
 
-    // 认证失败体现在 Final 的返回值上：口令错误或数据被篡改都走这里
+    // Authentication failure shows up in Final's return value: wrong password and tampered data both land here
     if (EVP_DecryptFinal_ex(ctx.get(), out.data() + written, &len) != 1) {
         throw std::runtime_error("AES-GCM authentication failed (wrong key or tampered data)");
     }

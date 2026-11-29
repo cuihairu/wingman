@@ -27,11 +27,12 @@ struct EventMessage {
 
 using EventHandler = std::function<void(const EventMessage&)>;
 
-// 订阅快照：查询接口返回的监听器描述（不含 handler 本体）。
+// Subscription snapshot: the listener description returned by query
+// interfaces (no handler body).
 struct SubscriptionInfo {
     uint64_t id = 0;
-    std::string type; // 事件类型名
-    std::string name; // 监听器名（匿名订阅为空串）
+    std::string type; // Event type name
+    std::string name; // Listener name (empty string for anonymous subscriptions)
     bool once = false;
 };
 
@@ -47,11 +48,15 @@ public:
     void unsubscribe(uint64_t subscriptionId);
     void unsubscribe(const std::string& name);
 
-    // 监听器查询：按订阅 ID 返回订阅快照，不存在时为空。
+    // Listener lookup: return the subscription snapshot by subscription ID;
+    // empty when not found.
     std::optional<SubscriptionInfo> subscription(uint64_t subscriptionId);
-    // 按监听器名查询（同名订阅可注册多个，取最早注册者；匿名订阅不可按名查询）。
+    // Lookup by listener name (multiple subscriptions may share a name;
+    // returns the earliest registered; anonymous subscriptions cannot be
+    // looked up by name).
     std::optional<SubscriptionInfo> subscriptionByName(const std::string& name);
-    // 某事件的全部订阅快照，按订阅 ID 升序（注册顺序）。
+    // All subscription snapshots for one event type, sorted by subscription
+    // ID ascending (registration order).
     std::vector<SubscriptionInfo> subscriptionsForType(const std::string& type);
 
     void emit(const std::string& type,
@@ -61,7 +66,8 @@ public:
               int priority = 0);
 
     void clear();
-    // 只清理指定事件的全部订阅（事件不存在时为无副作用的空操作）。
+    // Clear only all subscriptions for the specified event (no-op when the
+    // event does not exist).
     void clear(const std::string& type);
 
 private:

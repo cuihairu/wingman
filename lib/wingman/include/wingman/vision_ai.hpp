@@ -9,12 +9,14 @@
 
 namespace wingman {
 
-/// AI 视觉识别 provider 配置（vision 模块 aiSetup 的 C++ 面）。
+/// Config for the AI vision provider (the C++ face of the vision module's aiSetup).
 ///
-/// 端点约定为 OpenAI 兼容 chat.completions（云端 API 与本地推理服务如
-/// Ollama/vLLM 的 /v1 同形），baseUrl 填到 /v1 为止。apiKey 为解密后的
-/// 明文，仅驻内存——本类不落盘、不打日志（凭据加密面见 vision.md：
-/// 配置侧用 crypto.encryptAES 密文保存，aiSetup 传入密文与口令在此解密）。
+/// The endpoint is expected to be an OpenAI-compatible chat.completions (same shape for cloud
+/// APIs and local inference services such as Ollama/vLLM's /v1); baseUrl goes up to /v1. apiKey
+/// is the decrypted plaintext and lives only in memory -- this class never persists it or logs it
+/// (see vision.md for the credential encryption surface: the config side stores
+/// crypto.encryptAES ciphertext, and aiSetup passes in the ciphertext plus passphrase, decrypted
+/// here).
 struct VisionAiConfig {
 	std::string baseUrl;
 	std::string model;
@@ -22,19 +24,21 @@ struct VisionAiConfig {
 	int timeoutSeconds = 60;
 };
 
-/// 本地 ONNX 检测 provider 配置（vision 模块 aiSetupLocal 的 C++ 面）。
+/// Config for the local ONNX detection provider (the C++ face of the vision module's
+/// aiSetupLocal).
 ///
-/// WINGMAN_ENABLE_ML 构建下生效：模型为本仓 ml 模块 ModelEngine 可加载的
-/// ONNX 检测模型（YOLOv5/v8 导出约定，ml.hpp detectObjects）；labels 为
-/// classId→名称表，desc 匹配按双向大小写不敏感子串。未构建 ML 时
-/// setupLocal 恒失败（绑定层返回 false，不降级不静默切 HTTP）。
+/// Effective only in WINGMAN_ENABLE_ML builds: the model is an ONNX detection model loadable by
+/// this repo's ml module ModelEngine (YOLOv5/v8 export convention, ml.hpp detectObjects); labels
+/// is a classId-to-name table, and desc matching is a case-insensitive bidirectional substring.
+/// When ML is not built, setupLocal always fails (the binding layer returns false; no fallback and
+/// no silent switch to HTTP).
 struct VisionAiLocalConfig {
 	std::string modelPath;
 	std::vector<std::string> labels;
 	float minConfidence = 0.5f;
 };
 
-/// 一次定位结果：bbox 为帧像素坐标（x/y 左上角，w/h 尺寸）。
+/// One locate result: bbox is in frame pixel coordinates (x/y = top-left, w/h = size).
 struct VisionAiBox {
 	bool found = false;
 	int x = 0;
@@ -45,8 +49,9 @@ struct VisionAiBox {
 	std::string label;
 };
 
-/// 批量元素识别单项（坐标与置信度语义同 VisionAiBox，无 found 位——
-/// 整批是否为空由 elements() 返回序列本身表达）。
+/// One item in a batch element-recognition result (coordinate and confidence semantics match
+/// VisionAiBox; no found flag -- an empty batch is expressed by the sequence returned from
+/// elements() itself).
 struct VisionAiElement {
 	std::string label;
 	int x = 0;
@@ -56,87 +61,100 @@ struct VisionAiElement {
 	double confidence = 0.0;
 };
 
-/// AI 视觉识别（WINGMAN_ENABLE_VISION 构建下可用，stub 构建返回未构建错误）。
+/// AI vision recognition (available in WINGMAN_ENABLE_VISION builds; stub builds return a
+/// not-built error).
 ///
-/// 链路：Screen::capture 截帧 → JPEG（质量 82，与远程截图同参数）→
-/// base64 data URL → OpenAI 兼容 chat.completions → 模型返回
+/// Pipeline: Screen::capture frame -> JPEG (quality 82, same parameters as remote screenshots) ->
+/// base64 data URL -> OpenAI-compatible chat.completions -> model returns
 /// {"found":bool,"label":str,"bbox_2d":[x1,y1,x2,y2],"confidence":0-1}
-/// （bbox_2d 为 0–1000 归一坐标，解析时按帧尺寸换算像素）。
-/// 复用面：桌面 runtime 与 Android 租户（A 线）同协议接入。
+/// (bbox_2d is in 0-1000 normalized coordinates, converted to pixels using the frame size at
+/// parse time).
+/// Shared surface: the desktop runtime and the Android tenant (track A) connect via the same
+/// protocol.
 class VisionAi {
 public:
-	/// 截帧注入（装配层，与配置数据面分离）：region 空=全屏。
-	/// 默认不注入（空）→ 截帧走 Screen::capture；Android 租户在
-	/// registerAndroidApis 注入 captureFrame 适配——NDK 下 Screen::
-	/// capture 无装配（公共层平台宏冻结），同 provider 通路复用
-	/// captureFrame 位图（android-agent-design「AI 视觉识别」节）。传 nullptr 复位。
+	/// Frame capture injection (wiring layer, separate from the config data surface): an empty
+	/// region means the full screen.
+	/// No injection by default (empty) -> capture goes through Screen::capture; the Android tenant
+	/// injects a captureFrame adapter in registerAndroidApis -- under the NDK, Screen::capture has
+	/// no wiring (common-layer platform macros are frozen), so the same provider path reuses the
+	/// captureFrame bitmap (see the "AI vision recognition" section of android-agent-design).
+	/// Pass nullptr to reset.
 	using FrameProvider = std::function<std::unique_ptr<Bitmap>(const Rect& region)>;
 
-	/// 写入截帧提供者（进程级；与 setup 配置互不影响，reset 不清注入）。
+	/// Sets the frame provider (process-wide; independent of the setup config, reset does not
+	/// clear the injection).
 	static void setFrameProvider(FrameProvider provider);
 
-	/// 写入配置（进程级驻内存；重复 setup 整体覆盖）。
+	/// Writes configuration (process-wide in memory; repeated setup replaces it entirely).
 	static void setup(const VisionAiConfig& cfg);
 
-	/// 切换到本地 ONNX 检测 provider（与 setup 的 HTTP provider 互斥，
-	/// 后调用者生效；reset 双清）。模型加载失败返回 false 且不影响既有
-	/// 配置。WINGMAN_ENABLE_ML 未构建时恒 false。
+	/// Switches to the local ONNX detection provider (mutually exclusive with setup's HTTP
+	/// provider; the later call wins; reset clears both). A model load failure returns false
+	/// without affecting existing config. Always false when WINGMAN_ENABLE_ML is not built.
 	static bool setupLocal(const VisionAiLocalConfig& cfg);
 
-	/// 当前是否本地检测模式（setupLocal 成功后、setup/reset 前）。
+	/// Whether local detection mode is currently active (after a successful setupLocal, before
+	/// setup/reset).
 	static bool isLocalMode();
 
-	/// 清空配置（测试与「断开 provider」用；本地模式与 HTTP 配置双清）。
+	/// Clears configuration (for tests and "disconnect provider"; clears both local mode and HTTP
+	/// config).
 	static void reset();
 
 	static bool isConfigured();
 
-	/// 当前配置快照（apiKey 打码为 hasKey 标志，明文不出本接口）。
+	/// Snapshot of the current config (apiKey is masked into a hasKey flag; plaintext never leaves
+	/// this interface).
 	static VisionAiConfig config();
 	static bool hasApiKey();
 
-	/// 构造 OpenAI 兼容定位请求体（纯函数，单测面）。
-	/// prompt 约定模型只回 JSON 对象；坐标 0–1000 归一（Qwen-VL bbox_2d 风格），
-	/// 与帧尺寸无关，换算只发生在解析侧。
+	/// Builds an OpenAI-compatible locate request body (pure function, unit-test surface).
+	/// The prompt requires the model to reply with only a JSON object; coordinates are normalized
+	/// to 0-1000 (Qwen-VL bbox_2d style), independent of frame size -- the conversion happens
+	/// only on the parse side.
 	static std::string buildLocateRequestBody(const std::string& model,
 	                                          const std::string& desc,
 	                                          const std::string& jpegBase64);
 
-	/// 解析 provider 响应（纯函数，单测面）。
-	/// 容忍 ```json 围栏与前后杂文本；非法 JSON / 字段缺失 / 坐标越界
-	/// 一律 found=false（识别失败与「没找到」在调用面同形，错误详情走
-	/// lastError()）。
+	/// Parses a provider response (pure function, unit-test surface).
+	/// Tolerates ```json fences and surrounding noise; invalid JSON / missing fields / out-of-range
+	/// coordinates all yield found=false (recognition failure and "not found" look the same at the
+	/// call site; error details go through lastError()).
 	static VisionAiBox parseLocateResponse(const std::string& responseBody,
 	                                       int frameWidth,
 	                                       int frameHeight);
 
-	/// 完整闭环：截帧（region 空则全屏）→ provider → 像素 bbox。
-	/// provider 未配置 / 未启用视觉构建 / HTTP 失败 / 解析失败：
-	/// found=false 且 lastError() 给出可区分原因。
+	/// Full loop: capture frame (empty region = full screen) -> provider -> pixel bbox.
+	/// Provider not configured / vision build disabled / HTTP failure / parse failure:
+	/// found=false and lastError() gives a distinguishable reason.
 	static VisionAiBox locate(const std::string& desc, const Rect& region = Rect());
 
-	/// 构造批量元素识别请求体（纯函数，单测面）。desc 空=列出全部可交互
-	/// 元素，非空=筛选匹配描述的元素；协议约定模型只回 JSON 对象：
+	/// Builds a batch element-recognition request body (pure function, unit-test surface). An
+	/// empty desc lists all interactive elements; a non-empty desc filters elements matching the
+	/// description. The protocol requires the model to reply with only a JSON object:
 	/// {"found":bool,"elements":[{"label":str,"bbox_2d":[x1,y1,x2,y2],
-	/// "confidence":0-1}]}（bbox_2d 同 locate 的 0–1000 归一）。
+	/// "confidence":0-1}]} (bbox_2d is normalized to 0-1000, same as locate).
 	static std::string buildElementsRequestBody(const std::string& model,
 	                                            const std::string& desc,
 	                                            const std::string& jpegBase64);
 
-	/// 解析批量元素响应（纯函数，单测面）。容错口径同 parseLocateResponse
-	/// （围栏/杂文本/choices 包裹/content 对象形态）；坏 JSON 或 found=false
-	/// 返回空批；elements 内单项 bbox 缺失/退化只跳过该项不废整批。
+	/// Parses a batch element response (pure function, unit-test surface). Error tolerance matches
+	/// parseLocateResponse (fences / noise / choices wrapping / content object shapes); bad JSON or
+	/// found=false returns an empty batch; a missing/degenerate bbox on an individual element only
+	/// skips that item, not the whole batch.
 	static std::vector<VisionAiElement> parseElementsResponse(const std::string& responseBody,
 	                                                          int frameWidth,
 	                                                          int frameHeight);
 
-	/// 完整闭环：截帧（region 空则全屏）→ provider → 像素 bbox 列表。
-	/// 失败语义同 locate：返回空批且 lastError() 给出可区分原因
-	///（解析成功但屏幕无匹配元素属正常空批，lastError 为空）。
+	/// Full loop: capture frame (empty region = full screen) -> provider -> a list of pixel bboxes.
+	/// Failure semantics match locate: returns an empty batch and lastError() gives a
+	/// distinguishable reason (a successful parse with no matching on-screen elements is a
+	/// legitimate empty batch, with an empty lastError).
 	static std::vector<VisionAiElement> elements(const std::string& desc,
 	                                             const Rect& region = Rect());
 
-	/// 最近一次 locate 失败原因（成功后清空）。
+	/// Reason for the most recent locate failure (cleared on success).
 	static std::string lastError();
 };
 

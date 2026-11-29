@@ -3,8 +3,9 @@
 
 #ifdef WINGMAN_ENABLE_OCR
 
-// Tesseract API（MSVC 自动链接指令收敛在 platform/win/msvc_link_pragmas.cpp
-// 薄层——原 _WIN32 分支两平台 include 同头，仅为挂 pragma，已简化）
+// Tesseract API (MSVC auto-link directives are confined to the platform/win/msvc_link_pragmas.cpp
+// thin layer - the former _WIN32 branch included the same header on both platforms just to
+// attach the pragma; it has been simplified)
 #include <tesseract/baseapi.h>
 
 // Leptonica API (for pixRead/pixDestroy)

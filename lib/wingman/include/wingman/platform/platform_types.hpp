@@ -64,8 +64,9 @@ struct DisplayMode {
 /**
  * @brief Window handle type
  *
- * 跨平台不透明句柄：Windows HWND / X11 Window / macOS windowID 一律按
- * 64 位整型承载；原生句柄互转收口在各平台后端分区。
+ * Cross-platform opaque handle: Windows HWND / X11 Window / macOS windowID
+ * are uniformly carried as a 64-bit integer; native handle conversions are
+ * confined to the per-platform backend partitions.
  */
 using WindowHandle = uint64_t;
 static constexpr WindowHandle NullWindowHandle = 0;

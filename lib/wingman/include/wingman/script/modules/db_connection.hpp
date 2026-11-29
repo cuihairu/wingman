@@ -34,117 +34,117 @@ constexpr size_t kMaxAllowedRows = 10000;
 
 // ========== DbConnection Class ==========
 /**
- * DbConnection - 线程安全的 SQLite 数据库连接
+ * DbConnection - thread-safe SQLite database connection
  *
- * 设计约束：
- * 1. 只能打开 runtime 管理目录内的数据库或 :memory:
- * 2. 每个 connection 内部 mutex 串行化 sqlite3 调用
- * 3. statement 用 RAII finalize
- * 4. connection 用 RAII close
- * 5. transaction 禁止嵌套
+ * Design constraints:
+ * 1. Only databases inside the runtime-managed directory or :memory: may be opened
+ * 2. Each connection serializes sqlite3 calls with its internal mutex
+ * 3. Statements are finalized with RAII
+ * 4. Connections are closed with RAII
+ * 5. Transactions may not be nested
  */
 class DbConnection {
 public:
 	/**
-	 * 构造函数
-	 * @param name 数据库名称或 ":memory:"
-	 * @param dataDir 数据目录路径（用于路径限制）
+	 * Constructor
+	 * @param name database name or ":memory:"
+	 * @param dataDir data directory path (used for path restriction)
 	 */
 	explicit DbConnection(const std::string& name, const std::string& dataDir);
 
 	/**
-	 * 析构函数 - 自动关闭连接
+	 * Destructor - closes the connection automatically
 	 */
 	~DbConnection();
 
-	// 禁止拷贝和移动
+	// Copying and moving are forbidden
 	DbConnection(const DbConnection&) = delete;
 	DbConnection& operator=(const DbConnection&) = delete;
 	DbConnection(DbConnection&&) = delete;
 	DbConnection& operator=(DbConnection&&) = delete;
 
 	/**
-	 * 执行 SQL 语句（无结果返回）
-	 * @param sql SQL 语句，使用 ? 作为参数占位符
-	 * @param params 参数列表
-	 * @return 是否成功
+	 * Execute an SQL statement (no results returned)
+	 * @param sql SQL statement, using ? as the parameter placeholder
+	 * @param params parameter list
+	 * @return whether the operation succeeded
 	 */
 	bool execute(const std::string& sql, const Params& params = {});
 
 	/**
-	 * 查询 SQL 语句（返回多行）
-	 * @param sql SQL 语句，使用 ? 作为参数占位符
-	 * @param params 参数列表
-	 * @param maxRows 最大返回行数（默认 kDefaultMaxRows）
-	 * @return 查询结果
+	 * Query with an SQL statement (returns multiple rows)
+	 * @param sql SQL statement, using ? as the parameter placeholder
+	 * @param params parameter list
+	 * @param maxRows maximum number of rows to return (defaults to kDefaultMaxRows)
+	 * @return query results
 	 */
 	Rows query(const std::string& sql, const Params& params = {}, size_t maxRows = kDefaultMaxRows);
 
 	/**
-	 * 查询单个值（标量）
-	 * @param sql SQL 语句，使用 ? 作为参数占位符
-	 * @param params 参数列表
-	 * @return 查询结果（第一行第一列）
+	 * Query a single value (scalar)
+	 * @param sql SQL statement, using ? as the parameter placeholder
+	 * @param params parameter list
+	 * @return query result (first row, first column)
 	 */
 	std::string scalar(const std::string& sql, const Params& params = {});
 
 	/**
-	 * 执行事务
-	 * @param callback 事务回调函数
-	 * @return 是否成功
+	 * Execute a transaction
+	 * @param callback transaction callback
+	 * @return whether the operation succeeded
 	 */
 	bool transaction(TransactionCallback callback);
 
 	/**
-	 * 获取最后插入的行 ID
+	 * Get the row ID of the last insert
 	 */
 	int64_t lastInsertId() const;
 
 	/**
-	 * 获取受影响的行数
+	 * Get the number of affected rows
 	 */
 	int changes() const;
 
 	/**
-	 * 检查连接是否有效
+	 * Check whether the connection is valid
 	 */
 	bool isValid() const;
 
 	/**
-	 * 关闭连接
+	 * Close the connection
 	 */
 	void close();
 
 	/**
-	 * 获取数据库路径
+	 * Get the database path
 	 */
 	const std::string& getPath() const { return m_path; }
 
 	/**
-	 * 获取数据库名称
+	 * Get the database name
 	 */
 	const std::string& getName() const { return m_name; }
 
 private:
 #ifdef WINGMAN_HAS_SQLITE
 	/**
-	 * 解析数据库路径
-	 * @param name 数据库名称或 ":memory:"
-	 * @param dataDir 数据目录
-	 * @return 实际文件路径或 ":memory:"
+	 * Resolve the database path
+	 * @param name database name or ":memory:"
+	 * @param dataDir data directory
+	 * @return actual file path or ":memory:"
 	 */
 	static std::string resolvePath(const std::string& name, const std::string& dataDir);
 
 	/**
-	 * 验证路径是否允许
-	 * @param path 路径
-	 * @param dataDir 数据目录
-	 * @return 是否允许
+	 * Verify whether a path is allowed
+	 * @param path path
+	 * @param dataDir data directory
+	 * @return whether the path is allowed
 	 */
 	static bool isPathAllowed(const std::string& path, const std::string& dataDir);
 
 	/**
-	 * RAII Statement 封装
+	 * RAII wrapper for a statement
 	 */
 	class Stmt {
 	public:
@@ -153,8 +153,8 @@ private:
 
 		Stmt(const Stmt&) = delete;
 		Stmt& operator=(const Stmt&) = delete;
-		// 不提供移动语义：prepare() 返回纯右值依赖 C++17 强制省略拷贝，
-		// Stmt 从不作为成员或容器元素存储，移动构造/赋值没有可达调用方
+		// No move semantics: prepare() returns a prvalue and relies on C++17 mandatory copy elision,
+		// Stmt is never stored as a member or container element, and move construction/assignment has no reachable callers
 
 		sqlite3_stmt* get() const { return m_stmt; }
 		explicit operator bool() const { return m_stmt != nullptr; }
@@ -164,17 +164,17 @@ private:
 	};
 
 	/**
-	 * 准备语句
+	 * Prepare a statement
 	 */
 	Stmt prepare(const std::string& sql);
 
 	/**
-	 * 绑定参数
+	 * Bind parameters
 	 */
 	bool bindParams(Stmt& stmt, const Params& params);
 
 	/**
-	 * 获取查询结果
+	 * Fetch query results
 	 */
 	Rows fetchResults(Stmt& stmt, size_t maxRows);
 
@@ -192,86 +192,86 @@ private:
 
 // ========== DbTable Class ==========
 /**
- * DbTable - ORM 表助手
+ * DbTable - ORM table helper
  *
- * 提供简单的 ORM 接口：
- * - create() - 创建表
- * - insert() - 插入行
- * - get() - 按 ID 查询
- * - where() - 构建查询
+ * Provides a simple ORM interface:
+ * - create() - create a table
+ * - insert() - insert a row
+ * - get() - query by ID
+ * - where() - build a query
  */
 class DbTable {
 public:
 	/**
-	 * 构造函数
-	 * @param connection 数据库连接
-	 * @param tableName 表名
+	 * Constructor
+	 * @param connection database connection
+	 * @param tableName table name
 	 */
 	DbTable(std::shared_ptr<DbConnection> connection, const std::string& tableName);
 
 	/**
-	 * 创建表
-	 * @param schema 表结构定义 {字段名: 类型定义}
-	 * @return 是否成功
+	 * Create a table
+	 * @param schema table schema definition {field name: type definition}
+	 * @return whether the operation succeeded
 	 */
 	bool create(const Schema& schema);
 
 	/**
-	 * 插入行
-	 * @param row 行数据 {字段名: 值}
-	 * @return 是否成功
+	 * Insert a row
+	 * @param row row data {field name: value}
+	 * @return whether the operation succeeded
 	 */
 	bool insert(const Row& row);
 
 	/**
-	 * 按 ID 查询
-	 * @param id ID 值
-	 * @return 查询结果
+	 * Query by ID
+	 * @param id ID value
+	 * @return query result
 	 */
 	Row get(const std::string& id);
 
 	/**
-	 * 构建查询
-	 * @param field 字段名
-	 * @param op 操作符 (=, !=, >, >=, <, <=, like, in)
-	 * @param value 值
+	 * Build a query
+	 * @param field field name
+	 * @param op operator (=, !=, >, >=, <, <=, like, in)
+	 * @param value value
 	 * @return QueryBuilder
 	 */
 	QueryBuilder where(const std::string& field, const std::string& op, const std::string& value);
 
 	/**
-	 * 获取所有行（带默认 limit）
-	 * @return 所有行（最多 kDefaultMaxRows 行）
+	 * Get all rows (with the default limit)
+	 * @return all rows (at most kDefaultMaxRows rows)
 	 */
 	Rows all();
 
 	/**
-	 * 计数
-	 * @return 行数
+	 * Count
+	 * @return number of rows
 	 */
 	int64_t count();
 
 	/**
-	 * 获取表名
+	 * Get the table name
 	 */
 	const std::string& getTableName() const { return m_tableName; }
 
 	/**
-	 * 获取连接
+	 * Get the connection
 	 */
 	std::shared_ptr<DbConnection> getConnection() const { return m_connection; }
 
 	/**
-	 * 验证表名/字段名是否合法
-	 * @param name 名称
-	 * @return 是否合法
+	 * Verify whether a table/field name is valid
+	 * @param name name
+	 * @return whether it is valid
 	 */
 	static bool isValidIdentifier(const std::string& name);
 
 	/**
-	 * 验证操作符是否合法
-	 * @param op 操作符
-	 * @return 是否合法
+	 * Verify whether an operator is valid
+	 * @param op operator
+	 * @return whether it is valid
 	 */
 	static bool isValidOperator(const std::string& op);
 
@@ -282,82 +282,82 @@ private:
 
 // ========== QueryBuilder Class ==========
 /**
- * QueryBuilder - 链式查询构建器
+ * QueryBuilder - chainable query builder
  *
- * 支持链式调用：
+ * Supports chained calls:
  * query.where("age", ">", "20").orderBy("id", "desc").limit(10).all()
  */
 class QueryBuilder {
 public:
 	/**
-	 * 构造函数
-	 * @param table 表对象
+	 * Constructor
+	 * @param table table object
 	 */
 	explicit QueryBuilder(DbTable* table);
 
 	/**
-	 * WHERE 条件
-	 * @param field 字段名
-	 * @param op 操作符
-	 * @param value 值
+	 * WHERE condition
+	 * @param field field name
+	 * @param op operator
+	 * @param value value
 	 * @return this
 	 */
 	QueryBuilder& where(const std::string& field, const std::string& op, const std::string& value);
 
 	/**
-	 * 排序
-	 * @param field 字段名
-	 * @param direction 方向 (asc, desc)
+	 * Sort
+	 * @param field field name
+	 * @param direction direction (asc, desc)
 	 * @return this
 	 */
 	QueryBuilder& orderBy(const std::string& field, const std::string& direction = "asc");
 
 	/**
-	 * 限制行数
-	 * @param limit 行数
+	 * Limit the number of rows
+	 * @param limit number of rows
 	 * @return this
 	 */
 	QueryBuilder& limit(size_t limit);
 
 	/**
-	 * 获取所有结果
-	 * @return 查询结果
+	 * Get all results
+	 * @return query results
 	 */
 	Rows all();
 
 	/**
-	 * 获取单行
-	 * @return 第一行或空 Row
+	 * Get a single row
+	 * @return first row or an empty Row
 	 */
 	Row first();
 
 	/**
-	 * 计数
-	 * @return 行数
+	 * Count
+	 * @return number of rows
 	 */
 	int64_t count();
 
 	/**
-	 * 更新匹配的行
-	 * @param row 更新数据
-	 * @return 是否成功
+	 * Update matching rows
+	 * @param row update data
+	 * @return whether the operation succeeded
 	 */
 	bool update(const Row& row);
 
 	/**
-	 * 删除匹配的行
-	 * @return 删除的行数
+	 * Delete matching rows
+	 * @return number of deleted rows
 	 */
 	int deleteRows();
 
 private:
 	/**
-	 * 构建 SQL 查询
+	 * Build the SQL query
 	 */
 	std::string buildQuery(bool forCount = false);
 
 	/**
-	 * 获取参数列表
+	 * Build the parameter list
 	 */
 	Params buildParams();
 
@@ -379,15 +379,15 @@ private:
 
 // ========== Path Utilities ==========
 /**
- * 获取脚本数据目录
- * @return 数据目录路径
+ * Get the script data directory
+ * @return data directory path
  */
 std::string getScriptDataDir();
 
 /**
- * 获取数据库路径
- * @param name 数据库名称
- * @return 数据库文件路径
+ * Get the database path
+ * @param name database name
+ * @return database file path
  */
 std::string getDatabasePath(const std::string& name);
 

@@ -19,14 +19,14 @@ std::string toUpperAscii(std::string s) {
 	return s;
 }
 
-// keyNameToCode 命名键名 → KeyCode；未知返回 false。
+// keyNameToCode maps named keys → KeyCode; returns false for unknown names.
 bool keyNameToCode(const std::string& upper, platform::KeyCode& out) {
-	// 字母 A-Z：'A'..'Z'
+	// Letters A-Z: 'A'..'Z'
 	if (upper.size() == 1 && upper[0] >= 'A' && upper[0] <= 'Z') {
 		out = static_cast<platform::KeyCode>(upper[0]);
 		return true;
 	}
-	// 数字 0-9
+	// Digits 0-9
 	if (upper.size() == 1 && upper[0] >= '0' && upper[0] <= '9') {
 		out = static_cast<platform::KeyCode>(
 			static_cast<uint32_t>(platform::KeyCode::Num0) + (upper[0] - '0'));
@@ -71,7 +71,7 @@ bool comboDown(platform::IInput& input, const HotkeyCombo& combo) {
 
 } // namespace
 
-// ========== 组合键解析 ==========
+// ========== Combo parsing ==========
 
 bool parseHotkeyCombo(const std::string& text, HotkeyCombo& out) {
 	HotkeyCombo combo;
@@ -94,11 +94,11 @@ bool parseHotkeyCombo(const std::string& text, HotkeyCombo& out) {
 			if (combo.alt) return false;
 			combo.alt = true;
 		} else if (token == "WIN" || token == "META" || token == "SUPER") {
-			// Win/Meta 修饰 v1 不支持（X11 需 Super 映射且语义因 WM 而异），
-			// 显式拒绝避免静默无效注册
+			// Win/Meta modifiers are not supported in v1 (X11 needs Super mapping and semantics vary by WM),
+			// reject explicitly to avoid silently invalid registrations
 			return false;
 		} else {
-			// 主键：组合里只能有一个
+			// Main key: at most one per combo
 			if (hasKey) return false;
 			if (!keyNameToCode(token, combo.key)) return false;
 			hasKey = true;
@@ -129,7 +129,7 @@ uint64_t HotkeyManager::registerHotkey(const HotkeyCombo& combo, std::function<v
 	if (!callback) return 0;
 	uint64_t id;
 	{
-		// ensureRunning 自行加锁，调用方不得持锁（非递归锁自死锁）
+		// ensureRunning locks on its own; callers must not hold the lock (non-recursive mutex self-deadlock)
 		std::lock_guard<std::mutex> lock(mutex_);
 		id = nextId_++;
 		entries_[id] = Entry{combo, std::move(callback), false};
@@ -161,9 +161,9 @@ void HotkeyManager::start(uint32_t pollIntervalMs) {
 	ensureRunning();
 }
 
-// ensureRunning 空转则启动轮询线程。启动判断在锁内、线程创建在锁外：
-// 自查退出的 worker 已不再触碰 mutex_，锁外 join 立即返回；上一线程经
-// stop() join 过时 joinable() 为假，直接跳过。
+// ensureRunning starts the polling thread if idle. The start check happens under the lock, thread creation outside it:
+// a worker that exited on its own no longer touches mutex_, so joining outside the lock returns immediately; when the
+// previous thread was already joined by stop(), joinable() is false and it is skipped.
 void HotkeyManager::ensureRunning() {
 	bool needSpawn = false;
 	{
@@ -180,7 +180,7 @@ void HotkeyManager::ensureRunning() {
 	try {
 		thread_ = std::thread([this] { workerLoop(); });
 	} catch (const std::system_error& e) {
-		// 线程资源耗尽：登记无效化，保持 running_ 与线程事实一致
+		// Thread resources exhausted: invalidate the registration, keeping running_ consistent with the thread's actual state
 		spdlog::error("[hotkey] spawn worker failed: {}", e.what());
 		std::lock_guard<std::mutex> lock(mutex_);
 		running_ = false;
@@ -201,8 +201,8 @@ bool HotkeyManager::isRunning() const {
 	return running_.load();
 }
 
-// workerLoop 周期检查：显式停止或注销清空（自查退出并同步 running_）。
-// 退出前不持锁，保证 ensureRunning/stop 的锁外 join 无死锁。
+// workerLoop periodic check: explicit stop or an emptied registry (self-exit, syncing running_).
+// It never holds the lock at exit, ensuring the out-of-lock join in ensureRunning/stop cannot deadlock.
 void HotkeyManager::workerLoop() {
 	while (true) {
 		{
@@ -219,8 +219,8 @@ void HotkeyManager::workerLoop() {
 
 void HotkeyManager::pollOnce() {
 	if (!input_) return;
-	// 快照待触发回调，锁外触发（回调可再入 register/unregister）；
-	// 触发前按 ID 复核条目仍在——快照与触发之间可能被注销
+	// Snapshot the callbacks to fire, invoke them outside the lock (callbacks may re-enter register/unregister);
+	// before firing, re-check by ID that the entry still exists — it may have been unregistered between snapshot and trigger
 	struct Pending {
 		uint64_t id;
 		std::function<void()> callback;

@@ -6,8 +6,9 @@ namespace wingman {
 
 // ========== FileWatcher Implementation ==========
 
-// 平台后端选择收敛到各平台工厂文件（src/platform/<os>/filewatcher_factory.cpp），
-// 本文件保持零平台宏（薄层纪律，docs/platform-abstraction-design.md §8）。
+// Platform backend selection is confined to the per-platform factory files
+// (src/platform/<os>/filewatcher_factory.cpp); this file stays free of platform
+// macros (thin-layer discipline, docs/platform-abstraction-design.md §8).
 platform::IFileWatcher& FileWatcher::instance() {
     static std::unique_ptr<platform::IFileWatcher> instance = [] {
         return platform::createPlatformFileWatcher();

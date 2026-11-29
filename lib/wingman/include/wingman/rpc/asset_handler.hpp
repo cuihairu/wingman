@@ -7,15 +7,19 @@
 
 namespace wingman::rpc {
 
-// 单资产上限：与 server 侧 assets.MaxAssetSize / scripts.MaxInlineScriptSize
-// 同口径（帧协议 16MB 上限留足余量）
+// Per-asset size cap: same basis as server-side assets.MaxAssetSize /
+// scripts.MaxInlineScriptSize (with ample headroom under the 16MB frame
+// protocol limit).
 inline constexpr size_t kMaxAssetSize = 1 << 20;
 
-// 资产同步 handler（asset.sync）：Go server 经 agent 通道下发的模板图片等
-// 脚本配套文件落盘 assetsDir（原子写：临时文件 + rename），响应 data 携带
-// 落盘绝对路径与字节数，供脚本/触发器引用。payload 契约见 docs/protocols.md ②
-// Request 表：{name, contentBase64, sha256?}——name 白名单与 server 侧
-// assets.SanitizeName 一致，sha256 提供时强校验（十六进制小写，不匹配拒绝）。
+// Asset sync handler (asset.sync): template images and other script
+// companion files pushed by the Go server over the agent channel land in
+// assetsDir (atomic write: temp file + rename); the response data carries
+// the on-disk absolute path and byte count for script/trigger reference.
+// The payload contract is in docs/protocols.md section ② Request table:
+// {name, contentBase64, sha256?} — the name allowlist matches server-side
+// assets.SanitizeName; when sha256 is supplied it is strictly verified
+// (lowercase hex; mismatch is rejected).
 void registerAssetHandlers(RpcDispatcher& dispatcher, const std::string& assetsDir);
 
 } // namespace wingman::rpc

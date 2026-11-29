@@ -32,10 +32,13 @@ std::string decryptAES(const std::string& ciphertext, const std::string& passwor
 
 /// ========== AES-256-GCM (raw bytes, caller-supplied key) ==========
 ///
-/// 与 encryptAES/decryptAES 的分工：那两个是「口令进、base64 串出」的自描述格式
-/// （salt + IV 内嵌在载荷里，PBKDF2 迭代次数固定）。下面这对只吃/吐原始字节，
-/// 密钥与 IV 由调用方给出——供需要自定义密钥派生与二进制头部布局的格式使用
-/// （如 runtime 打包资源 PACK_HEADER，见 apps/agent/include/wingman/runtime/resource_pack.hpp）。
+/// Division of labor vs. encryptAES/decryptAES: those two are
+/// "password-in, base64-string-out" self-describing formats (salt + IV
+/// embedded in the payload, fixed PBKDF2 iteration count). This pair only
+/// consumes/produces raw bytes, with the key and IV supplied by the caller
+/// — for formats that need custom key derivation and a binary header
+/// layout (e.g. runtime-packed resources PACK_HEADER, see
+/// apps/agent/include/wingman/runtime/resource_pack.hpp).
 ///
 
 /// Encrypt with AES-256-GCM using a caller-provided key
@@ -47,9 +50,11 @@ std::string decryptAES(const std::string& ciphertext, const std::string& passwor
 /// @throws std::invalid_argument on wrong key/iv length
 /// @throws std::runtime_error when an OpenSSL call fails
 ///
-/// 长度上限：明文按 int 传给 OpenSSL EVP_*Update，故单次调用需 < 2 GiB。
-/// 本函数的调用方是 PE 资源里的脚本载荷（DWORD 尺寸字段、实际量级为 KB），
-/// 不做运行时守卫——真要越界，packer 在读取脚本文件时就会先失败。
+/// Length limit: plaintext is passed to OpenSSL EVP_*Update as int, so a
+/// single call must be < 2 GiB. Callers of this function are the script
+/// payloads in PE resources (DWORD size field, magnitudes in the KB range);
+/// no runtime guard is imposed — if the limit is exceeded, the packer fails
+/// first while reading the script file.
 std::vector<uint8_t> aesGcmEncrypt(const std::vector<uint8_t>& key,
                                    const std::vector<uint8_t>& iv,
                                    const std::vector<uint8_t>& plaintext);

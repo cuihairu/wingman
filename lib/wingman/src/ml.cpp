@@ -4,8 +4,8 @@
 #include <cstring>
 #include <spdlog/spdlog.h>
 
-// ONNX Runtime：vcpkg 端口按上游布局装进 include/onnxruntime/ 子目录。
-// MSVC 自动链接指令收敛在 platform/win/msvc_link_pragmas.cpp（薄层纪律）
+// ONNX Runtime: the vcpkg port installs into include/onnxruntime/ per upstream layout.
+// MSVC auto-link directives live in platform/win/msvc_link_pragmas.cpp (thin-layer discipline).
 #include <onnxruntime/onnxruntime_cxx_api.h>
 
 namespace wingman {
@@ -21,8 +21,9 @@ size_t TensorData::elementCount() const {
 }
 
 size_t TensorData::byteSize() const {
-    // 缺省按 float32（与替身档 ml_stub.cpp 契约一致；ML 档首跑测试揭出
-    // 两份实现漂移——旧版未知类型回 0）
+    // Default to float32 (consistent with the contract of the stub variant
+    // ml_stub.cpp; the first ML-variant test run revealed drift between the
+    // two implementations — the old version returned 0 for unknown types)
     size_t elemSize = 4;
     switch (dataType) {
         case TensorDataType::FLOAT32: elemSize = 4; break;
@@ -112,8 +113,9 @@ std::vector<std::pair<std::string, TensorShape>> ModelEngine::getInputInfo() con
 
         size_t numInputs = impl_->session_->GetInputCount();
         for (size_t i = 0; i < numInputs; i++) {
-            // ORT 1.14+ 分配式命名接口（裸 GetInputName 已移除）；
-            // GetShape() 一次取回全部维（符号维 -1，与旧 per-dim API 同语义）
+            // ORT 1.14+ allocated-name interface (raw GetInputName removed);
+            // GetShape() retrieves all dimensions at once (symbolic dimension
+            // -1, same semantics as the old per-dim API)
             auto inputName = impl_->session_->GetInputNameAllocated(i, allocator);
             auto typeInfo = impl_->session_->GetInputTypeInfo(i);
             auto tensorInfo = typeInfo.GetTensorTypeAndShapeInfo();
@@ -203,8 +205,9 @@ InferenceResult ModelEngine::run(const std::map<std::string, TensorData>& inputs
             inputNames.push_back(name.c_str());
         }
 
-        // Get output names：AllocatedStringPtr 持有分配内存至 run 结束
-        //（裸指针版 GetOutputName 已在 ORT 1.14 移除，且免手动 Free 悬垂）
+        // Get output names: AllocatedStringPtr owns the allocated memory until
+        // run ends (the raw-pointer GetOutputName was removed in ORT 1.14,
+        // which also avoids dangling from manual Free)
         std::vector<Ort::AllocatedStringPtr> outputNamePtrs;
         std::vector<const char*> outputNames;
         size_t numOutputs = impl_->session_->GetOutputCount();
@@ -232,10 +235,11 @@ InferenceResult ModelEngine::run(const std::map<std::string, TensorData>& inputs
             output.name = outputNames[i];
 
             auto tensorInfo = outputs[i].GetTensorTypeAndShapeInfo();
-            output.tensor.shape = tensorInfo.GetShape(); // vector<int64_t> 直赋
+            output.tensor.shape = tensorInfo.GetShape(); // direct vector<int64_t> assignment
 
-            // 数据类型与元素宽度成对映射（旧实现拷贝宽写死 4 字节，非
-            // 4 字节类型会截断/越界；未知类型按 FLOAT32 兜底不越界）
+            // Map data type and element width together (the old implementation
+            // hardcoded a 4-byte copy width; non-4-byte types were truncated /
+            // overrun; unknown types fall back to FLOAT32 without overrun)
             auto type = tensorInfo.GetElementType();
             size_t elemSize = 4;
             switch (type) {
@@ -367,7 +371,7 @@ TensorData Tensor::fromImage(const uint8_t* imageData, int width, int height,
 
 namespace {
 
-// BGR packed 3 通道双线性 resize（目标尺寸同通道布局）
+// BGR packed 3-channel bilinear resize (destination keeps the same channel layout)
 void resizeBilinearBgr(const uint8_t* src, int srcW, int srcH,
                        uint8_t* dst, int dstW, int dstH) {
     if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) return;
@@ -400,8 +404,9 @@ void resizeBilinearBgr(const uint8_t* src, int srcW, int srcH,
 
 } // namespace
 
-// decodeYoloOutput/nmsBoxes（检测后处理纯函数）实现在 ml_postprocess.cpp——
-// 零 onnxruntime 依赖，与替身档 ml_stub.cpp 共编同一份，两档可测。
+// decodeYoloOutput/nmsBoxes (pure detection post-processing functions) are
+// implemented in ml_postprocess.cpp — zero onnxruntime dependency, shared
+// source with the stub variant ml_stub.cpp, so both variants are testable.
 
 std::vector<ModelHelpers::Detection> ModelHelpers::detectObjects(
     ModelEngine& engine,
@@ -419,7 +424,7 @@ std::vector<ModelHelpers::Detection> ModelHelpers::detectObjects(
     if (inputs.empty() || inputs[0].second.size() < 4 || width <= 0 || height <= 0) {
         return {};
     }
-    // NCHW 输入尺寸；YOLO 惯例 0–1 归一（mean=0, std=1）
+    // NCHW input size; YOLO convention is 0-1 normalization (mean=0, std=1)
     const int inH = static_cast<int>(inputs[0].second[2]);
     const int inW = static_cast<int>(inputs[0].second[3]);
     if (inH <= 0 || inW <= 0) {
@@ -434,8 +439,9 @@ std::vector<ModelHelpers::Detection> ModelHelpers::detectObjects(
         spdlog::warn("detectObjects: inference failed: {}", result.error);
         return {};
     }
-    // 解码输出为模型输入空间像素框，再按比例还原原图像素（简单 resize
-    // 无 letterbox，坐标按同比例对应）
+    // Decode output into boxes in the model input space, then rescale back to
+    // original-image pixels (simple resize without letterbox; coordinates map
+    // by the same ratio)
     std::vector<Detection> detections =
         decodeYoloOutput(result.outputs[0].tensor, confThreshold);
     const float scaleX = static_cast<float>(width) / inW;
@@ -455,8 +461,10 @@ Bitmap ModelHelpers::segment(
     const uint8_t* imageData,
     int width, int height
 ) {
-    // 分割 decode（mask proto）未实现：诚实报错返回空位图，不做静默降级。
-    // 检测/分类（detectObjects/classifyImage）是本模块当前支持面。
+    // Segmentation decode (mask proto) is not implemented: fail honestly with
+    // an error and return an empty bitmap, no silent degradation.
+    // Detection/classification (detectObjects/classifyImage) are this module's
+    // currently supported surface.
     (void)engine; (void)inputName; (void)imageData; (void)width; (void)height;
     spdlog::error("ModelHelpers::segment is not implemented yet "
                   "(detection/classification are the supported surface)");

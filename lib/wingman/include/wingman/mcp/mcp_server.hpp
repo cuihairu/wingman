@@ -1,12 +1,12 @@
 #pragma once
 
-// MCP (Model Context Protocol) stdio server：newline-delimited JSON-RPC 2.0。
-// 供 wingman-agent mcp 子命令拉起，AI 客户端（Claude Code / Cursor / Hermes）
-// 本地 stdio 直连。stdout 只准出现 JSON-RPC 帧——日志一律走 stderr（接线处
-// 重配 spdlog sink）。协议事实经本地 @modelcontextprotocol/sdk types.js 核对：
-// tool 执行失败回 result.isError=true（LLM 需看见错误自行纠正），找不到
-// tool / 结构坏请求才是协议级 error；版本协商 = 回显受支持请求版本，否则
-// 回退服务端最新。
+// MCP (Model Context Protocol) stdio server: newline-delimited JSON-RPC 2.0.
+// Launched by the wingman-agent mcp subcommand and connected locally over stdio by AI clients
+// (Claude Code / Cursor / Hermes). stdout may only carry JSON-RPC frames — all logs go to stderr (the spdlog sink
+// is reconfigured at the wiring point). Protocol facts verified against local @modelcontextprotocol/sdk types.js:
+// tool execution failure returns result.isError=true (the LLM needs to see the error and correct itself); only an
+// unknown tool / malformed request is a protocol-level error; version negotiation echoes a supported requested version,
+// otherwise it falls back to the server's latest.
 
 #include <nlohmann/json.hpp>
 
@@ -19,24 +19,24 @@
 
 namespace wingman::mcp {
 
-// 单帧处理：请求 → 响应帧。notification / 无 id 帧返回 nullopt（不回帧）。
-// 供 run() 主循环与单测直调。
+// Single-frame handling: request → response frame. Notifications / frames without an id return nullopt (no reply).
+// Used by the run() main loop and callable directly from unit tests.
 using MessageHandler = std::optional<nlohmann::json>(const nlohmann::json& request);
 
 class McpServer {
 public:
-    // toolsContext：tool 后端注入缝（测试 mock）；缺省 nullptr 字段 =
-    // 生产单例（uia() 门面 / defaultSharedInput() / 局部 ScriptManager）。
+    // toolsContext: tool backend injection seam (test mocks); fields left at nullptr =
+    // production singletons (uia() facade / defaultSharedInput() / local ScriptManager).
     McpServer(std::string serverName, std::string serverVersion,
               ToolContext toolsContext = {});
 
-    // 单帧分发（见 MessageHandler 注释）。坏 method / 缺 method → -32600；
-    // 未知 method → -32601；tools/call 未知 tool → -32602。
+    // Single-frame dispatch (see the MessageHandler comment). Invalid / missing method → -32600;
+    // unknown method → -32601; tools/call with an unknown tool → -32602.
     std::optional<nlohmann::json> handleMessage(const nlohmann::json& request);
 
-    // stdio 主循环：逐行读（容忍尾部 \r，跳过空行零输出），坏 JSON 行回
-    // -32700（id:null），响应单行输出并逐行 flush；EOF 返回。单线程——
-    // tool 实现依赖此前提（元素句柄注册表无锁）。
+    // stdio main loop: read line by line (tolerate trailing \r, skip empty lines with zero output), reply to bad JSON lines with
+    // -32700 (id:null), write responses as single lines and flush after each; return on EOF. Single-threaded —
+    // tool implementations rely on this premise (the element handle registry has no lock).
     void run(std::istream& in, std::ostream& out);
 
 private:
@@ -49,8 +49,8 @@ private:
     ToolContext toolsContext_;
 };
 
-// tools/list 的 7 个 tool 描述（name/description/inputSchema）。tools 用与
-// server 解耦的独立函数：测试可单独断言目录面。
+// The 7 tool descriptions of tools/list (name/description/inputSchema). tools is a standalone function decoupled from the
+// server: tests can assert on the catalog surface independently.
 std::vector<nlohmann::json> toolCatalog();
 
 } // namespace wingman::mcp

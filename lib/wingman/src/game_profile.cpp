@@ -180,7 +180,7 @@ GameProfileManager& GameProfileManager::instance() {
 }
 
 GameProfileManager::GameProfileManager() {
-    // exe 目录解析的平台分支收敛在 platform::executableDir（薄层纪律）
+    // Platform branches for exe directory resolution are confined to platform::executableDir (thin-layer discipline)
     const std::filesystem::path base = platform::executableDir();
     m_profilesDirectory = ((base.empty() ? std::filesystem::current_path() : base) / "profiles").string();
 }
@@ -433,8 +433,9 @@ GameProfile GameProfileManager::createTemplate(const std::string& gameName) cons
     GameProfile profile;
 
     std::string id = gameName;
-    // ctype 函数禁止传负值（UTF-8 字节经 signed char 即为负）：MSVC Debug CRT 会触发
-    // 模态断言对话框使进程挂死（第六批 Windows CI 实测挂死 60 分钟），必须先转 unsigned char
+    // ctype functions must not receive negative values (UTF-8 bytes go negative through
+    // signed char): MSVC Debug CRT raises a modal assertion dialog that hangs the process
+    // (a sixth-batch Windows CI run hung for 60 minutes); convert to unsigned char first
     std::transform(id.begin(), id.end(), id.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     std::replace_if(id.begin(), id.end(),
@@ -454,7 +455,7 @@ GameProfile GameProfileManager::createTemplate(const std::string& gameName) cons
 std::string GameProfileManager::createProfileTemplate(const std::string& gameName) {
     auto profile = createTemplate(gameName);
     if (profile.id.empty()) return "";
-    if (m_profiles.count(profile.id)) return "";  // 已存在
+    if (m_profiles.count(profile.id)) return "";  // already exists
     std::string id = profile.id;
     m_profiles[profile.id] = std::move(profile);
     return id;

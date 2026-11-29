@@ -50,9 +50,10 @@ namespace wingman {
 
 platform::IClipboard& Clipboard::instance() {
     static std::unique_ptr<platform::IClipboard> instance = [] {
-        // 平台工厂内部已 initialize()（win 工厂失败返回空），装配处不得二次
-        // 调用——X11 侧会覆盖 display_ 指针并泄漏首次 X 连接。工厂返回空时
-        // 降级 Null（setText 返回 false，与原降级语义一致）。
+        // The platform factory already runs initialize() internally (the win factory returns
+        // null on failure); the assembly site must not call it a second time - the X11 side
+        // would overwrite the display_ pointer and leak the first X connection. A null factory
+        // result degrades to Null (setText returns false, matching the original fallback semantics).
         auto clipboard = platform::createPlatformClipboard();
         if (!clipboard) {
             clipboard = std::make_unique<platform::NullClipboard>();

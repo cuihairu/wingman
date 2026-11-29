@@ -1,7 +1,8 @@
 #pragma once
 
-// Bitmap/Rect 完整类型目前定义于遗留 wingman/screen.hpp（P4 下线时随
-// wingman::platform 类型体系统一），本头本身保持零平台宏。
+// The full Bitmap/Rect types currently live in the legacy wingman/screen.hpp
+// (to be unified into the wingman::platform type system when P4 retires it);
+// this header itself stays free of platform macros.
 #include "wingman/screen.hpp"
 #include <memory>
 #include <string>

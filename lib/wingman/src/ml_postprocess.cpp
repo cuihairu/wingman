@@ -1,7 +1,9 @@
-// 检测后处理纯函数（decodeYoloOutput/nmsBoxes）：零 onnxruntime 依赖，
-// ML 档（ml.cpp）与替身档（ml_stub.cpp）共编同一份实现——两档仅
-// ModelEngine/推理路径分文件，解码与 NMS 是纯 CPU 数学，共编保证
-// 单源且两个构建档的测试都真实跑这段逻辑。
+// Detection post-processing pure functions (decodeYoloOutput/nmsBoxes):
+// zero onnxruntime dependency — the ML build (ml.cpp) and the stub build
+// (ml_stub.cpp) compile the same implementation. Only the
+// ModelEngine/inference path is split across files; decode and NMS are
+// pure CPU math, so a shared compilation keeps a single source of truth and
+// lets both build flavors' tests actually exercise this logic.
 
 #include "wingman/ml.hpp"
 
@@ -11,7 +13,8 @@ namespace wingman {
 
 namespace {
 
-// float32 张量数据首元素指针（解码只支持 float32 输出）
+// Pointer to the first element of float32 tensor data (decoding only
+// supports float32 output).
 const float* tensorFloatData(const TensorData& t) {
     return reinterpret_cast<const float*>(t.data.data());
 }
@@ -39,12 +42,14 @@ std::vector<ModelHelpers::Detection> ModelHelpers::decodeYoloOutput(
     }
     const auto& s = output.shape;
     const float* d = tensorFloatData(output);
-    // v5 [1,N,5+C]（N 在中间维、末维小）与 v8 [1,4+C,N]（末维 N 大）按
-    // 形状关系判别：N 维显著大于类别维。两侧维数相等属不可判歧义，返回空。
+    // v5 [1,N,5+C] (N in the middle dim, last dim small) vs v8 [1,4+C,N]
+    // (last dim N large): discriminated by shape relation — the N dim is
+    // significantly larger than the class dim. Equal dims on both sides is
+    // an undecidable ambiguity, so return empty.
     const bool v5Layout = s[2] >= 6 && s[1] > s[2];
     const bool v8Layout = s[1] >= 5 && s[2] > s[1];
     if (v5Layout) {
-        // YOLOv5 布局 [1, N, 5+C]：cx,cy,w,h,obj,classes...（conf=obj×cls）
+        // YOLOv5 layout [1, N, 5+C]: cx,cy,w,h,obj,classes... (conf=obj*cls)
         const int64_t n = s[1];
         const int64_t stride = s[2];
         const int numClasses = static_cast<int>(stride - 5);
@@ -75,8 +80,8 @@ std::vector<ModelHelpers::Detection> ModelHelpers::decodeYoloOutput(
             out.push_back(det);
         }
     } else if (v8Layout) {
-        // YOLOv8 布局 [1, 4+C, N]：cx,cy,w,h 打头，class score 无 obj
-        //（CHW 排布：通道主维）
+        // YOLOv8 layout [1, 4+C, N]: cx,cy,w,h first, class scores without
+        // obj (CHW layout: channels are the major dimension)
         const int64_t channels = s[1];
         const int64_t n = s[2];
         const int numClasses = static_cast<int>(channels - 4);
@@ -103,7 +108,7 @@ std::vector<ModelHelpers::Detection> ModelHelpers::decodeYoloOutput(
             out.push_back(det);
         }
     }
-    return out; // 其余形状（歧义/退化形态）不支持，返回空
+    return out; // Other shapes (ambiguous/degenerate) unsupported, return empty
 }
 
 std::vector<ModelHelpers::Detection> ModelHelpers::nmsBoxes(

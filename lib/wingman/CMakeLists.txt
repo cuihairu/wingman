@@ -11,15 +11,15 @@ endif()
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-# strict 模式（linux/unix 宏守卫，见 src/platform/linux/strict_std.hpp）
+# strict mode (linux/unix macro guards, see src/platform/linux/strict_std.hpp)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Find dependencies
 find_package(OpenCV CONFIG QUIET)
 if(OpenCV_FOUND)
-    # vcpkg 白名单：manifest 安装（…/vcpkg_installed/…）或工具链经典安装
-    # （${_VCPKG_INSTALLED_DIR}=<vcpkg根>/installed）。其余来源（/usr/local、
-    # Homebrew、系统 SDK 等）一律拒绝——CLAUDE.md 依赖管理规则 2/3。
+    # vcpkg allowlist: manifest install (.../vcpkg_installed/...) or classic toolchain install
+    # (${_VCPKG_INSTALLED_DIR}=<vcpkg-root>/installed). All other sources (/usr/local,
+    # Homebrew, system SDKs, etc.) are rejected -- CLAUDE.md dependency rules 2/3.
     if(NOT OpenCV_DIR MATCHES "/vcpkg_installed/" AND
        NOT (_VCPKG_INSTALLED_DIR AND OpenCV_DIR MATCHES "^${_VCPKG_INSTALLED_DIR}/"))
         message(STATUS "Ignoring non-vcpkg OpenCV at ${OpenCV_DIR}")
@@ -31,9 +31,10 @@ set(WINGMAN_HAS_OPENCV ${OpenCV_FOUND} CACHE INTERNAL "OpenCV available for wing
 find_package(spdlog CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(CURL QUIET)
-# tests/ 由根 CMakeLists 平行 add_subdirectory（非本目录子树），IMPORTED
-# 目标（CURL::libcurl）在其作用域不可见，经 CACHE INTERNAL 变量同口径传递
-# （update_test 的 file:// 端到端段与库侧 WINGMAN_HAS_CURL 同条件编译）
+# tests/ is added by a parallel add_subdirectory from the root CMakeLists (not a subtree
+# of this directory), so the imported target (CURL::libcurl) is not visible in its scope;
+# pass it through a CACHE INTERNAL variable (update_test's file:// e2e section is compiled
+# under the same condition as the library-side WINGMAN_HAS_CURL).
 set(WINGMAN_HAS_CURL ${CURL_FOUND} CACHE INTERNAL "CURL available for wingman")
 find_package(OpenSSL QUIET)
 find_package(unofficial-sqlite3 CONFIG)
@@ -82,7 +83,7 @@ set(WINGMAN_SOURCES
     src/platform/common/tcp_channel.cpp
     src/platform/posix/unix_socket_channel.cpp
 
-    # 应用数据目录/平台名（崩溃采集等自描述元数据的路径基座）
+    # App data dir / platform name (path base for self-describing metadata like crash capture)
     src/platform/app_paths.cpp
 
     # Network
@@ -98,7 +99,7 @@ set(WINGMAN_SOURCES
     src/human.cpp
     src/smart_trigger.cpp
 
-    # 宏录制：平台无关状态机/导出/回放（平台采集在 src/platform/*/）
+    # Macro recording: platform-independent state machine/export/playback (capture lives in src/platform/*/)
     src/recorder.cpp
 
     # Script abstraction layer (language-agnostic module descriptors)
@@ -162,11 +163,12 @@ else()
 endif()
 
 # ML support (optional)
-# 检测后处理纯函数（decodeYoloOutput/nmsBoxes，零 onnxruntime 依赖）：
-# ML 档与替身档两份实现二选一，此文件两档共编保证后处理逻辑单源可测
+# Detection post-processing pure functions (decodeYoloOutput/nmsBoxes, zero onnxruntime deps):
+# ML and stub builds pick one of two implementations; this file compiles under both so
+# the post-processing logic has a single testable source.
 list(APPEND WINGMAN_SOURCES src/ml_postprocess.cpp)
 if(DEFINED WINGMAN_ENABLE_ML AND WINGMAN_ENABLE_ML)
-    # 依赖缺失显式报错，不静默降级到替身档（vcpkg manifest 需含 ml feature）
+    # Missing dependency is a hard error, never a silent stub fallback (vcpkg manifest needs the ml feature)
     find_package(onnxruntime CONFIG REQUIRED)
     list(APPEND WINGMAN_SOURCES src/ml.cpp)
     add_compile_definitions(WINGMAN_ENABLE_ML)
@@ -248,10 +250,10 @@ elseif(APPLE)
     find_library(COREGRAPHICS_FRAMEWORK CoreGraphics REQUIRED)
     find_library(SCREENCAPTUREKIT_FRAMEWORK ScreenCaptureKit)
 elseif(ANDROID)
-    # Android 租户（A2，docs/android-agent-design.md §5.6 反向 JNI 桥）：
-    # 宿主桥抽象 + MediaProjection 采集源。lib/wingman 本体仍不整体进 NDK
-    # 构建（apps/android/cpp/CMakeLists.txt cherry-pick 视觉/位图/租户子集，
-    # 规避本目录 find_package(OpenSSL REQUIRED) 等重量依赖）。
+    # Android tenant (A2, docs/android-agent-design.md section 5.6 reverse JNI bridge):
+    # host bridge abstraction + MediaProjection capture source. lib/wingman proper still does not
+    # build wholesale under the NDK (apps/android/cpp/CMakeLists.txt cherry-picks the vision/bitmap/tenant
+    # subset to avoid this directory's heavyweight deps such as find_package(OpenSSL REQUIRED)).
     list(APPEND WINGMAN_SOURCES
         src/platform/android/android_host_bridge.cpp
         src/platform/android/android_capture.cpp
@@ -277,9 +279,10 @@ elseif(UNIX AND NOT APPLE)
     pkg_check_modules(XTST REQUIRED xtst)
 endif()
 
-# ========== MCP stdio server（跨平台，无条件编译）==========
-# wingman-agent mcp 子命令的协议层与 7 个 tool（平台差异在 mcp_tools 内部
-# 分支：screen_shot 走上面的 vision 编译门，UIA 生产路径运行时降级）。
+# ========== MCP stdio server (cross-platform, always compiled) ==========
+# Protocol layer and 7 tools for the `wingman-agent mcp` subcommand (platform differences
+# branch inside mcp_tools: screen_shot goes through the vision build gate above; the UIA production
+# path degrades gracefully at runtime).
 list(APPEND WINGMAN_SOURCES
     src/mcp/mcp_server.cpp
     src/mcp/mcp_tools.cpp
@@ -290,8 +293,8 @@ find_package(Threads REQUIRED)
 add_library(wingman STATIC ${WINGMAN_SOURCES})
 target_link_libraries(wingman PRIVATE Threads::Threads)
 if(DEFINED WINGMAN_ENABLE_ML AND WINGMAN_ENABLE_ML)
-    # 会话库经 PRIVATE 以 LINK_ONLY 传递到消费方链接步（静态库语义），
-    # onnxruntime 头文件保持库内部可见
+    # The session library propagates PRIVATE as LINK_ONLY to consumers' link step (static lib semantics),
+    # keeping onnxruntime headers visible only inside the library
     target_link_libraries(wingman PRIVATE onnxruntime::onnxruntime)
 endif()
 

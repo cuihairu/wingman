@@ -7,9 +7,11 @@
 
 namespace wingman {
 
-// 跨平台不透明窗口句柄：Windows HWND / X11 Window / macOS windowID 一律按
-// 64 位整型承载（同 platform/platform_types.hpp 口径）；原生句柄的互转
-// 收口在各平台后端（src/platform/ 分区），公共层不出现平台类型。
+// Cross-platform opaque window handle: Windows HWND / X11 Window / macOS
+// windowID are all carried as a 64-bit integer (same convention as
+// platform/platform_types.hpp); conversion to/from native handles is
+// concentrated in each platform backend (src/platform/ partitions) so the
+// common layer never exposes platform types.
 using WindowHandle = uint64_t;
 
 struct WindowInfo {
@@ -84,11 +86,12 @@ public:
 
     // === Utility functions ===
 
-    // 句柄 → 稳定整型 key（watcher/map 消费）。Windows 的 HWND 是不透明
-    // 指针，reinterpret_cast 中转收敛在实现层，公共调用点保持平台中立
+    // Handle -> stable integer key (consumed by watcher/map). Windows' HWND
+    // is an opaque pointer; the reinterpret_cast conversion is confined to
+    // the implementation layer, keeping call sites platform-neutral.
     static uint64_t key(WindowHandle hwnd);
 
-    // key() 的逆变换（RPC/脚本载荷往返还原句柄）
+    // Inverse of key() (restore a handle from an RPC/script payload round-trip).
     static WindowHandle fromKey(uint64_t key);
 
     // Wait for window to appear

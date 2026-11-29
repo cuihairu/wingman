@@ -91,8 +91,8 @@ TensorData Tensor::createFloat32(const TensorShape& shape, const std::vector<flo
 
     size_t byteSize = data.size() * sizeof(float);
     tensor.data.resize(byteSize);
-    // byteSize 为 0 时两侧 data() 均为 null，memcpy(null, null, 0) 是 UB
-    //（UBSan 实测：null pointer passed as argument 1）
+    // When byteSize is 0, both data() pointers are null and memcpy(null, null, 0) is UB
+    // (observed under UBSan: null pointer passed as argument 1)
     if (byteSize > 0) {
         std::memcpy(tensor.data.data(), data.data(), byteSize);
     }
