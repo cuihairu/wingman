@@ -5,9 +5,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * A3 核心看门狗判定（WatchdogPolicy）JVM 单测：期望运行时的
- * running 状态解析（含缺字段/坏 JSON/空串的保守重拉）与
- * 期望停止时的恒不重拉。
+ * A3 core watchdog decision (WatchdogPolicy) JVM unit tests: parsing the
+ * running status when running is expected (including conservative restarts on
+ * missing fields, bad JSON, and empty strings), and never restarting when a
+ * stop is expected.
  */
 class WatchdogPolicyTest {
 
@@ -30,7 +31,7 @@ class WatchdogPolicyTest {
 
     @Test
     fun missingRunningFieldTreatedAsNotRunning() {
-        // nativeStatus 契约含 running；缺字段视为不在跑（保守重拉，幂等无害）
+        // The nativeStatus contract includes running; a missing field is treated as not running (conservative restart, idempotent and harmless)
         assertTrue(WatchdogPolicy.shouldRestartCore("""{"connectionState":"connected"}""", expectRunning = true))
     }
 
@@ -44,8 +45,8 @@ class WatchdogPolicyTest {
 
     @Test
     fun runningFalseAlongsideConnectedStateStillRestarts() {
-        // 连接断开（RemoteClient 自愈）与核心不在跑是两回事：
-        // 本用例钉「看门狗只看 running，不看 connectionState」
+        // A dropped connection (RemoteClient self-healing) and the core not running are different things:
+        // this case pins that the watchdog only checks running, not connectionState
         val json = """{"connectionState":"disconnected","running":true}"""
         assertFalse(WatchdogPolicy.shouldRestartCore(json, expectRunning = true))
     }

@@ -6,8 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * A3 崩溃退避策略（RestartPolicy）JVM 单测：指数退避进度、窗口内外
- * 的串归并/新开、放弃阈值、封顶与钳位防御。
+ * A3 crash backoff policy (RestartPolicy) JVM unit tests: exponential backoff
+ * progression, burst merging/splitting inside and outside the window, give-up
+ * threshold, and cap/clamp defenses.
  */
 class RestartPolicyTest {
 
@@ -24,7 +25,7 @@ class RestartPolicyTest {
     @Test
     fun crashesWithinWindowAccumulateIntoSameBurst() {
         var state = RestartPolicy.nextState(null, t0)
-        // 串内 3 次崩溃（间隔远小于窗口），windowStart 不漂移
+        // Three crashes in one burst (interval well below the window); windowStart does not drift
         state = RestartPolicy.nextState(state, t0 + 1_000)
         state = RestartPolicy.nextState(state, t0 + 60_000)
         assertEquals(3, state.crashCount)
@@ -34,14 +35,14 @@ class RestartPolicyTest {
 
     @Test
     fun crashOutsideWindowOpensNewBurst() {
-        // 边界内（恰差 1ms）：仍归并同串
+        // Inside the boundary (exactly 1 ms short): still merged into the same burst
         var state = RestartPolicy.nextState(null, t0)
         state = RestartPolicy.nextState(
             state, t0 + RestartPolicy.CRASH_WINDOW_MS - 1)
         assertEquals(2, state.crashCount)
         assertEquals(t0, state.windowStartMs)
 
-        // 边界外：新串
+        // Outside the boundary: new burst
         state = RestartPolicy.nextState(state, t0 + RestartPolicy.CRASH_WINDOW_MS)
         assertEquals(1, state.crashCount)
         assertEquals(t0 + RestartPolicy.CRASH_WINDOW_MS, state.windowStartMs)
@@ -54,13 +55,13 @@ class RestartPolicyTest {
         assertEquals(4_000L, delayForBurstCount(3))
         assertEquals(8_000L, delayForBurstCount(4))
         assertEquals(16_000L, delayForBurstCount(5))
-        assertEquals(60_000L, delayForBurstCount(7))   // 已封顶
-        assertEquals(60_000L, delayForBurstCount(50))  // 深度防御：恒封顶不溢出
+        assertEquals(60_000L, delayForBurstCount(7))   // capped
+        assertEquals(60_000L, delayForBurstCount(50))  // defensive: always capped, never overflows
     }
 
     @Test
     fun autoRestartUntilMaxAttemptsThenGivesUp() {
-        // 串内前 4 次崩溃（计数 1..4）可重启；第 5 次起放弃
+        // First four crashes in a burst (counts 1..4) can restart; from the fifth it gives up
         for (count in 1 until RestartPolicy.MAX_ATTEMPTS) {
             val state = RestartPolicy.CrashState(count, t0, t0)
             assertTrue("count=$count should restart", RestartPolicy.shouldAutoRestart(state))
@@ -71,7 +72,7 @@ class RestartPolicyTest {
 
     @Test
     fun giveUpStateRecoversAfterWindowElapses() {
-        // 放弃后：同串再崩仍放弃；超窗新串恢复自动重启
+        // Once given up: another crash in the same burst still gives up; a new burst past the window restores auto-restart
         val exhausted = RestartPolicy.CrashState(
             RestartPolicy.MAX_ATTEMPTS, t0, t0)
         assertFalse(RestartPolicy.shouldAutoRestart(exhausted))

@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * A3 开机自启放行判定（BootStartGate）JVM 单测。
+ * A3 boot auto-start gate (BootStartGate) JVM unit tests.
  */
 class BootStartGateTest {
 
@@ -28,14 +28,16 @@ class BootStartGateTest {
     }
 
     /**
-     * 默认关回归钉（2026-09-30 按指令校正：原落地轮登记假设为默认开）。
-     * 开机自启是特权行为，默认值只允许经显式决策改动——Receiver 与
-     * MainActivity 都从本常量取默认，钉住它即钉住产品默认行为。
+     * Default-off regression pin (corrected on 2026-09-30 per instruction: the
+     * original landing round had recorded an assumption of default-on).
+     * Boot auto-start is privileged behavior; the default may only change via an
+     * explicit decision -- both the Receiver and MainActivity take their default
+     * from this constant, so pinning it pins the product's default behavior.
      */
     @Test
     fun bootAutoStartDefaultsToOff() {
         assertEquals(false, BootStartGate.DEFAULT_ENABLED)
-        // 未显式开启（prefs 缺键 = 默认值）时，即便已配置地址也不放行
+        // When not explicitly enabled (missing prefs key = default), do not pass even if an address is configured
         assertFalse(BootStartGate.shouldAutoStart(BootStartGate.DEFAULT_ENABLED, "192.168.1.10"))
     }
 }

@@ -6,10 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * A3-P2 token 迁移（SecretStores.migrateToken）JVM 单测：明文 → Keystore
- * 加密库的一次性迁移语义。两个 store 用 fake 实现（框架无关，纯逻辑验证）：
- * 「确保 secure 持有值后即清除明文残留」——不覆盖 secure 侧新值、无明文
- * 时不动、迁移后 legacy 必清。
+ * A3-P2 token migration (SecretStores.migrateToken) JVM unit tests: one-time
+ * migration semantics from plaintext to the Keystore-backed store. Both stores
+ * use fake implementations (framework-independent, pure logic verification):
+ * "clear the plaintext residue once the secure store holds the value" -- does
+ * not overwrite a newer secure-side value, does nothing when there is no
+ * plaintext, and always clears legacy after migration.
  */
 class TokenMigrationTest {
 

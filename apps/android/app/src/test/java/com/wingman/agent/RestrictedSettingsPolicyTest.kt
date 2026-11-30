@@ -6,8 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * RestrictedSettingsPolicy 纯逻辑直测（A3 部署体验）：API 门槛边界与
- * 提示矩阵。判定口径（无法区分「被挡」与「未开启」）见对象文档。
+ * RestrictedSettingsPolicy pure logic tests (A3 deployment experience): API
+ * threshold boundaries and the prompt matrix. See the object's documentation
+ * for the decision rationale (cannot distinguish "blocked" from "not enabled").
  */
 class RestrictedSettingsPolicyTest {
 
