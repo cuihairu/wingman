@@ -240,7 +240,7 @@ const DesktopConnectModal: React.FC<{
           )}
           {vaultStatus && !vaultStatus.configured && (
             <Text type="secondary">
-              保险箱未设置——在工具栏「凭据保险箱」设置主口令后，凭据可加密保存并自动取用
+              保险箱未设置——在工具栏「凭据保险箱」设置主口令后，凭据可加密保存并自动取用{/* i18n-keep: user-visible hint */}
               {/* i18n-keep: user-visible hint text */}
             </Text>
           )}

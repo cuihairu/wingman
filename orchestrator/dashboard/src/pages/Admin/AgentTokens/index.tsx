@@ -173,7 +173,7 @@ export default function AgentTokensPage() {
             rules={[{ required: true, message: formatMessage('pages.agentTokens.labelRequired') }]}
           >
             <Input
-              placeholder="pixel-8 真机"
+              placeholder="pixel-8 真机" /* i18n-keep: user-visible placeholder */
               /* i18n-keep: user-visible placeholder */ maxLength={128}
             />
           </Form.Item>

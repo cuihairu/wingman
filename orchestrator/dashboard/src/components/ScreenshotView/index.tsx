@@ -72,7 +72,7 @@ const ScreenshotView: React.FC<ScreenshotViewProps> = ({ width = '100%', height 
         <Space>
           <Text type="secondary">{dimensions && `${dimensions.width}x${dimensions.height}`}</Text>
           <Text type="secondary">
-            更新于: {formatTime(timestamp)}
+            更新于: {formatTime(timestamp)}{/* i18n-keep: user-visible timestamp label */}
             {/* i18n-keep */}
           </Text>
           <Switch checked={enabled} onChange={handleToggle} size="small" />

@@ -133,7 +133,7 @@ export default function RemoteDesktopPanel({
       {phase === 'connecting' && (
         // Only nested mode (children required) supports tip; otherwise antd 5 warns
         <Spin
-          tip="正在建立桌面会话…"
+          tip="正在建立桌面会话…" /* i18n-keep: user-visible spinner tip */
           /* i18n-keep */ style={{ display: 'block', margin: '48px auto' }}
         >
           <div style={{ height: 120 }} />

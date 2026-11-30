@@ -247,7 +247,7 @@ export default function RemoteFileBrowser({
       width: 90,
       render: (_, entry) =>
         entry.directory ? null : (
-          <Tooltip title="下载到本机">
+          <Tooltip title="下载到本机" /* i18n-keep: user-visible tooltip */>
             {/* i18n-keep */}
             <Button
               type="text"

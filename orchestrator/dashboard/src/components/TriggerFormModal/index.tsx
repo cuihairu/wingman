@@ -193,18 +193,18 @@ function TriggerFormModal({
             rules={[{ required: true, message: '请输入触发器名称' }]} // i18n-keep
             style={{ flex: 1, minWidth: 240 }}
           >
-            <Input placeholder="如 hp-watch" />
+            <Input placeholder="如 hp-watch" /* i18n-keep: user-visible placeholder */ />
             {/* i18n-keep */}
           </Form.Item>
-          <Form.Item name="cooldown" label="冷却 (ms)">
+          <Form.Item name="cooldown" label="冷却 (ms)" /* i18n-keep: user-visible label */>
             {/* i18n-keep */}
             <InputNumber min={0} step={500} />
           </Form.Item>
-          <Form.Item name="enabled" label="启用" valuePropName="checked">
+          <Form.Item name="enabled" label="启用" /* i18n-keep: user-visible label */ valuePropName="checked">
             {/* i18n-keep */}
             <Switch size="small" />
           </Form.Item>
-          <Form.Item name="oneShot" label="一次性" valuePropName="checked">
+          <Form.Item name="oneShot" label="一次性" /* i18n-keep: user-visible label */ valuePropName="checked">
             {/* i18n-keep */}
             <Switch size="small" />
           </Form.Item>
@@ -214,7 +214,7 @@ function TriggerFormModal({
           触发条件{/* i18n-keep */}
         </Divider>
         <Space size={16} style={{ display: 'flex' }} align="start" wrap>
-          <Form.Item name={['condition', 'type']} label="类型" style={{ minWidth: 160 }}>
+          <Form.Item name={['condition', 'type']} label="类型" /* i18n-keep: user-visible label */ style={{ minWidth: 160 }}>
             {/* i18n-keep */}
             <Select
               options={TRIGGER_CONDITION_TYPES.map((type) => ({ value: type, label: type }))}
@@ -227,11 +227,11 @@ function TriggerFormModal({
           >
             <Input placeholder="#ff0000" />
           </Form.Item>
-          <Form.Item name={['condition', 'tolerance']} label="容差">
+          <Form.Item name={['condition', 'tolerance']} label="容差" /* i18n-keep: user-visible label */>
             {/* i18n-keep */}
             <InputNumber min={0} max={255} />
           </Form.Item>
-          <Form.Item name={['condition', 'interval']} label="检测间隔 (ms)">
+          <Form.Item name={['condition', 'interval']} label="检测间隔 (ms)" /* i18n-keep: user-visible label */>
             {/* i18n-keep */}
             <InputNumber min={0} step={100} />
           </Form.Item>
@@ -264,7 +264,7 @@ function TriggerFormModal({
                     />
                   </Form.Item>
                   <Form.Item name={[field.name, 'value']} noStyle>
-                    <Input placeholder="脚本路径 / 按键 / 文本 / 消息" style={{ width: 220 }} />
+                    <Input placeholder="脚本路径 / 按键 / 文本 / 消息" /* i18n-keep: user-visible placeholder */ style={{ width: 220 }} />
                     {/* i18n-keep */}
                   </Form.Item>
                   <Form.Item name={[field.name, 'x']} noStyle>
@@ -274,7 +274,7 @@ function TriggerFormModal({
                     <InputNumber placeholder="y" style={{ width: 80 }} />
                   </Form.Item>
                   <Form.Item name={[field.name, 'delay']} noStyle>
-                    <InputNumber placeholder="延迟" style={{ width: 90 }} />
+                    <InputNumber placeholder="延迟" /* i18n-keep: user-visible placeholder */ style={{ width: 90 }} />
                     {/* i18n-keep */}
                   </Form.Item>
                   <Button

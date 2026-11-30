@@ -1,6 +1,6 @@
 import { AgentStatus, StepStatus, WorkflowStatus } from './types';
 
-// ========== 工具函数 ==========
+// ========== Utility functions ==========
 
 export function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
