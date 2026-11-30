@@ -17,9 +17,11 @@ void setupCrashReporting(const char* argv0) {
     namespace fs = std::filesystem;
 
     crash::CrashpadConfig config;
-    // handler 与本可执行文件同目录分发（构建期 POST_BUILD copy 到产物目录）；
-    // PATH 直呼时 argv[0] 不含目录，退化为当前工作目录解析，由 StartHandler
-    // 报错并走降级路径。
+    // The handler ships in the same directory as this executable (copied to
+    // the output directory by a POST_BUILD copy at build time); when invoked
+    // via PATH, argv[0] carries no directory, so resolution falls back to the
+    // current working directory — StartHandler reports the error and takes
+    // the degraded path.
     config.handlerPath =
         (argv0 && *argv0 ? fs::absolute(argv0).parent_path() : fs::path("."))
         / "crashpad_handler";
@@ -38,7 +40,8 @@ void setupCrashReporting(const char* argv0) {
                      config.handlerPath.string(), config.databaseDir.string());
     }
 
-    // 把「上次崩了」带进常规日志流：启动即枚举上一轮遗留报告
+    // Bring "crashed last time" into the regular log stream: enumerate
+    // leftover reports from the previous run at startup.
     for (const auto& report : crash::pendingReports(config.databaseDir)) {
         spdlog::warn("Pending crash report from previous run: {}", report.string());
     }

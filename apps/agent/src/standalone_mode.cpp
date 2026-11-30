@@ -8,7 +8,7 @@
 
 namespace wingman::runtime {
 
-// ========== StandaloneMode 实现 ==========
+// ========== StandaloneMode implementation ==========
 
 class StandaloneMode::Impl {
 public:
@@ -64,7 +64,7 @@ bool StandaloneMode::start() {
 
     spdlog::info("Starting StandaloneMode - script dir: {}", impl_->config.scriptDir);
 
-    // 创建脚本目录
+    // Create the script directory
     try {
         std::filesystem::create_directories(impl_->config.scriptDir);
     } catch (const std::exception& e) {
@@ -74,9 +74,11 @@ bool StandaloneMode::start() {
 
     running_.store(true);
 
-    // 订阅 ScriptManager 的 error 事件，将异步/启动失败的错误状态推送给 GUI。
-    // 注：start/pause/resume/stop 的状态转换已在各方法中显式推送，
-    // 此处仅补 error（之前缺失，导致脚本异常退出时 GUI 无法感知失败态）。
+    // Subscribe to ScriptManager's error event to push asynchronous/startup
+    // failure states to the GUI. Note: start/pause/resume/stop transitions are
+    // already pushed explicitly in their respective methods; this adds only
+    // error (previously missing, so the GUI could not see failure states when
+    // a script exited abnormally).
     getScriptManager().setEventCallback([](const std::string& scriptId, wingman::ScriptEvent evt, const std::string& message) {
         if (evt != wingman::ScriptEvent::error) {
             return;
@@ -88,7 +90,8 @@ bool StandaloneMode::start() {
         EventBuffer::instance().push("script.state_changed", std::move(payload));
     });
 
-    // 订阅脚本 print/stdout 输出，推送到 EventBuffer（GUI 日志 + 经远程 sink 转发到 Dashboard WS）。
+    // Subscribe to script print/stdout output and push it to EventBuffer (GUI logs
+    // plus forwarding to the Dashboard WS via the remote sink).
     getScriptManager().setOutputCallback([](const std::string& scriptId, const std::string& output) {
         if (output.empty()) return;
         EventBuffer::instance().push("script.output", {
@@ -109,11 +112,13 @@ bool StandaloneMode::start() {
 }
 
 void StandaloneMode::stop() {
-    // running_ 只代表 start() 生命周期：仅 LocalIpc 能力的 runtime 不会调用
-    // start()（见 agent.cpp 的能力分支），但 GUI 仍可经 script.* handler 在本
-    // 实例上加载脚本，条目登记在进程级全局 ScriptManager 中。stop/析构必须
-    // 无条件清空登记，否则脚本连同引擎永久泄漏在全局单例里（原实现在此
-    // 提前 return，跳过了全部清理）。
+    // running_ only represents the start() lifecycle: a runtime with only LocalIpc
+    // capability never calls start() (see the capability branch in agent.cpp), but
+    // the GUI can still load scripts on this instance via script.* handlers, with
+    // entries registered in the process-wide global ScriptManager. stop/destruction
+    // must clear those registrations unconditionally, or the scripts and their
+    // engines leak permanently in the global singleton (the old implementation
+    // returned early here, skipping all cleanup).
     spdlog::info("Stopping StandaloneMode");
 
     std::vector<std::string> ids;
@@ -148,13 +153,13 @@ void StandaloneMode::stop() {
 std::string StandaloneMode::loadScript(const std::string& path) {
     spdlog::info("Loading script: {}", path);
 
-    // 检查文件是否存在
+    // Check whether the file exists
     if (!std::filesystem::exists(path)) {
         spdlog::error("Script file not found: {}", path);
         return "";
     }
 
-    // 生成唯一 ID
+    // Generate a unique ID
     std::string id = generateScriptId();
 
     wingman::ScriptConfig scriptConfig;
@@ -376,7 +381,7 @@ ScriptInfo StandaloneMode::getScript(const std::string& id) const {
 }
 
 std::string StandaloneMode::generateScriptId() {
-    // 生成随机 ID
+    // Generate a random ID
     static std::random_device rd;
     static std::mt19937 gen(rd());
     static std::uniform_int_distribution<> dis(1000, 9999);

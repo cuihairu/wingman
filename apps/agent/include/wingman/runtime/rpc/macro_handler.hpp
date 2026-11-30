@@ -5,16 +5,16 @@
 
 namespace wingman::rpc {
 
-/// 注册宏录制相关 RPC 处理器。
+/// Register RPC handlers for macro recording.
 ///
-/// 方法：
-///   macro.start          开始录制
-///   macro.stop           停止录制（返回事件数）
-///   macro.play           回放 {speed?, repeat?}
-///   macro.status         查询 {recording, paused, eventCount}
-///   macro.save           保存为 JSON {path}
-///   macro.load           从 JSON 载入 {path}
-///   macro.clear          清空录制
+/// Methods:
+///   macro.start          Start recording
+///   macro.stop           Stop recording (returns the event count)
+///   macro.play           Play back {speed?, repeat?}
+///   macro.status         Query {recording, paused, eventCount}
+///   macro.save           Save as JSON {path}
+///   macro.load           Load from JSON {path}
+///   macro.clear          Clear the recording
 void registerMacroHandlers(RpcDispatcher& dispatcher, MacroRecorder& recorder);
 
 } // namespace wingman::rpc

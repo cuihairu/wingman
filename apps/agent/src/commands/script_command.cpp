@@ -7,7 +7,7 @@
 namespace wingman::runtime::commands {
 
 int scriptCommand(const std::string& scriptPath, const std::vector<std::string>& args) {
-    // 检查脚本文件是否存在
+    // Check that the script file exists
     if (!std::filesystem::exists(scriptPath)) {
         spdlog::error("Script file not found: {}", scriptPath);
         return 1;
@@ -15,8 +15,10 @@ int scriptCommand(const std::string& scriptPath, const std::vector<std::string>&
 
     spdlog::info("Running script: {}", scriptPath);
 
-    // CLI 执行路径无 EventBuffer：不接 output 回调时，脚本 print 会被
-    // ScriptManager::logScriptOutput 静默丢弃。接到终端，命令行直接看到输出。
+    // The CLI execution path has no EventBuffer: without an output callback,
+    // script print output is silently dropped by
+    // ScriptManager::logScriptOutput. Wire it to the terminal so the output
+    // is visible directly on the command line.
     wingman::runtime::getScriptManager().setOutputCallback(
         [](const std::string& /*scriptId*/, const std::string& output) {
             std::cout << output << "\n";

@@ -10,7 +10,7 @@
 
 namespace wingman::runtime {
 
-// ========== 脚本状态 ==========
+// ========== Script states ==========
 
 enum class ScriptState {
     Unknown,
@@ -29,7 +29,7 @@ struct ScriptInfo {
     int64_t uptime = 0;
 };
 
-// ========== 单机模式 ==========
+// ========== Standalone mode ==========
 
 class StandaloneMode {
     class Impl;
@@ -39,12 +39,12 @@ public:
     StandaloneMode(const StandaloneModeConfig& config);
     ~StandaloneMode();
 
-    // 启动/停止
+    // Start/stop
     bool start();
     void stop();
     bool isRunning() const { return running_.load(); }
 
-    // 脚本管理
+    // Script management
     std::string loadScript(const std::string& path);
     bool unloadScript(const std::string& id);
     bool startScript(const std::string& id);
@@ -55,15 +55,15 @@ public:
     size_t resumeAllScripts();
     size_t stopAllScripts();
 
-    // 查询
+    // Queries
     std::vector<ScriptInfo> listScripts() const;
     ScriptInfo getScript(const std::string& id) const;
 
-    // 获取配置
+    // Get configuration
     const StandaloneModeConfig& getConfig() const;
 
 private:
-    // 生成脚本 ID
+    // Generate a script ID
     std::string generateScriptId();
     // P-Impl
     std::unique_ptr<Impl> impl_;

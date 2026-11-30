@@ -11,10 +11,10 @@
 
 namespace wingman::runtime {
 
-/// 将 spdlog 日志转发到 EventBuffer（method = "log.line"）的 sink。
+/// A sink that forwards spdlog logs to EventBuffer (method = "log.line").
 ///
-/// 仅捕获运行时进程内的日志输出，作为 GUI 实时日志面板的数据源。
-/// 避免在 payload 中包含敏感信息；该 sink 与控制台 sink 并列挂载。
+/// Captures only log output from the runtime process, serving as the data source for the GUI live log panel.
+/// Avoid including sensitive information in the payload; this sink is attached alongside the console sink.
 class EventLogSink : public spdlog::sinks::base_sink<std::mutex> {
 public:
 	explicit EventLogSink(std::size_t max_level = static_cast<std::size_t>(spdlog::level::info))
@@ -22,17 +22,17 @@ public:
 
 protected:
 	void sink_it_(const spdlog::details::log_msg& msg) override {
-		// spdlog 级别数值：trace=0 < debug=1 < info=2 < warn=3 < err=4。
-		// 低于配置级别的（如 info 下限时的 debug）不下发；原实现写成
-		// `> max_level_`，方向反了——warn/error 全被滤掉、GUI 日志面板
-		// 永远收不到告警与错误，反而放行低级别噪音。
+		// spdlog level values: trace=0 < debug=1 < info=2 < warn=3 < err=4.
+		// Messages below the configured level (e.g. debug when the floor is info) are not forwarded; the original
+		// implementation used `> max_level_`, which inverted the check -- warn/error were all filtered out, so the GUI
+		// log panel never received warnings or errors, while low-level noise was let through.
 		if (static_cast<std::size_t>(msg.level) < max_level_) {
-			return; // 仅下发 >= 配置级别（info/warn/error）的日志
+			return; // Only forward logs at or above the configured level (info/warn/error)
 		}
 
 		const auto level_sv = spdlog::level::to_string_view(msg.level);
 		std::string text(msg.payload.data(), msg.payload.size());
-		// 截断超长日志（如误输出的 base64/二进制），避免单条事件撑大有界 EventBuffer。
+		// Truncate overly long logs (e.g. accidentally emitted base64/binary) so a single event cannot inflate the bounded EventBuffer.
 		if (text.size() > kMaxMessageLen) {
 			text.resize(kMaxMessageLen);
 			text += "...[truncated]";

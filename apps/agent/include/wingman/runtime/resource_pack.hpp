@@ -1,37 +1,46 @@
 #pragma once
 
-// ========== 打包资源格式（PACK_HEADER）与口令派生 ==========
+// ========== Packed resource format (PACK_HEADER) and passphrase derivation ==========
 //
-// 本头是 packer（写侧）与 resource_loader（读侧）对同一格式的**唯一**权威定义。
-// 此前两侧各自复制了一份 struct 定义，并各自实现了一份 `_WIN32` 下的 CryptAPI
-// 加解密；非 Windows 分支只剩「异或假哈希 + 一律拒绝加密」。收敛成单一定义 +
-// 单一可移植实现（wingman::crypt，OpenSSL EVP），Linux/macOS 才能跑通同一条
-// 打包→加载链路，Windows 也不再有两套密码学代码。
+// This header is the single authoritative definition of the format shared by the packer
+// (write side) and the resource_loader (read side). Previously each side kept its own copy of
+// the struct definition and its own `_WIN32` CryptAPI encrypt/decrypt implementation; the
+// non-Windows branch was left with "XOR fake hash + reject encryption outright". Consolidating
+// into one definition plus one portable implementation (wingman::crypt, OpenSSL EVP) is what
+// lets Linux/macOS run the same pack → load pipeline, and Windows no longer carries two sets
+// of cryptography code.
 //
-// 版本语义（读侧按此判定）：
-//   v1（历史）：加密密钥由 packer 现场随机生成、只把 sha256(key) 写进 keyHash，
-//              密钥本身即产生即丢弃——加密包在构造上不可恢复；而当时 `Packer::build()`
-//              又直接拒绝 encrypt，因此**不存在合法的 v1 加密包**。v1 的未加密
-//              （含压缩）包继续可读。
-//   v2（当前）：口令派生密钥（PBKDF2-HMAC-SHA256），salt / IV / 迭代次数写进
-//              reserved[]，载荷为 AES-256-GCM 认证加密结果（密文 || tag）。
-//              变换顺序为 compress → encrypt（读侧镜像 decrypt → decompress）：
-//              先加密会让密文里没有字节连串可压，「加密 + 压缩」将静默退化成「只加密」。
-//              未加密包同样写 v2：v1 读侧不解释 reserved[]、也不校验版本号，
-//              所以新写的未加密包对旧读侧仍然可加载（向后兼容）。
+// Version semantics (the read side decides by these rules):
+//   v1 (legacy): the encryption key was generated on the fly by the packer and only
+//              sha256(key) was written into keyHash; the key itself was discarded as soon as
+//              it was produced — encrypted packs were unrecoverable by construction. And since
+//              `Packer::build()` at the time refused encrypt outright, **no valid v1 encrypted
+//              pack ever existed**. v1 unencrypted (incl. compressed) packs remain readable.
+//   v2 (current): passphrase-derived key (PBKDF2-HMAC-SHA256), with salt / IV / iteration
+//              count written into reserved[]; the payload is the AES-256-GCM authenticated
+//              encryption result (ciphertext || tag). Transform order is compress → encrypt
+//              (the read side mirrors it as decrypt → decompress): encrypting first would leave
+//              no compressible runs in the ciphertext, so "encrypt + compress" silently
+//              degrades into "encrypt only". Unencrypted packs are also written as v2: the v1
+//              read side neither interprets reserved[] nor checks the version number, so
+//              newly written unencrypted packs still load on the old read side (backward compatible).
 //
-// 完整性分层（为什么要三层各司其职）：
-//   * AES-256-GCM tag：证明密文未被篡改、且持有正确口令（口令错 → tag 校验失败）。
-//   * keyHash = sha256(derivedKey)：解密**前**的口令指纹，只为把「口令错误」与
-//     「数据损坏」区分成两条可读错误信息，不承担独立的安全边界。
-//   * dataHash = sha256(原始明文)：解密后校验。头部被改写（改 flags / originalSize /
-//     换 reserved 里的 salt 等）虽然不会让 GCM 失败（头部不在认证范围内），但攻击者
-//     没有密钥就无法构造出能解密成任意内容的密文，明文不变而头部变了 → dataHash
-//     必然不匹配 → 拒绝。头部篡改由此兜住。
+// Integrity layering (why three layers, each with its own job):
+//   * AES-256-GCM tag: proves the ciphertext was not tampered with and that the correct
+//     passphrase was held (wrong passphrase → tag verification fails).
+//   * keyHash = sha256(derivedKey): a fingerprint of the passphrase taken **before** decryption,
+//     existing only to split "wrong passphrase" and "data corruption" into two readable error
+//     messages; it does not carry an independent security boundary.
+//   * dataHash = sha256(original plaintext): verified after decryption. Rewriting the header
+//     (changing flags / originalSize / swapping the salt in reserved, etc.) does not fail GCM
+//     (the header is outside the authenticated range), but without the key an attacker cannot
+//     craft a ciphertext that decrypts to arbitrary content: with the plaintext unchanged and
+//     the header changed, dataHash necessarily mismatches → rejected. Header tampering is
+//     thereby covered.
 
 #include "wingman/crypt.hpp"
 
-#include <algorithm>  // std::any_of（显式包含，不依赖传递包含）
+#include <algorithm>  // std::any_of (explicit include, no reliance on transitive includes)
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
@@ -40,38 +49,39 @@
 
 namespace wingman::runtime {
 
-// ========== 格式常量 ==========
+// ========== Format constants ==========
 
-inline constexpr uint32_t PACK_FORMAT_VERSION_LEGACY = 1;  ///< 历史版本（随机密钥，加密包不可恢复）
-inline constexpr uint32_t PACK_FORMAT_VERSION = 2;          ///< 当前写侧使用的版本
+inline constexpr uint32_t PACK_FORMAT_VERSION_LEGACY = 1;  ///< legacy version (random key; encrypted packs unrecoverable)
+inline constexpr uint32_t PACK_FORMAT_VERSION = 2;          ///< version currently written by the write side
 
-inline constexpr uint32_t PACK_FLAG_ENCRYPTED = 0x01;   ///< 数据已加密
-inline constexpr uint32_t PACK_FLAG_COMPRESSED = 0x02;  ///< 数据已压缩
+inline constexpr uint32_t PACK_FLAG_ENCRYPTED = 0x01;   ///< data is encrypted
+inline constexpr uint32_t PACK_FLAG_COMPRESSED = 0x02;  ///< data is compressed
 
-/// 打包头部（160 字节，两侧按字节 memcpy 解释，禁止加入非 POD 成员）
+/// Packed header (160 bytes; both sides interpret it via byte-wise memcpy — non-POD members are forbidden)
 struct PACK_HEADER {
     uint8_t magic[4];         // "WMSP" (WingMan Script Pack)
-    uint32_t version;         // 版本号
-    uint32_t flags;           // 标志位
-    uint64_t originalSize;    // 原始大小
-    uint64_t compressedSize;  // 压缩后大小
-    uint8_t keyHash[32];      // 密钥哈希（SHA-256 of derived key，用于口令校验，不是密钥本身）
-    uint8_t dataHash[32];     // 数据哈希（SHA-256 of original data）
-    uint8_t reserved[64];     // 保留：v2 起用于加密参数（见下方布局）
+    uint32_t version;         // version number
+    uint32_t flags;           // flag bits
+    uint64_t originalSize;    // original size
+    uint64_t compressedSize;  // compressed size
+    uint8_t keyHash[32];      // key hash (SHA-256 of derived key; for passphrase check, not the key itself)
+    uint8_t dataHash[32];     // data hash (SHA-256 of original data)
+    uint8_t reserved[64];     // reserved: used for crypto params from v2 on (see layout below)
 };
 
 static_assert(sizeof(PACK_HEADER) == 160,
-              "PACK_HEADER 是 packer 与 loader 共享的落盘布局，尺寸变化即格式破坏性变更");
+              "PACK_HEADER is the on-disk layout shared by packer and loader; any size change is a breaking format change");
 
-// ========== v2 加密参数在 reserved[64] 中的布局 ==========
+// ========== v2 crypto params layout inside reserved[64] ==========
 //
-// [0,16)   salt（PBKDF2 salt，随机）
-// [16,28)  IV（AES-GCM 96-bit IV，随机）
-// [28,32)  PBKDF2 迭代次数（u32 小端）
-// [32,64)  保留，写侧必须清零（未来新字段从零追加，旧读侧忽略即向前兼容）
+// [0,16)   salt (PBKDF2 salt, random)
+// [16,28)  IV (AES-GCM 96-bit IV, random)
+// [28,32)  PBKDF2 iteration count (u32 little-endian)
+// [32,64)  reserved; the write side must zero it (future new fields append from zero, and old
+//          read sides ignoring them keeps newer packs loadable)
 
 inline constexpr size_t PACK_CRYPTO_SALT_LEN = 16;
-inline constexpr size_t PACK_CRYPTO_IV_LEN = 12;  // GCM 推荐 96-bit
+inline constexpr size_t PACK_CRYPTO_IV_LEN = 12;  // GCM-recommended 96-bit
 inline constexpr size_t PACK_CRYPTO_ITERATIONS_LEN = 4;
 inline constexpr size_t PACK_CRYPTO_SALT_OFFSET = 0;
 inline constexpr size_t PACK_CRYPTO_IV_OFFSET = PACK_CRYPTO_SALT_OFFSET + PACK_CRYPTO_SALT_LEN;
@@ -79,21 +89,22 @@ inline constexpr size_t PACK_CRYPTO_ITERATIONS_OFFSET = PACK_CRYPTO_IV_OFFSET + 
 inline constexpr size_t PACK_CRYPTO_USED_BYTES = PACK_CRYPTO_ITERATIONS_OFFSET + PACK_CRYPTO_ITERATIONS_LEN;
 
 static_assert(PACK_CRYPTO_USED_BYTES <= sizeof(PACK_HEADER::reserved),
-              "加密参数放不下 reserved[]，需要的是格式版本升级而不是继续塞字段");
+              "crypto params no longer fit in reserved[]; the fix is a format version bump, not cramming in more fields");
 
-// ========== 容器约定（仅 Windows PE 用得到；非 Windows 走内存字节流） ==========
+// ========== Container conventions (only used by the Windows PE; non-Windows uses in-memory byte streams) ==========
 //
-// 打包资源在 PE 里的定位：类型 RT_RCDATA、名字 100。写侧（Packer::Impl::updateResource）
-// 与读侧（ResourceLoader::Impl 的 FindResourceA）必须取同一个值——两侧各写一遍字面量
-// 正是本头要消灭的那类分叉。
+// Where packed resources live in the PE: type RT_RCDATA, name 100. The write side
+// (Packer::Impl::updateResource) and the read side (ResourceLoader::Impl's FindResourceA) must
+// use the same value — a literal written once per side is exactly the kind of fork this header
+// exists to eliminate.
 
 inline constexpr int PACK_PE_RESOURCE_ID = 100;
 
 inline constexpr size_t PACK_KEY_LEN = 32;                              // AES-256
-inline constexpr uint32_t PACK_DEFAULT_KDF_ITERATIONS = 100000;         ///< 与 wingman::crypt 默认一致
-inline constexpr uint32_t PACK_MAX_KDF_ITERATIONS = 5000000;            ///< 读侧上限：拒绝病态迭代次数
+inline constexpr uint32_t PACK_DEFAULT_KDF_ITERATIONS = 100000;         ///< matches the wingman::crypt default
+inline constexpr uint32_t PACK_MAX_KDF_ITERATIONS = 5000000;            ///< read-side cap: rejects pathological iteration counts
 
-/// 头部里携带的密钥派生参数
+/// Key derivation parameters carried in the header
 struct PackCryptoParams {
     uint8_t salt[PACK_CRYPTO_SALT_LEN] = {};
     uint8_t iv[PACK_CRYPTO_IV_LEN] = {};
@@ -122,7 +133,7 @@ inline uint32_t readLe32(const uint8_t* in) {
            (static_cast<uint32_t>(in[2]) << 16) | (static_cast<uint32_t>(in[3]) << 24);
 }
 
-/// 把加密参数写进头部 reserved 段（未使用的尾字节清零）
+/// Write the crypto params into the header's reserved section (unused trailing bytes zeroed)
 inline void setPackCryptoParams(PACK_HEADER& header, const PackCryptoParams& params) {
     std::memset(header.reserved, 0, sizeof(header.reserved));
     std::memcpy(header.reserved + PACK_CRYPTO_SALT_OFFSET, params.salt, PACK_CRYPTO_SALT_LEN);
@@ -130,8 +141,9 @@ inline void setPackCryptoParams(PACK_HEADER& header, const PackCryptoParams& par
     writeLe32(header.reserved + PACK_CRYPTO_ITERATIONS_OFFSET, params.iterations);
 }
 
-/// 从头部 reserved 段读出加密参数；迭代次数为 0 或超出读侧上限即 false
-/// （0 会让 PBKDF2 直接失败，超大值等于让加载方替打包方烧 CPU——都不接受）
+/// Read the crypto params out of the header's reserved section; false when the iteration count
+/// is 0 or above the read-side cap (0 makes PBKDF2 fail outright, and a huge value amounts to
+/// making the loader burn CPU on the packer's behalf — neither is accepted)
 inline bool readPackCryptoParams(const PACK_HEADER& header, PackCryptoParams& params) {
     const uint32_t iterations = readLe32(header.reserved + PACK_CRYPTO_ITERATIONS_OFFSET);
     if (iterations == 0 || iterations > PACK_MAX_KDF_ITERATIONS) {
@@ -143,12 +155,12 @@ inline bool readPackCryptoParams(const PACK_HEADER& header, PackCryptoParams& pa
     return true;
 }
 
-/// 头部里的 IV 转成 aesGcm* 需要的 vector（两侧同一个转换，避免各自手抄偏移）
+/// Convert the header IV into the vector aesGcm* needs (one shared conversion on both sides, instead of each hand-copying offsets)
 inline std::vector<uint8_t> packCryptoIv(const PackCryptoParams& params) {
     return std::vector<uint8_t>(params.iv, params.iv + PACK_CRYPTO_IV_LEN);
 }
 
-/// 为一次打包生成新的 salt + IV（同一口令两次打包必须产出不同密文）
+/// Generate a fresh salt + IV per pack (packing twice with the same passphrase must yield different ciphertexts)
 inline PackCryptoParams makePackCryptoParams() {
     PackCryptoParams params;
     params.iterations = PACK_DEFAULT_KDF_ITERATIONS;
@@ -163,7 +175,7 @@ inline PackCryptoParams makePackCryptoParams() {
     return params;
 }
 
-/// 原始字节的 SHA-256（32 字节）。两侧同源，Linux 侧不再有假哈希。
+/// SHA-256 of raw bytes (32 bytes). One shared source on both sides; the Linux side no longer has a fake hash.
 inline std::vector<uint8_t> sha256Bytes(const std::vector<uint8_t>& data) {
     const std::string hex = wingman::crypt::sha256(
         std::string(reinterpret_cast<const char*>(data.data()), data.size()));
@@ -174,10 +186,11 @@ inline std::vector<uint8_t> sha256Bytes(const std::vector<uint8_t>& data) {
     return bytes;
 }
 
-/// 口令 + 头部参数 → 32 字节 AES-256 密钥（PBKDF2-HMAC-SHA256）
+/// Passphrase + header params → 32-byte AES-256 key (PBKDF2-HMAC-SHA256)
 ///
-/// 空口令一律拒绝：读侧 `loadScript()` 的 password 有默认值 ""，若不在此拦住，
-/// 「忘了传口令」会退化成一次合法的、以空口令派生密钥的解密尝试。
+/// Empty passphrases are rejected outright: the read side's `loadScript()` password defaults
+/// to ""; if not stopped here, "forgot to pass the passphrase" would degrade into a legitimate
+/// decryption attempt keyed from an empty passphrase.
 inline std::vector<uint8_t> derivePackKey(const std::string& password, const PackCryptoParams& params) {
     if (password.empty()) {
         throw std::runtime_error("Encryption requires a non-empty password");
@@ -186,8 +199,9 @@ inline std::vector<uint8_t> derivePackKey(const std::string& password, const Pac
         throw std::runtime_error("Invalid PBKDF2 iteration count in pack header");
     }
 
-    // wingman::crypt::deriveKey 的 salt 形参按 hex 解释（与 crypto.encryptAES 的公开格式一致），
-    // 头部存的是原始字节，故此处 hex 编解码一轮；迭代次数由头部给定而非用默认值。
+    // wingman::crypt::deriveKey interprets its salt parameter as hex (matching crypto.encryptAES's
+    // public format), while the header stores raw bytes, so round-trip through hex encoding here;
+    // the iteration count comes from the header rather than the default.
     const std::vector<uint8_t> salt(params.salt, params.salt + PACK_CRYPTO_SALT_LEN);
     const std::string keyHex = wingman::crypt::deriveKey(password, wingman::crypt::bytesToHex(salt),
                                                          static_cast<int>(params.iterations), PACK_KEY_LEN);
@@ -198,7 +212,7 @@ inline std::vector<uint8_t> derivePackKey(const std::string& password, const Pac
     return key;
 }
 
-/// 密钥指纹（写进 keyHash，供加载前判定口令是否正确）
+/// Key fingerprint (written into keyHash, used to check the passphrase before loading)
 inline std::vector<uint8_t> packKeyFingerprint(const std::vector<uint8_t>& key) {
     return sha256Bytes(key);
 }
@@ -208,12 +222,12 @@ inline bool packKeyFingerprintMatches(const PACK_HEADER& header, const std::vect
     const bool hasFingerprint =
         std::any_of(expected.begin(), expected.end(), [](uint8_t b) { return b != 0; });
     if (!hasFingerprint) {
-        return true;  // 无指纹的包（历史/未加密）不做判定，交给 GCM tag
+        return true;  // packs without a fingerprint (legacy/unencrypted) are not judged here; leave it to the GCM tag
     }
     return packKeyFingerprint(key) == expected;
 }
 
-/// 头部 dataHash 是否非零（非零才需要校验）
+/// Whether the header's dataHash is non-zero (verification is only needed when non-zero)
 inline bool packHasDataHash(const PACK_HEADER& header) {
     for (size_t i = 0; i < sizeof(header.dataHash); ++i) {
         if (header.dataHash[i] != 0) {

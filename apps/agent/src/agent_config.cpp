@@ -5,7 +5,7 @@
 
 namespace wingman::runtime {
 
-// ========== AgentConfig 实现 ==========
+// ========== AgentConfig implementation ==========
 
 namespace {
 
@@ -40,7 +40,7 @@ std::string unquote(std::string value) {
 
 } // namespace
 
-// ========== 能力和模式派生 ==========
+// ========== Capability and run mode derivation ==========
 
 RunCapability AgentConfig::getCapabilities() const {
     RunCapability caps = RunCapability::None;
@@ -57,26 +57,26 @@ RunCapability AgentConfig::getCapabilities() const {
 }
 
 RunMode AgentConfig::getRunMode() const {
-    // 向后兼容：从能力派生模式
+    // Backward compatibility: derive the mode from capabilities
     auto caps = getCapabilities();
 
-    // Hybrid: 远端 + 本地 IPC 同时启用
+    // Hybrid: remote + local IPC enabled at the same time
     if (hasCapability(caps, RunCapability::RemoteOutbound) &&
         hasCapability(caps, RunCapability::LocalIpc)) {
         return RunMode::Hybrid;
     }
 
-    // Remote: 仅远端
+    // Remote: remote only
     if (hasCapability(caps, RunCapability::RemoteOutbound)) {
         return RunMode::Remote;
     }
 
-    // Standalone: 单机脚本
+    // Standalone: standalone scripts
     if (hasCapability(caps, RunCapability::StandaloneScript)) {
         return RunMode::Standalone;
     }
 
-    // 默认：未知模式（可能仅 LocalIpc）
+    // Default: unknown mode (LocalIpc only)
     return RunMode::Unknown;
 }
 
@@ -94,7 +94,7 @@ AgentConfig AgentConfig::loadFromFile(const std::string& path) {
 AgentConfig AgentConfig::loadFromString(const std::string& toml) {
     AgentConfig config;
 
-    // 简单解析（临时实现，应该使用 toml++ 库）
+    // Simple parsing (temporary implementation; should use the toml++ library)
     std::istringstream stream(toml);
     std::string line;
     std::string currentSection;  // Track current section for proper key scoping
@@ -112,13 +112,13 @@ AgentConfig AgentConfig::loadFromString(const std::string& toml) {
         // Skip empty sections or keys if we're in a section we don't handle
         if (line[0] == '[') continue;
 
-        // 解析 key = value
+        // Parse key = value
         size_t pos = line.find('=');
         if (pos != std::string::npos) {
             std::string key = trim(line.substr(0, pos));
             std::string value = trim(line.substr(pos + 1));
 
-            // 解析布尔值
+            // Parse boolean values
             if (value == "true") {
                 // Global section keys (no section prefix)
                 if (currentSection.empty() || currentSection == "global") {
@@ -168,7 +168,7 @@ AgentConfig AgentConfig::loadFromString(const std::string& toml) {
                     if (key == "console") config.logging.console = false;
                 }
             }
-            // 解析整数
+            // Parse integers
             else if (value.find_first_not_of("0123456789") == std::string::npos) {
                 int intValue = std::stoi(value);
                 // Remote section keys
@@ -194,7 +194,7 @@ AgentConfig AgentConfig::loadFromString(const std::string& toml) {
                     if (key == "memory_limit_mb") config.performance.memoryLimitMb = intValue;
                 }
             }
-            // 解析字符串
+            // Parse strings
             else {
                 value = unquote(std::move(value));
                 // Remote section keys
@@ -232,14 +232,14 @@ bool AgentConfig::saveToFile(const std::string& path) const {
         return false;
     }
 
-    file << "# Wingman Agent 配置文件\n\n";
+    file << "# Wingman Agent configuration file\n\n";
 
-    file << "# ========== 能力配置（可组合） ==========\n";
+    file << "# ========== Capabilities (combinable) ==========\n";
     file << "enable_remote = " << (enableRemote ? "true" : "false") << "\n";
     file << "enable_local_ipc = " << (enableLocalIpc ? "true" : "false") << "\n";
     file << "enable_standalone_script = " << (enableStandaloneScript ? "true" : "false") << "\n\n";
 
-    file << "# ========== 远程模式配置 ==========\n";
+    file << "# ========== Remote mode configuration ==========\n";
     file << "[remote]\n";
     file << "server_ip = \"" << remoteClient.serverIp << "\"\n";
     file << "server_port = " << remoteClient.serverPort << "\n";
@@ -250,33 +250,35 @@ bool AgentConfig::saveToFile(const std::string& path) const {
     file << "register_token = \"" << remoteClient.registerToken << "\"\n";
     file << "challenge_auth = " << (remoteClient.useChallengeAuth ? "true" : "false") << "\n\n";
 
-    file << "# ========== 单机模式配置 ==========\n";
+    file << "# ========== Standalone mode configuration ==========\n";
     file << "[standalone]\n";
     file << "script_dir = \"" << standalone.scriptDir << "\"\n\n";
 
-    file << "# ========== 调试器配置 ==========\n";
+    file << "# ========== Debugger configuration ==========\n";
     file << "[debugger]\n";
     file << "enable = " << (debugger.enable ? "true" : "false") << "\n";
     file << "listen_port = " << debugger.listenPort << "\n";
     file << "wait_for_ide = " << (debugger.waitForIde ? "true" : "false") << "\n\n";
 
-    file << "# ========== 日志配置 ==========\n";
+    file << "# ========== Logging configuration ==========\n";
     file << "[logging]\n";
     file << "level = \"" << logging.level << "\"\n";
     file << "file = \"" << logging.file << "\"\n";
     file << "console = " << (logging.console ? "true" : "false") << "\n\n";
 
-    // 与 loadFromString 保持对称：loadFromString 支持 [performance] 三个整型键，
-    // saveToFile 若不写回，用户手调的性能配置会在 runtime 首次落盘（如远程配置
-    // 写回路径 Agent::applyRemoteConfig）时被静默抹掉。
-    file << "# ========== 性能配置 ==========\n";
+    // Keep symmetric with loadFromString: loadFromString supports the three
+    // [performance] integer keys; if saveToFile skipped them, user-tuned
+    // performance settings would be silently wiped the first time the runtime
+    // persists the config (e.g. via the Agent::applyRemoteConfig write-back path).
+    file << "# ========== Performance configuration ==========\n";
     file << "[performance]\n";
     file << "screenshot_cache_size = " << performance.screenshotCacheSize << "\n";
     file << "match_thread_pool_size = " << performance.matchThreadPoolSize << "\n";
     file << "memory_limit_mb = " << performance.memoryLimitMb << "\n\n";
 
-    // 同样对称：[update] 缺写会让用户配置的更新链路在首次落盘时被抹掉。
-    file << "# ========== 自动更新配置 ==========\n";
+    // Same symmetry concern: a missing [update] section would wipe the
+    // user's update pipeline settings the first time the config is persisted.
+    file << "# ========== Auto-update configuration ==========\n";
     file << "[update]\n";
     file << "enabled = " << (update.enabled ? "true" : "false") << "\n";
     file << "base_url = \"" << update.baseUrl << "\"\n";

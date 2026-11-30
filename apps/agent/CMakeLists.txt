@@ -8,11 +8,11 @@ project(wingman_agent LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# 依赖库
+# Dependencies
 find_package(spdlog CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 
-# Agent 源文件
+# Agent source files
 set(AGENT_SOURCES
     src/cli.cpp
     src/main.cpp
@@ -26,7 +26,7 @@ set(AGENT_SOURCES
     src/resource_loader.cpp
     src/runtime_context.cpp
     src/crash_setup.cpp
-    # 命令实现
+    # Command implementations
     src/commands/start_command.cpp
     src/commands/stop_command.cpp
     src/commands/script_command.cpp
@@ -43,25 +43,27 @@ set(AGENT_SOURCES
     src/rpc/handlers/update_handler.cpp
 )
 
-# 平台薄层（进程名/stub 候选路径）：平台分支收敛在目录级选源，
-# 薄层实现与调用点零平台宏（薄层纪律，见 docs/platform-abstraction-design.md §8）
+# Platform thin layer (process names / stub candidate paths): platform branches
+# converge to directory-level source selection, and thin-layer implementations and
+# call sites stay free of platform macros (thin-layer discipline, see
+# docs/platform-abstraction-design.md §8)
 if(WIN32)
     list(APPEND AGENT_SOURCES src/platform/win/agent_platform.cpp)
 else()
     list(APPEND AGENT_SOURCES src/platform/posix/agent_platform.cpp)
 endif()
 
-# 创建可执行文件
+# Create executable
 add_executable(wingman-agent ${AGENT_SOURCES})
 
-# 包含目录
+# Include directories
 target_include_directories(wingman-agent PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${WINGMAN_GENERATED_DIR}
 )
 
-# 链接库
+# Link libraries
 target_link_libraries(wingman-agent PRIVATE
     wingman::agentcore
     wingman::transport
@@ -75,9 +77,10 @@ if(TARGET wingman::lua)
     target_compile_definitions(wingman-agent PRIVATE WINGMAN_HAS_LUA)
 endif()
 
-# Crashpad 崩溃采集：链接封装库（WINGMAN_HAS_CRASHPAD 门随其传递），
-# handler 可执行文件随产物分发——与本可执行文件同目录（crash_setup 按
-# argv[0] 同目录解析）。
+# Crashpad crash collection: link the wrapper library (the WINGMAN_HAS_CRASHPAD
+# gate propagates with it), and the handler executable ships with the artifact --
+# in the same directory as this executable (crash_setup resolves it relative to
+# argv[0]'s directory).
 if(TARGET wingman::crash)
     target_link_libraries(wingman-agent PRIVATE wingman::crash)
     add_custom_command(TARGET wingman-agent POST_BUILD
@@ -92,27 +95,27 @@ if(WINGMAN_HAS_OPENCV)
     target_compile_definitions(wingman-agent PRIVATE WINGMAN_ENABLE_VISION)
 endif()
 
-# Python 引擎（可选）
+# Python engine (optional)
 if(WINGMAN_ENABLE_PYTHON)
     target_link_libraries(wingman-agent PRIVATE wingman::python)
 endif()
 
-# 复制配置文件到输出目录
+# Copy config file to output directory
 configure_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/config/agent.toml
     ${CMAKE_BINARY_DIR}/agent.toml
     COPYONLY
 )
 
-# Windows 特定配置
+# Windows-specific configuration
 if(WIN32)
-    # 添加资源文件
+    # Add resource file
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/wingman.rc")
         target_sources(wingman-agent PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/wingman.rc")
     endif()
 endif()
 
-# ========== 子模块测试 ==========
+# ========== Submodule tests ==========
 
 option(WINGMAN_BUILD_CLIENT_TESTS "Build agent app tests" OFF)
 if(WINGMAN_BUILD_CLIENT_TESTS)

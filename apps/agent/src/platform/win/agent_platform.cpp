@@ -1,4 +1,5 @@
-// Windows 实现：可执行名带 .exe，MSVC 构建树 stub 在 Release/Debug 配置目录
+// Windows implementation: executable names carry .exe; MSVC build-tree stubs
+// live in the Release/Debug configuration directories
 #include "platform/agent_platform.hpp"
 
 #include "wingman/runtime/resource_pack.hpp"
@@ -12,7 +13,8 @@
 namespace wingman::runtime::platform {
 
 std::vector<std::string> agentProcessNames() {
-    // 两个同名条目沿用历史扫描口径（原 #ifdef 数组原样收编）
+    // Two identical entries preserved from the historical scan behavior
+    // (folded in verbatim from the original #ifdef array)
     return {
         "wingman-agent.exe",
         "wingman-agent.exe",
@@ -70,7 +72,7 @@ std::vector<uint8_t> readEmbeddedResource() {
 std::string executablePath() {
     wchar_t path[MAX_PATH];
     GetModuleFileNameW(NULL, path, MAX_PATH);
-    // 转换为窄字符
+    // Convert to a narrow string
     int size = WideCharToMultiByte(CP_UTF8, 0, path, -1, nullptr, 0, nullptr, nullptr);
     if (size > 0) {
         std::string result(size - 1, 0);
@@ -84,26 +86,28 @@ bool updatePeResource(const std::string& outputPath, const std::vector<uint8_t>&
     std::wstring outputPathW;
     outputPathW.assign(outputPath.begin(), outputPath.end());
 
-    // 开始资源更新
+    // Begin the resource update
     HANDLE hUpdate = BeginUpdateResourceW(outputPathW.c_str(), FALSE);
     if (!hUpdate) {
         spdlog::error("Failed to begin resource update: {}", GetLastError());
         return false;
     }
 
-    // 完整资源数据（头部 + 负载）由平台无关的同一条代码产出：
-    // PE 嵌入只是给这份字节流换个容器，Linux 上测的字节语义与此处完全一致。
+    // The full resource data (header + payload) is produced by the same
+    // platform-independent code; PE embedding only puts these bytes into a
+    // different container, so the byte semantics tested on Linux match this
+    // path exactly.
     //
-    // 这里不能写成 const：UpdateResourceA 的第 5 参是 LPVOID（它只读这份
-    // 字节，签名不带 const 是 Win32 的历史包袱），MSVC 对 const uint8_t*
-    // → LPVOID 直接 C2664。
+    // This copy must not be const: the 5th parameter of UpdateResourceA is
+    // LPVOID (it only reads these bytes; the non-const signature is Win32
+    // legacy baggage), and MSVC raises C2664 for const uint8_t* → LPVOID.
     std::vector<uint8_t> data(resourceData);
 
-    // 添加资源
+    // Add the resource
     BOOL result = UpdateResourceA(
         hUpdate,
-        RT_RCDATA,                                    // 资源类型
-        MAKEINTRESOURCEA(PACK_PE_RESOURCE_ID),        // 资源 ID（与读侧同源常量）
+        RT_RCDATA,                                    // resource type
+        MAKEINTRESOURCEA(PACK_PE_RESOURCE_ID),        // resource ID (same-source constant as the read side)
         MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL),
         data.data(),
         static_cast<DWORD>(data.size())
@@ -115,7 +119,7 @@ bool updatePeResource(const std::string& outputPath, const std::vector<uint8_t>&
         return false;
     }
 
-    // 结束资源更新
+    // End the resource update
     if (!EndUpdateResource(hUpdate, FALSE)) {
         spdlog::error("Failed to end resource update: {}", GetLastError());
         return false;
@@ -127,21 +131,21 @@ bool updatePeResource(const std::string& outputPath, const std::vector<uint8_t>&
 
 bool replacePeIcon(const std::string& outputPath, const std::string& iconPath) {
     if (iconPath.empty()) {
-        return true;  // 没有指定图标，跳过
+        return true;  // no icon specified, skip
     }
 
     std::wstring iconPathW, outputPathW;
     iconPathW.assign(iconPath.begin(), iconPath.end());
     outputPathW.assign(outputPath.begin(), outputPath.end());
 
-    // 简单实现：复制图标到资源
+    // Simple implementation: copy the icon into the resources
     HANDLE hUpdate = BeginUpdateResourceW(outputPathW.c_str(), FALSE);
     if (!hUpdate) {
         spdlog::warn("Failed to begin resource update for icon: {}", GetLastError());
         return false;
     }
 
-    // 读取图标文件
+    // Read the icon file
     std::ifstream iconFile(iconPath, std::ios::binary);
     if (!iconFile) {
         spdlog::warn("Failed to open icon file: {}", iconPath);
@@ -153,7 +157,7 @@ bool replacePeIcon(const std::string& outputPath, const std::string& iconPath) {
                                    std::istreambuf_iterator<char>());
     iconFile.close();
 
-    // 替换主图标 (ID = 1)
+    // Replace the main icon (ID = 1)
     BOOL result = UpdateResourceA(
         hUpdate,
         RT_ICON,

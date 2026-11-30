@@ -1,4 +1,4 @@
-// POSIX 实现（Linux/macOS）：无 .exe 后缀，CMake 单配置构建树布局
+// POSIX implementation (Linux/macOS): no .exe suffix, CMake single-configuration build tree layout
 #include "platform/agent_platform.hpp"
 
 #include <spdlog/spdlog.h>
@@ -8,7 +8,7 @@
 namespace wingman::runtime::platform {
 
 std::vector<std::string> agentProcessNames() {
-    // 两个同名条目沿用历史扫描口径（原 #else 数组原样收编）
+    // Two identically named entries retained to keep the historical scan behavior (carried over verbatim from the original #else array)
     return {
         "wingman-agent",
         "wingman-agent",
@@ -25,7 +25,7 @@ std::vector<std::filesystem::path> stubCandidatePaths() {
 }
 
 EmbeddedResourceProbe probeEmbeddedResource() {
-    // POSIX 无 PE 嵌入资源容器，恒无资源
+    // POSIX has no PE embedded-resource container, so there are never any resources
     return {};
 }
 
@@ -44,9 +44,10 @@ std::string executablePath() {
 
 bool updatePeResource(const std::string& /*outputPath*/,
                       const std::vector<uint8_t>& /*resourceData*/) {
-    // PE 资源写入（BeginUpdateResource/UpdateResource）不存在非 Windows 对应物：
-    // ELF 侧要产出可分发的自包含可执行文件得另设容器方案，未实现即明确失败，
-    // 不静默写出一份「看起来成功、实际没嵌脚本」的产物。
+    // PE resource writing (BeginUpdateResource/UpdateResource) has no non-Windows counterpart:
+    // producing a distributable self-contained executable on the ELF side would require a separate container scheme;
+    // until that is implemented, fail explicitly rather than silently writing an artifact that "looks successful but
+    // has no embedded script".
     spdlog::error("Resource update not supported on this platform");
     return false;
 }

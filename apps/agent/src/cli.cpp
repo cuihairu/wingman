@@ -82,11 +82,11 @@ int runScript(const Args& args) {
 int runBuild(const Args& args) {
     commands::BuildOptions options;
 
-    // 口令的默认来源是环境变量：命令行值会留在 shell 历史与进程列表里。
-    // 显式的 --password 在后面覆盖它。
+    // The default password source is the environment variable: a command-line value would linger in shell history
+    // and the process list. An explicit --password overrides it below.
     if (const char* envPassword = std::getenv("WINGMAN_PACK_PASSWORD")) {
         options.password = envPassword;
-        options.encrypt = true;  // 只给口令不给 --encrypt 视为要加密（见 --help）
+        options.encrypt = true;  // A password without --encrypt is treated as a request to encrypt (see --help)
     }
 
     for (size_t i = 0; i < args.size(); ++i) {
@@ -109,11 +109,11 @@ int runBuild(const Args& args) {
             if (!requireValue(args, i, arg.c_str(), options.password)) {
                 return 1;
             }
-            // 给了口令却没开加密 = 「以为加密了其实没加密」，比报错更危险，
-            // 故 --password 同时打开加密（--help 已注明该语义）。
+            // Providing a password without enabling encryption means "believing it is encrypted when it is not",
+            // which is more dangerous than an error, so --password also enables encryption (documented in --help).
             options.encrypt = true;
         } else if (arg == "--no-encrypt") {
-            // 兼容旧命令行；在 --password 之后出现即取消加密（口令一并清掉）。
+            // Kept for legacy command lines; when it appears after --password, it disables encryption and clears the password.
             options.encrypt = false;
             options.password.clear();
         } else if (arg == "--no-compress") {
@@ -155,12 +155,12 @@ int dispatchCommand(const std::vector<std::string>& args) {
     if (command == "script") {
         return runScript(tail);
     }
-    // 崩溃采集验收入口：触发故意空指针崩溃（进程异常退出为预期行为）
+    // Crash-collection acceptance entry: triggers a deliberate null-pointer crash (abnormal process exit is expected)
     if (command == "crash-test") {
         return tail.empty() ? commands::crashTestCommand()
                             : (std::cerr << "Error: crash-test does not accept arguments\n", 1);
     }
-    // 一键安装脚本的版本验证入口：wingman-agent --version / version / -V
+    // Version check entry for the one-click installer: wingman-agent --version / version / -V
     if (command == "--version" || command == "-V" || command == "version") {
         std::cout << WINGMAN_VERSION_STRING << "\n";
         return 0;

@@ -8,11 +8,11 @@
 
 namespace wingman::runtime {
 
-// ========== ResourceLoader 实现 ==========
+// ========== ResourceLoader implementation ==========
 
 namespace {
 
-/// 简化解压（Packer 侧 compressPayload 的逆操作）
+/// Simplified decompression (inverse of the packer-side compressPayload)
 std::vector<uint8_t> decompressPayload(const std::vector<uint8_t>& compressed) {
     std::vector<uint8_t> decompressed;
     size_t i = 0;
@@ -21,7 +21,7 @@ std::vector<uint8_t> decompressPayload(const std::vector<uint8_t>& compressed) {
         uint8_t header = compressed[i++];
 
         if (header & 0x80) {
-            // 重复引用
+            // repeat reference
             size_t offset = header & 0x7F;
             size_t count = compressed[i++];
 
@@ -31,7 +31,7 @@ std::vector<uint8_t> decompressPayload(const std::vector<uint8_t>& compressed) {
                 }
             }
         } else {
-            // 原始字节
+            // raw bytes
             size_t count = header;
             for (size_t j = 0; j < count && i < compressed.size(); j++) {
                 decompressed.push_back(compressed[i++]);
@@ -50,7 +50,7 @@ public:
     std::string executablePath;
     ResourceInfo resourceInfo;
 
-    // 检测嵌入资源（探测在平台薄层，日志口径留在门面）
+    // Detect the embedded resource (probing lives in the thin platform layer; logging stays in this facade)
     bool detectResource() {
         const platform::EmbeddedResourceProbe probe = platform::probeEmbeddedResource();
         if (!probe.exists) {
@@ -68,24 +68,26 @@ public:
         return true;
     }
 
-    // 读取资源数据
+    // Read the resource data
     std::vector<uint8_t> readResourceData() {
         return platform::readEmbeddedResource();
     }
 };
 
-// ========== 加载核心（PE 与内存字节流共用） ==========
+// ========== Load core (shared by PE and in-memory byte streams) ==========
 
 namespace {
 
-/// 打包字节流 → 明文脚本：解析头部、按口令派生密钥、解压/解密、完整性校验。
+/// Packed byte stream → plaintext script: parse the header, derive a key from the password,
+/// decompress/decrypt, verify integrity.
 ///
-/// 这是整条加载链的唯一实现。loadScript()（读 PE 资源）与 loadScriptFromBytes()
-/// （读调用方给的字节）只差字节来源，其余逻辑一字不差——因此 Linux/CI 上跑的
-/// 往返与错口令用例，执行的就是生产路径本身。
+/// This is the single implementation of the whole load chain. loadScript() (reads the PE
+/// resource) and loadScriptFromBytes() (reads caller-provided bytes) differ only in where the
+/// bytes come from; the rest of the logic is identical word for word — so the round-trip and
+/// wrong-password cases that run on Linux/CI exercise the production path itself.
 ///
-/// @param info 载入过程中就地填充（version/sizes/flags/exists）
-/// @throws std::runtime_error 失败原因即消息文本，由调用方转成错误回调
+/// @param info filled in place during loading (version/sizes/flags/exists)
+/// @throws std::runtime_error the failure reason is the message text, which the caller turns into an error callback
 LoadedScript unpackResource(const std::vector<uint8_t>& resourceData,
                             const std::string& password,
                             ResourceInfo& info) {
@@ -101,7 +103,8 @@ LoadedScript unpackResource(const std::vector<uint8_t>& resourceData,
     }
 
     if (header.version < PACK_FORMAT_VERSION_LEGACY || header.version > PACK_FORMAT_VERSION) {
-        // 明确拒绝未知版本：继续解析只会把「新格式」误读成「数据损坏」
+        // Explicitly reject unknown versions: parsing further would only misread a "newer
+        // format" as "corrupt data"
         throw std::runtime_error("Unsupported pack format version " + std::to_string(header.version));
     }
 
@@ -109,16 +112,19 @@ LoadedScript unpackResource(const std::vector<uint8_t>& resourceData,
     const bool compressed = (header.flags & PACK_FLAG_COMPRESSED) != 0;
 
     if (encrypted && header.version == PACK_FORMAT_VERSION_LEGACY) {
-        // v1 的加密包在构造上不可恢复：密钥是打包时随机生成的一次性密钥，头部只留了
-        // sha256(key)。那个年代 Packer::build() 又直接拒绝 encrypt，所以正常产物里
-        // 不存在这种包；真遇到就是损坏或伪造，不做任何「猜密钥」的回退。
+        // v1 encrypted packs are unrecoverable by construction: the key was a one-time key
+        // randomly generated at pack time, and the header kept only sha256(key). Back then
+        // Packer::build() also rejected encrypt outright, so no legitimate artifact contains
+        // such a pack; actually encountering one means corruption or forgery, so there is no
+        // "guess the key" fallback.
         throw std::runtime_error(
             "Legacy v1 encrypted pack is unrecoverable (no password-derived key); repack with --encrypt --password");
     }
 
     if (encrypted && password.empty()) {
-        // loadScript() 的 password 形参有默认值 ""，忘了传要在这里明确报出来，
-        // 而不是拿空口令去派生一次密钥、最后以「数据损坏」的假象失败。
+        // loadScript()'s password parameter has the default value ""; forgetting to pass it
+        // must be reported clearly here, rather than deriving a key from the empty password
+        // and failing at the end under the guise of "corrupt data".
         throw std::runtime_error("Encrypted resource requires a password");
     }
 
@@ -132,7 +138,7 @@ LoadedScript unpackResource(const std::vector<uint8_t>& resourceData,
                                  std::to_string(payload.size()));
     }
 
-    // packer 的变换顺序是 compress → encrypt，故这里必须 decrypt → decompress
+    // The packer's transform order is compress → encrypt, so here it must be decrypt → decompress
     if (encrypted) {
         PackCryptoParams params;
         if (!readPackCryptoParams(header, params)) {
@@ -141,8 +147,8 @@ LoadedScript unpackResource(const std::vector<uint8_t>& resourceData,
 
         const std::vector<uint8_t> key = derivePackKey(password, params);
         if (!packKeyFingerprintMatches(header, key)) {
-            // 只是解密前的快速判定（给出一条能区分「口令错」与「数据坏了」的信息）；
-            // 真正的认证边界是下面的 GCM tag。
+            // Only a fast pre-decryption check (yields a message that distinguishes a "wrong
+            // password" from "corrupt data"); the real authentication boundary is the GCM tag below.
             throw std::runtime_error("Incorrect password");
         }
 
@@ -160,8 +166,9 @@ LoadedScript unpackResource(const std::vector<uint8_t>& resourceData,
                                  std::to_string(payload.size()));
     }
 
-    // dataHash 定义在原始明文上（见 resource_pack.hpp），故解压 + 解密之后校验。
-    // 非加密包同样走这一步：这条检查在 Linux 上此前是恒真桩，现在是真 SHA-256。
+    // dataHash is defined over the original plaintext (see resource_pack.hpp), so it is verified
+    // after decompress + decrypt. Unencrypted packs go through this too: on Linux this check used
+    // to be an always-true stub and is now a real SHA-256.
     if (packHasDataHash(header)) {
         const std::vector<uint8_t> expected(header.dataHash, header.dataHash + sizeof(header.dataHash));
         if (sha256Bytes(payload) != expected) {
@@ -187,7 +194,7 @@ LoadedScript unpackResource(const std::vector<uint8_t>& resourceData,
 
 } // namespace
 
-// ========== ResourceLoader 公共接口 ==========
+// ========== ResourceLoader public interface ==========
 
 ResourceLoader::ResourceLoader()
     : impl_(std::make_unique<Impl>())
@@ -219,7 +226,7 @@ std::optional<LoadedScript> ResourceLoader::loadScript(const std::string& passwo
     }
 
     try {
-        // 读取资源数据（PE 容器 → 字节流，之后与 loadScriptFromBytes 同路）
+        // Read the resource data (PE container → byte stream, then the same path as loadScriptFromBytes)
         std::vector<uint8_t> resourceData = impl_->readResourceData();
         if (resourceData.empty()) {
             if (errorCallback_) {
@@ -252,9 +259,9 @@ std::optional<LoadedScript> ResourceLoader::loadScriptFromBytes(const std::vecto
 }
 
 bool ResourceLoader::looksLikeLuaBytecode(const std::vector<uint8_t>& data) {
-    // Lua 5.x 官方 chunk 签名：ESC 'L' 'u' 'a'，随后是版本字节（如 0x54 = 5.4）
+    // Official Lua 5.x chunk signature: ESC 'L' 'u' 'a', followed by the version byte (e.g. 0x54 = 5.4)
     static constexpr uint8_t kLuaSignature[] = {0x1B, 'L', 'u', 'a'};
-    // LuaJIT 字节码签名：ESC 'L' 'J'
+    // LuaJIT bytecode signature: ESC 'L' 'J'
     static constexpr uint8_t kLuaJitSignature[] = {0x1B, 'L', 'J'};
 
     if (data.size() < sizeof(kLuaSignature)) {

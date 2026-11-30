@@ -1,8 +1,10 @@
-// Agent 平台身份薄层：可执行名/进程扫描名/stub 候选路径随平台不同
-// （Windows 带 .exe 后缀，MSVC 构建树 stub 多 Release/Debug 配置目录）。
-// 平台分支由 CMake 按目录选源收敛（platform/win/ vs platform/posix/），
-// 本头文件与调用点保持零平台宏（薄层纪律，见
-// docs/platform-abstraction-design.md §8）。
+// Agent platform-identity thin layer: executable name / process scan name /
+// stub candidate paths differ per platform (Windows adds an .exe suffix; the MSVC
+// build tree's stub has multiple Release/Debug configuration directories).
+// Platform branches are converged by CMake at directory-level source selection
+// (platform/win/ vs platform/posix/); this header and its call sites stay free
+// of platform macros (thin-layer discipline, see
+// docs/platform-abstraction-design.md §8).
 #pragma once
 
 #include <cstdint>
@@ -12,34 +14,35 @@
 
 namespace wingman::runtime::platform {
 
-// 进程扫描名列表（stop/status 命令的查找口径）
+// Process scan-name list (the lookup basis for the stop/status commands)
 std::vector<std::string> agentProcessNames();
 
-// build 命令的 stub 可执行文件候选路径（按优先级排列）
+// Stub executable candidate paths for the build command (ordered by priority)
 std::vector<std::filesystem::path> stubCandidatePaths();
 
-// 嵌入资源（PE RCDATA）探测：Windows FindResource/SizeofResource；非 Windows
-// 无嵌入资源，恒 exists=false
+// Embedded resource (PE RCDATA) probing: Windows FindResource/SizeofResource;
+// non-Windows has no embedded resources and always reports exists=false
 struct EmbeddedResourceProbe {
     bool exists = false;
     uint32_t size = 0;
 };
 EmbeddedResourceProbe probeEmbeddedResource();
 
-// 嵌入资源字节读取；无资源/读取失败返回空
+// Read embedded resource bytes; returns empty when there is no resource or on read failure
 std::vector<uint8_t> readEmbeddedResource();
 
-// 可执行文件绝对路径（含文件名）；解析失败返回空串
+// Absolute path of the executable file (including the file name); returns an empty string on resolution failure
 std::string executablePath();
 
-// PE 资源写入（BeginUpdateResource/UpdateResource）：Windows 专有；
-// 非 Windows 无对应物，明确失败返回 false（不静默产出未嵌脚本的产物）
+// PE resource writing (BeginUpdateResource/UpdateResource): Windows-only;
+// non-Windows has no equivalent and fails explicitly returning false (never
+// silently produces an artifact without the script embedded)
 bool updatePeResource(const std::string& outputPath, const std::vector<uint8_t>& resourceData);
 
-// PE 图标替换：Windows 专有；非 Windows 跳过（返回 true）
+// PE icon replacement: Windows-only; non-Windows skips (returns true)
 bool replacePeIcon(const std::string& outputPath, const std::string& iconPath);
 
-// PE 版本信息写入（VS_VERSIONINFO）：Windows 专有；非 Windows 跳过（返回 true）
+// PE version-info writing (VS_VERSIONINFO): Windows-only; non-Windows skips (returns true)
 bool setPeVersionInfo(const std::string& outputPath,
                       const std::string& appName,
                       const std::string& appVersion);

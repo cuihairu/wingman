@@ -1,11 +1,11 @@
 # Wingman Runtime Configuration
 
-# ========== 能力配置（可组合） ==========
-enable_remote = true              # 主动连接 Go Orchestrator
-enable_local_ipc = true          # 本地 IPC 服务（供 UI 连接）
-enable_standalone_script = false # 单机脚本执行
+# ========== Capability configuration (combinable) ==========
+enable_remote = true              # Actively connect to the Go Orchestrator
+enable_local_ipc = true          # Local IPC service (for UI connection)
+enable_standalone_script = false # Standalone script execution
 
-# ========== 远程模式配置 ==========
+# ========== Remote mode configuration ==========
 [remote]
 server_ip = "127.0.0.1"
 server_port = 8888
@@ -13,17 +13,17 @@ reconnect_interval = 5
 heartbeat_interval = 30
 connect_timeout = 10
 
-# ========== 单机模式配置 ==========
+# ========== Standalone mode configuration ==========
 [standalone]
 script_dir = "./scripts"
 
-# ========== 调试器配置 ==========
+# ========== Debugger configuration ==========
 [debugger]
 enable = true
 listen_port = 9966
 wait_for_ide = false
 
-# ========== 日志配置 ==========
+# ========== Logging configuration ==========
 [logging]
 level = "info"
 file = "wingman-agent.log"

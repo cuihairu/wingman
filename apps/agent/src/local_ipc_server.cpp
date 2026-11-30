@@ -33,14 +33,14 @@ public:
     StandaloneMode& standalone;
     std::string endpoint;
     std::unique_ptr<rpc::RpcDispatcher> dispatcher;
-    // 外部注入时为空，触发器生命周期由所有者（Agent）管理
+    // Null when injected externally; trigger lifetime is owned by the owner (Agent)
     TriggerManager* sharedTriggerManager = nullptr;
     std::unique_ptr<TriggerManager> triggerManager;
     std::unique_ptr<platform::IScreen> screen;
     std::unique_ptr<MacroRecorder> recorder;
-    // config.getRemote / config.setRemote 读写通道（Agent 注入；空 = GUI 只读失败）
+    // Read/write channel for config.getRemote / config.setRemote (injected by Agent; null = GUI read-only, fails)
     std::optional<rpc::RemoteConfigAccess> remoteConfigAccess;
-    // 自动更新轮询器（Agent 注入；空 = update.* 返回 enabled=false）
+    // Auto-update poller (injected by Agent; null = update.* returns enabled=false)
     UpdatePoller* updatePoller = nullptr;
     std::thread serverThread;
     std::atomic<bool> stopping{false};
@@ -86,11 +86,11 @@ bool LocalIpcServer::start() {
 
     impl_->dispatcher = std::make_unique<rpc::RpcDispatcher>();
     if (impl_->sharedTriggerManager) {
-        // 复用外部管理器：事件 sink 由所有者（Agent）设置，这里只注册 RPC
+        // Reuse the externally-owned manager: the event sink is set by the owner (Agent); only RPC is registered here
         rpc::registerTriggerHandlers(*impl_->dispatcher, *impl_->sharedTriggerManager);
     } else {
         impl_->triggerManager = std::make_unique<TriggerManager>();
-        // 触发器命中时推送 trigger.fired 事件到本地 IPC 缓冲，供 GUI 实时展示
+        // Push a trigger.fired event into the local IPC buffer when a trigger fires, so the GUI can display it in real time
         impl_->triggerManager->setOnFired([](const wingman::TriggerInstance& t) {
             wingman::runtime::EventBuffer::instance().push("trigger.fired", {
                 {"id", t.id},
@@ -103,7 +103,7 @@ bool LocalIpcServer::start() {
     }
     impl_->screen = platform::createPlatformScreen();
     impl_->recorder = std::make_unique<MacroRecorder>();
-    // 与 RPC macro.* 共享同一录制器实例
+    // Share the same recorder instance with the RPC macro.* handlers
     wingman::script::modules::setGlobalRecorder(impl_->recorder.get());
     rpc::registerRuntimeSystemHandlers(*impl_->dispatcher, WINGMAN_VERSION, impl_->standalone,
         impl_->statusProviders);
@@ -118,11 +118,11 @@ bool LocalIpcServer::start() {
     if (impl_->remoteConfigAccess) {
         rpc::registerRuntimeConfigHandlers(*impl_->dispatcher, *impl_->remoteConfigAccess);
     }
-    // 自动更新（update.status/check/download）：未注入 poller 时返回 enabled=false
+    // Auto-update (update.status/check/download): returns enabled=false when no poller is injected
     rpc::registerRuntimeUpdateHandlers(*impl_->dispatcher, impl_->updatePoller);
-    // 脚本托盘意图（notify.tray.*）→ events.drain 事件流（GUI 驱动系统托盘）
+    // Script tray intents (notify.tray.*) → events.drain event stream (the GUI drives the system tray)
     installNotifyBridge();
-    // 统一系统事件源（systemwatch/filewatcher/trigger/macro）→ events.drain
+    // Unified system event sources (systemwatch/filewatcher/trigger/macro) → events.drain
     installSystemEventBridge();
 
     {
@@ -249,7 +249,7 @@ bool LocalIpcServer::start() {
             }
             spdlog::info("Local IPC server connected on {}", config.serverName);
 
-            // GUI 客户端上线：更新诊断标志并推送本地事件（GUI 经 events.drain 可见）
+            // GUI client online: update the diagnostic flag and push a local event (visible to the GUI via events.drain)
             clientConnected_.store(true);
             EventBuffer::instance().push("connection.ipc_client", {
                 {"state", "connected"},
@@ -260,11 +260,13 @@ bool LocalIpcServer::start() {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
 
-            // 与 stop() 的 currentChannel->disconnect() 竞态收口：两条路径都会
-            // 对同一通道调用 disconnect，并发进入会让两边同时 join 同一
-            // receiveThread（双重 pthread_join = UB，实测间歇挂死）。统一在
-            // channelMutex 下串行；锁内复查 stopping，停机路径交由 stop()
-            // 抢先断开，此处跳过即可（通道 disconnect 幂等，重复调用无害）。
+            // Race closure with stop()'s currentChannel->disconnect(): both paths
+            // call disconnect on the same channel, and concurrent entry would let
+            // both sides join the same receiveThread (double pthread_join = UB,
+            // observed as intermittent hangs). Serialize under channelMutex;
+            // re-check stopping inside the lock — if the shutdown path (stop())
+            // disconnects first, skip it here (channel disconnect is idempotent,
+            // so duplicate calls are harmless).
             {
                 std::lock_guard<std::mutex> lock(impl_->channelMutex);
                 if (!impl_->stopping.load()) {
@@ -272,7 +274,7 @@ bool LocalIpcServer::start() {
                 }
             }
 
-            // GUI 客户端下线（正常断开或链路故障）：仅在实际会话结束时上报
+            // GUI client offline (clean disconnect or link failure): report only when a session actually ended
             if (clientConnected_.exchange(false)) {
                 EventBuffer::instance().push("connection.ipc_client", {
                     {"state", "disconnected"},

@@ -5,21 +5,25 @@
 
 namespace wingman::runtime {
 
-// 统一系统事件源 → 本地 IPC 事件流桥接（GUI/Dashboard 可见性）。
+// Unified system event source → local IPC event stream bridge (GUI/Dashboard visibility).
 //
-// systemwatch / filewatcher / trigger / macro / hotkey 后台变化事件与
-// task / orchestration 脚本层生命周期事件各自同步 emit 到 EventHub（见
-// docs/api/event.md「内置事件源」）；本桥接把这些事件原样转投 EventBuffer，
-// GUI 经 RPC `events.drain` 拉取。method 与 EventHub 事件名一一对应，不做改名。
+// Background change events from systemwatch / filewatcher / trigger / macro / hotkey
+// and script-layer lifecycle events from task / orchestration are each emitted
+// synchronously to EventHub (see "built-in event sources" in docs/api/event.md);
+// this bridge forwards those events as-is to EventBuffer, which the GUI pulls via
+// RPC `events.drain`. Methods map one-to-one with EventHub event names -- no renaming.
 //
-// 与 installNotifyBridge 的差异：托盘桥接把 notify.* 前缀剥掉（语义改写），
-// 本桥接保持原样（事件名即 method）。二者订阅名不同，互不干扰。
+// Difference from installNotifyBridge: the tray bridge strips the notify.* prefix
+// (rewriting semantics), while this bridge leaves events unchanged (event name is
+// the method). The two use different subscription names and do not interfere.
 //
-// 注意：这些事件由各模块的后台线程（轮询/平台后端/钩子/调度线程）触发，
-// 订阅回调在 emit 时同步执行；本桥接回调只做一次 EventBuffer::push（线程
-// 安全），无脚本交互，故不受 callableThreadSafe 约束影响。
+// Note: these events are triggered by module background threads (polling / platform
+// backends / hooks / scheduler threads), and subscription callbacks run synchronously
+// on emit. This bridge's callback only does one EventBuffer::push (thread-safe) with
+// no script interaction, so the callableThreadSafe constraint does not apply.
 void installSystemEventBridge() {
-	// EventHub 按订阅名去重定位：已装配（脚本/前次 start 重复装配）则跳过
+	// EventHub deduplicates by subscription name: skip if already installed
+	// (by a script or a repeated start).
 	if (EventHub::instance().subscriptionByName("system_event_bridge").has_value()) {
 		return;
 	}
@@ -35,8 +39,9 @@ void installSystemEventBridge() {
 		"macro.state",
 		"macro.recorded",
 		"hotkey.error",
-		// 任务/工作流生命周期（worker/调度线程 emit；task.* 事件面与
-		// orchestration.* 流程级事件，GUI 可见任务进度与终局）
+		// Task/workflow lifecycle (emitted by worker/scheduler threads;
+		// task.* event surface and orchestration.* flow-level events make task
+		// progress and final outcomes visible in the GUI)
 		"task.submitted",
 		"task.started",
 		"task.succeeded",
@@ -52,7 +57,7 @@ void installSystemEventBridge() {
 		"orchestration.error",
 	};
 	for (const char* type : kTypes) {
-		// 事件名即 method，原样透传
+		// Event name is the method; forward as-is.
 		EventHub::instance().subscribe(type, [type](const EventMessage& msg) {
 			EventBuffer::instance().push(type, msg.payload);
 		}, "system_event_bridge");

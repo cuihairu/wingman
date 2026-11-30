@@ -2,10 +2,12 @@
 
 namespace wingman::rpc {
 
-// access 按值拷贝进 handler：形参引用在注册返回后即失效（调用方传临时对象
-// 或短生命周期通道时，按引用捕获会在 dispatch 时 use-after-free——实测段
-// 错误）。结构体仅含两个 std::function，按值持有零成本，与 system_handler
-// 对 RuntimeStatusProviders 的按值捕获约定一致。
+// access is copied by value into the handler: a parameter reference dangles as
+// soon as registration returns (when the caller passes a temporary object or a
+// short-lived channel, capturing by reference causes a use-after-free at
+// dispatch time — observed as a segfault in practice). The struct holds only
+// two std::functions, so owning it by value costs nothing and matches
+// system_handler's by-value capture convention for RuntimeStatusProviders.
 void registerRuntimeConfigHandlers(RpcDispatcher& dispatcher,
                                    const RemoteConfigAccess& access) {
     const RemoteConfigAccess owned = access;

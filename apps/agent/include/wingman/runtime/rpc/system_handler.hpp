@@ -10,9 +10,10 @@ class StandaloneMode;
 
 namespace wingman::rpc {
 
-// RuntimeStatusProviders 为 system.getStatus 提供运行模式上下文。
-// 由 LocalIpcServer 的所有者（Agent）注入，避免 handler 直接依赖 Agent 类型；
-// 未注入时各字段回退为"禁用/未知"，保持向后兼容。
+// RuntimeStatusProviders supplies run-mode context for system.getStatus.
+// Injected by the owner of LocalIpcServer (the Agent) so the handler does not
+// depend on the Agent type directly; when not injected, each field falls back
+// to "disabled/unknown", preserving backward compatibility.
 struct RuntimeStatusProviders {
     std::function<bool()> remoteConnected;
     std::function<std::string()> remoteStateName;

@@ -21,8 +21,8 @@ class LocalIpcServer {
     class Impl;
 
 public:
-    // sharedTriggerManager 非空时复用外部触发器管理器（如 Agent 持有的实例，
-    // 使本地 IPC 与远程 agent 通道看到同一份触发器），为空时自建并独占生命周期。
+    // When sharedTriggerManager is non-null, reuse an external trigger manager (e.g. the instance held by the
+    // Agent, so the local IPC and remote agent channels see the same set of triggers); when null, build one and own its lifetime exclusively.
     explicit LocalIpcServer(StandaloneMode& standalone, std::string endpoint = {},
         TriggerManager* sharedTriggerManager = nullptr);
     ~LocalIpcServer();
@@ -34,18 +34,18 @@ public:
     void stop();
     bool isRunning() const { return running_.load(); }
 
-    // 本地 IPC 客户端（GUI）当前是否在线；仅 start() 后有意义
+    // Whether the local IPC client (GUI) is currently connected; only meaningful after start()
     bool isClientConnected() const { return clientConnected_.load(); }
 
-    // 注入 system.getStatus 的运行模式上下文（Agent 在 start() 前调用）
+    // Inject the runtime-mode context for system.getStatus (called by the Agent before start())
     void setStatusProviders(rpc::RuntimeStatusProviders providers);
 
-    // 注入 config.getRemote / config.setRemote 的读写通道（Agent 在 start()
-    // 前调用）；未注入时 GUI 请求返回 "not available"
+    // Inject the read/write channel for config.getRemote / config.setRemote (called by the Agent
+    // before start()); when not injected, GUI requests return "not available"
     void setRemoteConfigAccess(rpc::RemoteConfigAccess access);
 
-    // 注入自动更新轮询器（Agent 在 start() 前调用）；未注入时 update.* RPC
-    // 统一返回 enabled=false，GUI 据此隐藏更新入口
+    // Inject the auto-update poller (called by the Agent before start()); when not injected, update.* RPCs
+    // uniformly return enabled=false, and the GUI hides the update entry accordingly
     void setUpdatePoller(UpdatePoller* poller);
 
 private:

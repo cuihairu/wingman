@@ -8,61 +8,63 @@
 
 namespace wingman::runtime {
 
-// ========== 前向声明 ==========
+// ========== Forward declarations ==========
 
 class RemoteClient;
 class StandaloneMode;
 
-// ========== Agent 主类 ==========
+// ========== Agent main class ==========
 
 class Agent {
-    // P-Impl 前向声明
+    // P-Impl forward declaration
     class Impl;
 
 public:
     Agent();
     ~Agent();
 
-    // 禁止拷贝
+    // Non-copyable
     Agent(const Agent&) = delete;
     Agent& operator=(const Agent&) = delete;
 
-    // 初始化
+    // Initialization
     bool initialize(const std::string& configPath);
     bool initialize(const AgentConfig& config);
     void shutdown();
 
-    // 应用新的远程配置（config.setRemote 经本地 IPC 调入）：更新内存配置 +
-    // 写回配置文件 + 热重建远程客户端（无需重启 runtime）。运行中重建后
-    // 自动重连；校验在调用方（config handler 装配层）完成。
-    // 返回错误串，空串 = 成功。
+    // Apply a new remote config (delivered over local IPC by config.setRemote):
+    // update the in-memory config + write it back to the config file + hot-rebuild
+    // the remote client (no runtime restart needed). After a rebuild while
+    // running, it reconnects automatically; validation happens on the caller side
+    // (the config handler wiring layer).
+    // Returns an error string; empty string = success.
     std::string applyRemoteConfig(RemoteClientConfig next);
 
-    // 运行控制
+    // Run control
     bool start();
     void stop();
     bool isRunning() const { return running_.load(); }
 
-    // 状态查询
+    // State queries
     RunMode getMode() const;
     const AgentConfig& getConfig() const;
 
-    // 获取各模式实例（用于高级控制）
+    // Get per-mode instances (for advanced control)
     RemoteClient* getRemoteClient();
     StandaloneMode* getStandaloneMode();
 
 private:
-    // 初始化各模式
+    // Initialize each mode
     bool initRemoteClient();
     bool initStandaloneMode();
 
-    // 远程命令处理
+    // Remote command handling
     CommandResult handleRemoteCommand(const std::string& command, const CommandData& data);
 
     // P-Impl
     std::unique_ptr<Impl> impl_;
 
-    // 运行状态
+    // Run state
     std::atomic<bool> running_{false};
 };
 

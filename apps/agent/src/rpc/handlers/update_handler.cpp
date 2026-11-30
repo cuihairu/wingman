@@ -8,8 +8,9 @@ namespace wingman::rpc {
 
 namespace {
 
-// 更新功能未启用时的统一返回：与 UpdateStatus::toJson() 形状一致，
-// GUI 无需区分「未启用」与「已启用」两种载荷结构。
+// Uniform return when the update feature is not enabled: same shape as
+// UpdateStatus::toJson(), so the GUI does not need to distinguish the
+// "disabled" and "enabled" payload structures.
 nlohmann::json disabledStatus() {
     wingman::UpdateStatus status;
     status.lastError = "update not configured";

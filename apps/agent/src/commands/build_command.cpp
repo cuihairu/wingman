@@ -30,7 +30,7 @@ int buildCommand(const BuildOptions& options) {
         spdlog::info("Icon: {}", options.iconPath);
     }
 
-    // 检查输入文件
+    // Check the input file
     if (!std::filesystem::exists(options.scriptPath)) {
         spdlog::error("Script file not found: {}", options.scriptPath);
         return 1;
@@ -42,7 +42,7 @@ int buildCommand(const BuildOptions& options) {
         return 1;
     }
 
-    // 准备打包选项
+    // Prepare the packer options
     PackerOptions packerOptions;
     packerOptions.scriptPath = options.scriptPath;
     packerOptions.outputPath = options.outputPath;
@@ -52,13 +52,13 @@ int buildCommand(const BuildOptions& options) {
     packerOptions.compress = options.compress;
     packerOptions.password = options.password;
 
-    // 确保输出目录存在
+    // Ensure the output directory exists
     std::filesystem::path outputPath(packerOptions.outputPath);
     if (outputPath.has_parent_path()) {
         std::filesystem::create_directories(outputPath.parent_path());
     }
 
-    // 执行打包
+    // Run the packing
     try {
         Packer packer(packerOptions);
         PackerResult result = packer.build();

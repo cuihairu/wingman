@@ -2,7 +2,7 @@
 #include "wingman/runtime/resource_pack.hpp"
 #include "platform/agent_platform.hpp"
 #include <spdlog/spdlog.h>
-#include <algorithm>  // std::min（显式包含，不依赖传递包含）
+#include <algorithm>  // std::min (explicit include, not relying on a transitive one)
 #include <fstream>
 #include <sstream>
 #include <cstring>
@@ -14,21 +14,23 @@
 
 namespace wingman::runtime {
 
-// ========== 资源类型定义 ==========
+// ========== Resource type definitions ==========
 constexpr const char* WM_SCRIPT_RESOURCE = "WM_SCRIPT";
 constexpr const char* WM_MANIFEST_RESOURCE = "WM_MANIFEST";
 
 namespace {
 
-/// 简化 LZ 压缩（LZ4 风格，非严格兼容）；与 resource_loader.cpp 的解压互为逆操作。
-/// 压缩不省字节时原样返回——调用方按「长度是否变短」决定是否置 PACK_FLAG_COMPRESSED。
+/// Simplified LZ compression (LZ4-style, not strictly compatible); inverse of the
+/// decompressor in resource_loader.cpp.
+/// Returns the input unchanged when compression saves no bytes — the caller decides
+/// whether to set PACK_FLAG_COMPRESSED based on whether the length got shorter.
 std::vector<uint8_t> compressPayload(const std::vector<uint8_t>& data) {
-    // 简单实现：使用重复序列压缩
+    // Simple implementation: compress repeated sequences
     std::vector<uint8_t> compressed;
     size_t i = 0;
 
     while (i < data.size()) {
-        // 查找重复序列
+        // Find a repeated sequence
         size_t maxRepeat = 0;
         size_t repeatPos = 0;
 
@@ -45,12 +47,12 @@ std::vector<uint8_t> compressPayload(const std::vector<uint8_t>& data) {
         }
 
         if (maxRepeat >= 4) {
-            // 写入重复引用
-            compressed.push_back(0x80 | static_cast<uint8_t>(repeatPos));  // 高位表示重复
+            // Write a repeat reference
+            compressed.push_back(0x80 | static_cast<uint8_t>(repeatPos));  // high bit marks a repeat
             compressed.push_back(static_cast<uint8_t>(maxRepeat));
             i += maxRepeat;
         } else {
-            // 写入原始字节（最多 127 字节）
+            // Write raw bytes (up to 127 bytes)
             size_t literalCount = std::min(size_t(127), data.size() - i);
             compressed.push_back(static_cast<uint8_t>(literalCount));
             compressed.insert(compressed.end(), data.begin() + i, data.begin() + i + literalCount);
@@ -69,7 +71,7 @@ public:
     PackerOptions options;
 };
 
-// ========== Packer 实现 ==========
+// ========== Packer implementation ==========
 
 Packer::Packer(const PackerOptions& options)
     : impl_(std::make_unique<Impl>())
@@ -95,38 +97,40 @@ PackerResult Packer::build() {
         spdlog::info("=== Wingman Packer ===");
         spdlog::info("Script: {}", impl_->options.scriptPath);
         spdlog::info("Output: {}", impl_->options.outputPath);
-        // 口令只参与密钥派生：不进日志、不写进产物（产物里只有 salt/IV 与密钥指纹）
+        // The password only takes part in key derivation: never logged, never written into the
+        // artifact (the artifact carries only salt/IV and the key fingerprint)
         spdlog::info("Encrypt: {}", impl_->options.encrypt);
         spdlog::info("Compress: {}", impl_->options.compress);
 
         if (impl_->options.encrypt && impl_->options.password.empty()) {
-            // 加密产物没有口令就是永久打不开的字节流，故在动手（复制 stub）之前硬拒。
+            // An encrypted artifact without a password is a byte stream that can never be opened,
+            // so hard-reject before doing any work (copying the stub).
             result.message = "Encryption requires a password: pass --password (or set WINGMAN_PACK_PASSWORD)";
             spdlog::error("{}", result.message);
             return result;
         }
 
-        // 1. 读取并处理脚本
+        // 1. Read and process the script
         std::vector<uint8_t> scriptData = processScript();
         if (scriptData.empty()) {
             result.message = "Failed to read script file";
             return result;
         }
 
-        // 2. 复制 stub 程序
+        // 2. Copy the stub executable
         if (!copyStub()) {
             result.message = "Failed to copy stub executable";
             return result;
         }
 
-        // 3. 嵌入资源
+        // 3. Embed the resource
         if (!embedResource(scriptData)) {
             result.message = "Failed to embed script resource";
             cleanupPartialOutput();
             return result;
         }
 
-        // 4. 替换图标
+        // 4. Replace the icon
         if (!replaceIcon()) {
             spdlog::warn("Icon replacement failed, continuing...");
         }
@@ -219,21 +223,26 @@ std::vector<uint8_t> Packer::buildResourceBytes(const std::vector<uint8_t>& scri
     setPackMagic(header);
     header.version = PACK_FORMAT_VERSION;
     header.flags = 0;
-    header.originalSize = scriptData.size();  // 始终记录原始大小
+    header.originalSize = scriptData.size();  // always record the original size
 
-    // dataHash 必须基于原始明文——加密/压缩后的字节不参与完整性定义
+    // dataHash must be computed over the original plaintext — encrypted/compressed bytes take
+    // no part in the integrity definition
     const std::vector<uint8_t> hash = sha256Bytes(scriptData);
     std::memcpy(header.dataHash, hash.data(), std::min(hash.size(), sizeof(header.dataHash)));
 
     std::vector<uint8_t> payload = scriptData;
 
-    // 变换顺序是 compress → encrypt（读侧镜像：decrypt → decompress）。
-    // 反过来的话密文里没有字节连串可压，压缩永远不省字节 ——「加密 + 压缩」的组合
-    // 会静默退化成「只加密」（v2 之前正是这个顺序，但当时 build() 拒绝 encrypt，
-    // 故不存在依赖旧顺序的产物）。压缩明文只泄露「明文可压缩程度」这一弱信号，
-    // 且这里是静态一次性压缩、无攻击者可参与的自适应压缩，不构成 CRIME 类面。
+    // The transform order is compress → encrypt (read-side mirror: decrypt → decompress).
+    // The other way around, ciphertext has no byte runs left to squeeze, compression would never
+    // save bytes, and the "encrypt + compress" combination would silently degrade into
+    // "encrypt only" (that was the order before v2, but build() rejected encrypt back then,
+    // so no artifact depends on the old order). Compressing plaintext leaks only the weak
+    // signal of "how compressible the plaintext is", and this is a static one-shot compression
+    // with no attacker-influenced adaptive compression, so it is not a CRIME-class surface.
     if (compress) {
-        // 只有真的压小才置位：packer 在没省字节时原样返回，读侧据标志决定是否解压
+        // Set the flag only when compression actually shrinks: the packer returns the input
+        // unchanged when no bytes were saved, and the read side decides whether to decompress
+        // based on the flag
         const size_t preCompressSize = payload.size();
         payload = compressPayload(payload);
         if (payload.size() < preCompressSize) {
@@ -242,15 +251,17 @@ std::vector<uint8_t> Packer::buildResourceBytes(const std::vector<uint8_t>& scri
     }
 
     if (encrypt) {
-        // 口令 → PBKDF2 → AES-256 密钥；salt/IV 随机生成并写进头部（同口令两次打包密文不同）。
-        // derivePackKey 对空口令直接抛错：没有口令的加密产物再也解不开，宁可不产出。
+        // Password → PBKDF2 → AES-256 key; salt/IV are randomly generated and written into the
+        // header (packing the same password twice yields different ciphertext).
+        // derivePackKey throws outright on an empty password: an encrypted artifact without a
+        // password can never be decrypted again, so better to not produce it at all.
         const PackCryptoParams params = makePackCryptoParams();
         const std::vector<uint8_t> key = derivePackKey(password, params);
 
         setPackCryptoParams(header, params);
         payload = wingman::crypt::aesGcmEncrypt(key, packCryptoIv(params), payload);
-        // keyHash 存的是 sha256(派生密钥)——不是密钥本身，只用于加载前的口令快速校验，
-        // 真正的边界是 AES-GCM 的认证标签。
+        // keyHash stores sha256(derived key) — not the key itself; it only serves as a fast
+        // password check before loading. The real boundary is the AES-GCM authentication tag.
         const std::vector<uint8_t> keyHash = packKeyFingerprint(key);
         std::memcpy(header.keyHash, keyHash.data(), std::min(keyHash.size(), sizeof(header.keyHash)));
         header.flags |= PACK_FLAG_ENCRYPTED;
@@ -267,7 +278,7 @@ std::vector<uint8_t> Packer::buildResourceBytes(const std::vector<uint8_t>& scri
 bool Packer::copyStub() {
     std::error_code ec;
 
-    // 如果输出文件已存在，先删除
+    // If the output file already exists, remove it first
     if (std::filesystem::exists(impl_->options.outputPath)) {
         std::filesystem::remove(impl_->options.outputPath, ec);
         if (ec) {
@@ -276,7 +287,7 @@ bool Packer::copyStub() {
         }
     }
 
-    // 复制 stub 程序
+    // Copy the stub executable
     std::filesystem::copy_file(impl_->options.stubPath, impl_->options.outputPath, ec);
     if (ec) {
         spdlog::error("Failed to copy stub: {} -> {}", impl_->options.stubPath, impl_->options.outputPath);
@@ -288,8 +299,9 @@ bool Packer::copyStub() {
 }
 
 bool Packer::embedResource(const std::vector<uint8_t>& data) {
-    // 完整资源数据（头部 + 负载）由平台无关的同一条代码产出：
-    // PE 嵌入只是给这份字节流换个容器，Linux 上测的字节语义与 Windows 完全一致。
+    // The full resource bytes (header + payload) are produced by the same platform-independent
+    // code: PE embedding just puts this byte stream into a different container, so the byte
+    // semantics tested on Linux are exactly the ones Windows uses.
     const std::vector<uint8_t> resourceData =
         Packer::buildResourceBytes(data, impl_->options.encrypt, impl_->options.compress, impl_->options.password);
     return platform::updatePeResource(impl_->options.outputPath, resourceData);

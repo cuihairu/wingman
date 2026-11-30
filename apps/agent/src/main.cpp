@@ -12,7 +12,7 @@
 #include "wingman/python/python_script_engine.hpp"
 #endif
 #include "wingman/version.hpp"
-#include <cstdlib>  // std::getenv（显式包含，不依赖传递包含）
+#include <cstdlib>  // std::getenv (included explicitly; do not rely on transitive includes)
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,8 +31,10 @@ bool runEmbeddedScript() {
 
     spdlog::info("=== Embedded Script Detected ===");
 
-    // 加密资源的口令只从环境取：命令行参数会进 shell 历史与进程列表，而这类产物的
-    // 卖点正是「脚本源码不落盘」。资源是否加密由 loader 解头时才知道，失败原因走回调。
+    // The password for encrypted resources comes only from the environment: command-line
+    // arguments land in shell history and process listings, while the whole point of
+    // such artifacts is that the script source never touches disk. Whether a resource is
+    // encrypted is known only when the loader parses the header; failures go to the callback.
     std::string password;
     if (const char* envPassword = std::getenv("WINGMAN_SCRIPT_PASSWORD")) {
         password = envPassword;
@@ -47,7 +49,8 @@ bool runEmbeddedScript() {
         return false;
     }
 
-    // 头部字段要解头之后才进 ResourceInfo，故这些元数据在加载成功后读
+    // Header fields enter ResourceInfo only after the header is parsed, so read this
+    // metadata after a successful load.
     wingman::runtime::ResourceInfo info = loader.getResourceInfo();
     spdlog::info("Version: {}{}{}", info.version,
                  info.encrypted ? " (encrypted)" : "",
@@ -100,9 +103,10 @@ int runGuiMode() {
 } // namespace
 
 int main(int argc, char** argv) {
-    // mcp 模式：stdout 承载 newline-delimited JSON-RPC 帧，任何日志写 stdout 都会
-    // 破坏协议流——默认 logger 全部 sink 清空改挂 stderr（_mt：脚本超时路径会
-    // detach 工作线程，后台线程仍可能打日志）。其余命令维持 stdout 控制台日志。
+    // mcp mode: stdout carries newline-delimited JSON-RPC frames, so any log written to
+    // stdout would corrupt the protocol stream -- clear all default logger sinks and
+    // attach stderr instead (_mt: the script timeout path detaches a worker thread, and
+    // background threads may still log). Other commands keep stdout console logging.
     const bool mcpMode = argc > 1 && std::string(argv[1]) == "mcp";
     auto& sinks = spdlog::default_logger()->sinks();
     if (mcpMode) {
@@ -111,14 +115,15 @@ int main(int argc, char** argv) {
     } else {
         sinks.push_back(std::make_shared<spdlog::sinks::stdout_color_sink_st>());
     }
-    // 将运行时日志转发到本地 IPC 事件缓冲，供 GUI 实时日志面板轮询拉取
-    // （回调 sink，不落 stdout/stderr，mcp 模式下保留）
+    // Forward runtime logs to the local IPC event buffer for the GUI's live log panel
+    // to poll (callback sink, writes to neither stdout nor stderr, retained in mcp mode)
     sinks.push_back(wingman::runtime::createEventLogSink());
     spdlog::set_level(spdlog::level::info);
     spdlog::set_pattern("[%H:%M:%S.%e] [%^%l%$] %v");
 
-    // 崩溃采集：sink 就绪后尽早初始化，覆盖后续全部命令路径；失败内部降级为
-    // 无采集，不影响进程可用性。
+    // Crash reporting: initialize as early as possible once the sinks are ready, to
+    // cover all subsequent command paths; on failure it degrades internally to no
+    // collection without affecting process usability.
     wingman::runtime::setupCrashReporting(argc > 0 ? argv[0] : nullptr);
 
 #ifdef WINGMAN_HAS_LUA

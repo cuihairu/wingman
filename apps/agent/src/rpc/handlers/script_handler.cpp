@@ -34,7 +34,8 @@ nlohmann::json scriptToJson(const runtime::ScriptInfo& s) {
         {"isRunning", s.state == runtime::ScriptState::Running},
         {"state", scriptStateToString(s.state)},
         {"error", s.error},
-        // epoch 毫秒时间戳（脚本最近一次加载时间），GUI 据此计算运行时长
+        // epoch-millisecond timestamp (when the script was last loaded); the
+        // GUI derives runtime duration from it
         {"loadedAt", s.uptime}
     };
 }
@@ -110,7 +111,7 @@ void registerScriptHandlers(RpcDispatcher& dispatcher, runtime::StandaloneMode& 
         return {{"success", true}};
     });
 
-    // 重启：对已加载脚本 stop → start（路径复用，id 不变）
+    // Restart: stop → start the loaded script (path is reused, id unchanged)
     dispatcher.registerHandler("script.restart", [&standalone](const json& params) -> json {
         std::string scriptId = params.value("scriptId", "");
         if (scriptId.empty()) {
@@ -133,7 +134,7 @@ void registerScriptHandlers(RpcDispatcher& dispatcher, runtime::StandaloneMode& 
         return {{"success", true}};
     });
 
-    // 卸载：从脚本表中移除（仅对非运行中脚本有效）
+    // Unload: remove from the script table (only valid for non-running scripts)
     dispatcher.registerHandler("script.unload", [&standalone](const json& params) -> json {
         std::string scriptId = params.value("scriptId", "");
         if (scriptId.empty()) {
