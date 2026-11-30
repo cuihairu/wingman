@@ -6,10 +6,12 @@ import { connection } from '$lib/stores/connection';
 import { logs } from '$lib/stores/logs';
 
 /**
- * scripts 页「脚本文件管理」面板测试（只覆盖文件管理能力，页面其余行为
- * 见 scripts-page.test.ts）。dev 模式验证交互冒烟，invoke 模式验证与
- * Rust 命令的对接参数。文件管理不依赖 runtime IPC：新建/删除/浏览在
- * 未连接时也可用，「启动」仍需连接。
+ * Tests for the scripts page "script file management" panel (covers file
+ * management only; other page behavior is in scripts-page.test.ts).
+ * Dev mode verifies interaction smoke; invoke mode verifies the wiring
+ * parameters of the Rust commands. File management does not depend on the
+ * runtime IPC: create/delete/browse work while disconnected; "start"
+ * still requires a connection.
  */
 
 function fileRow(path: string): HTMLElement {
@@ -27,8 +29,8 @@ afterEach(() => {
 	delete (window as any).__TAURI_INVOKE__;
 });
 
-describe('文件管理面板（dev 模式）', () => {
-	it('渲染演示文件树与根目录，目录行禁用、文件行可点', async () => {
+describe('File management panel (dev mode)', () => {
+	it('renders the demo file tree and root; dir rows disabled, file rows clickable', async () => {
 		render(Page);
 
 		await waitFor(() => {
@@ -42,71 +44,71 @@ describe('文件管理面板（dev 模式）', () => {
 		expect(fileRow('scripts/example.lua')).toBeEnabled();
 	});
 
-	it('点击文件选中并展示只读预览', async () => {
+	it('clicking a file selects it and shows a read-only preview', async () => {
 		render(Page);
 
 		await fireEvent.click(fileRow('scripts/example.lua'));
 
 		await waitFor(() => {
 			expect(screen.getByText('scripts/example.lua', { selector: '.preview-path' })).toBeInTheDocument();
-			expect(screen.getByText(/dev 预览: scripts\/example.lua/)).toBeInTheDocument();
+			expect(screen.getByText(/dev 预览: scripts\/example.lua/)).toBeInTheDocument(); // i18n-keep: dev preview text produced by src/stores/script-files.ts
 		});
 		expect(fileRow('scripts/example.lua')).toHaveClass('selected');
 	});
 
-	it('新建文件：输入相对路径后写入列表并自动预览', async () => {
+	it('creating a file: relative path input lands in the list and auto-previews', async () => {
 		render(Page);
 
-		const input = screen.getByPlaceholderText('新建文件相对路径，如 scripts/new.lua');
+		const input = screen.getByPlaceholderText('新建文件相对路径，如 scripts/new.lua'); // i18n-keep: rendered placeholder from src/routes/scripts/+page.svelte
 		await fireEvent.input(input, { target: { value: 'scripts/fresh.lua' } });
-		await fireEvent.click(screen.getByRole('button', { name: '新建' }));
+		await fireEvent.click(screen.getByRole('button', { name: '新建' })); // i18n-keep: rendered button label from src/routes/scripts/+page.svelte
 
 		await waitFor(() => {
 			expect(screen.getByText('fresh.lua', { selector: '.file-name' })).toBeInTheDocument();
 		});
 		const logEntries = get(logs);
-		expect(logEntries.some(e => e.message.includes('已新建脚本文件: scripts/fresh.lua'))).toBe(true);
+		expect(logEntries.some(e => e.message.includes('已新建脚本文件: scripts/fresh.lua'))).toBe(true); // i18n-keep: log message produced by src/routes/scripts/+page.svelte
 	});
 
-	it('删除走两段式确认：第一次待确认、第二次执行移除', async () => {
+	it('delete uses two-step confirm: first arms, second removes', async () => {
 		render(Page);
 		await waitFor(() => {
 			expect(screen.getByText('example.lua', { selector: '.file-name' })).toBeInTheDocument();
 		});
 
-		// 预览面板的删除按钮（同一文件的两段式确认）
+		// delete button in the preview panel (two-step confirm for the same file)
 		await fireEvent.click(fileRow('scripts/example.lua'));
 		const previewDelete = await waitFor(() =>
-			screen.getByRole('button', { name: '删除' })
+			screen.getByRole('button', { name: '删除' }) // i18n-keep: rendered button label from src/routes/scripts/+page.svelte
 		);
 		await fireEvent.click(previewDelete);
-		expect(screen.getByRole('button', { name: '确认删除' })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: '确认删除' })).toBeInTheDocument(); // i18n-keep: rendered button label from src/routes/scripts/+page.svelte
 
-		await fireEvent.click(screen.getByRole('button', { name: '确认删除' }));
+		await fireEvent.click(screen.getByRole('button', { name: '确认删除' })); // i18n-keep
 		await waitFor(() => {
 			expect(screen.queryByText('example.lua', { selector: '.file-name' })).not.toBeInTheDocument();
 		});
 		const logEntries = get(logs);
-		expect(logEntries.some(e => e.message.includes('已删除脚本文件: scripts/example.lua'))).toBe(true);
+		expect(logEntries.some(e => e.message.includes('已删除脚本文件: scripts/example.lua'))).toBe(true); // i18n-keep: log message produced by src/routes/scripts/+page.svelte
 	});
 
-	it('文件树行内删除按钮与预览删除按钮共享两段式状态', async () => {
+	it('inline delete button and preview delete button share the two-step state', async () => {
 		render(Page);
 		await waitFor(() => {
 			expect(screen.getByText('triggers.lua', { selector: '.file-name' })).toBeInTheDocument();
 		});
 
 		const row = fileRow('config/triggers.lua');
-		const inlineDelete = within(row).getByText('删');
+		const inlineDelete = within(row).getByText('删'); // i18n-keep: rendered button label from src/routes/scripts/+page.svelte
 		await fireEvent.click(inlineDelete);
 		await waitFor(() => {
-			expect(within(fileRow('config/triggers.lua')).getByText('确认')).toBeInTheDocument();
+			expect(within(fileRow('config/triggers.lua')).getByText('确认')).toBeInTheDocument(); // i18n-keep: rendered button label from src/routes/scripts/+page.svelte
 		});
 	});
 });
 
-describe('文件管理面板（invoke 模式）', () => {
-	it('与 Rust 命令对接：列表/预览/新建/删除/启动的参数与日志', async () => {
+describe('File management panel (invoke mode)', () => {
+	it('bridges the Rust commands: list/preview/create/delete/start args and logs', async () => {
 		const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
 		(window as any).__TAURI_INVOKE__ = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
 			calls.push({ cmd, args });
@@ -155,35 +157,35 @@ describe('文件管理面板（invoke 模式）', () => {
 		const screen2 = rtl.screen;
 		const { waitFor: wait } = rtl;
 
-		// 列表来自 list_script_files
+		// the list comes from list_script_files
 		await wait(() => {
 			expect(screen2.getByText('plan.lua', { selector: '.file-name' })).toBeInTheDocument();
 		});
 
-		// 选中 → read_script_file 预览
+		// select → read_script_file preview
 		await rtl.fireEvent.click(screen2.getByText('plan.lua', { selector: '.file-name' }));
 		await wait(() => {
 			expect(screen2.getByText('-- plan body')).toBeInTheDocument();
 		});
 		expect(calls.some(c => c.cmd === 'read_script_file' && c.args?.path === 'scripts/plan.lua')).toBe(true);
 
-		// 启动选中文件 → start_script 用选中路径
-		await rtl.fireEvent.click(screen2.getByRole('button', { name: '启动', exact: true }));
+		// start the selected file → start_script uses the selected path
+		await rtl.fireEvent.click(screen2.getByRole('button', { name: '启动', exact: true })); // i18n-keep: rendered button label from src/routes/scripts/+page.svelte
 		await wait(() => {
 			expect(calls.some(c => c.cmd === 'start_script' && c.args?.path === 'scripts/plan.lua')).toBe(true);
 		});
 
-		// 新建 → write_script_file 空内容
-		const input = screen2.getByPlaceholderText('新建文件相对路径，如 scripts/new.lua');
+		// create → write_script_file with empty content
+		const input = screen2.getByPlaceholderText('新建文件相对路径，如 scripts/new.lua'); // i18n-keep: rendered placeholder from src/routes/scripts/+page.svelte
 		await rtl.fireEvent.input(input, { target: { value: 'scripts/made.lua' } });
-		await rtl.fireEvent.click(screen2.getByRole('button', { name: '新建' }));
+		await rtl.fireEvent.click(screen2.getByRole('button', { name: '新建' })); // i18n-keep
 		await wait(() => {
 			expect(calls.some(c => c.cmd === 'write_script_file' && c.args?.path === 'scripts/made.lua' && c.args?.content === '')).toBe(true);
 		});
 
-		// 删除两段式 → delete_script_file
-		await rtl.fireEvent.click(screen2.getByRole('button', { name: '删除' }));
-		await rtl.fireEvent.click(screen2.getByRole('button', { name: '确认删除' }));
+		// two-step delete → delete_script_file
+		await rtl.fireEvent.click(screen2.getByRole('button', { name: '删除' })); // i18n-keep
+		await rtl.fireEvent.click(screen2.getByRole('button', { name: '确认删除' })); // i18n-keep
 		await wait(() => {
 			expect(calls.some(c => c.cmd === 'delete_script_file' && c.args?.path === 'scripts/made.lua')).toBe(true);
 		});

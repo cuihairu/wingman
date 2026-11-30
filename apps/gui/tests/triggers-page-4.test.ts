@@ -6,14 +6,14 @@ import { triggers, type TriggerConfig } from '$lib/stores/triggers';
 import { logs } from '$lib/stores/logs';
 
 /**
- * 触发器页第四组：条件/动作 switch 全类型、新建流程、删除确认取消、
- * 空格键选中、未知条件类型回显、动作按钮禁用态与缺省字段。
+ * Triggers page group 4: all condition/action switch types, create flow, delete confirm-cancel,
+ * space-key selection, unknown condition type echo, action button disabled state and default fields.
  */
 
 function makeTrigger(overrides: Partial<TriggerConfig> = {}): TriggerConfig {
 	return {
 		id: 't1',
-		name: '回血触发器',
+		name: 'heal trigger',
 		enabled: true,
 		condition: { type: 'color_found', value: '#ff0000', region: { x: 0, y: 0, width: 0, height: 0 }, tolerance: 10, interval: 1000 },
 		actions: [],
@@ -36,34 +36,34 @@ async function openEditor(trigger: TriggerConfig) {
 	render(Page);
 	await fireEvent.click(screen.getByText(trigger.name));
 	await waitFor(() => {
-		expect(screen.getByText(`编辑触发器: ${trigger.name}`)).toBeInTheDocument();
+		expect(screen.getByText(`编辑触发器: ${trigger.name}`)).toBeInTheDocument(); // i18n-keep: src-rendered title
 	});
 }
 
-/// 切换条件类型（bind:value 的 select 用 change 事件）
+/// switch condition type (the bind:value select uses the change event)
 async function changeConditionType(type: string) {
 	const select = document.getElementById('triggerConditionTypeSelect') as HTMLSelectElement;
 	await fireEvent.change(select, { target: { value: type } });
 }
 
-describe('触发器页：条件类型 switch 全类型', () => {
+describe('triggers page: condition type switch covers all types', () => {
 	it.each([
-		['image_found', '模板图片路径'],
-		['pixel_changed', '监测像素坐标 (x,y)'],
-		['window_opened', '窗口标题（模糊匹配）'],
-		['process_started', '进程名 (如 game.exe)'],
-		['hotkey_pressed', '热键（单键，如 F9 / 1 / A）'],
-	])('条件 %s 显示 value 语义 %s', async (type, label) => {
+		['image_found', '模板图片路径'], // i18n-keep: src-rendered label
+		['pixel_changed', '监测像素坐标 (x,y)'], // i18n-keep: src-rendered label
+		['window_opened', '窗口标题（模糊匹配）'], // i18n-keep: src-rendered label
+		['process_started', '进程名 (如 game.exe)'], // i18n-keep: src-rendered label
+		['hotkey_pressed', '热键（单键，如 F9 / 1 / A）'], // i18n-keep: src-rendered label
+	])('condition %s displays value semantics %s', async (type, label) => {
 		await openEditor(makeTrigger());
 		await changeConditionType(type);
 		expect(screen.getByText(label)).toBeInTheDocument();
 	});
 });
 
-describe('触发器页：动作占位与按钮状态', () => {
-	it('play_audio / stop_script 动作的参数占位', async () => {
+describe('triggers page: action placeholders and button states', () => {
+	it('play_audio / stop_script action parameter placeholders', async () => {
 		await openEditor(makeTrigger());
-		await fireEvent.click(screen.getByRole('button', { name: '+ 添加动作' }));
+		await fireEvent.click(screen.getByRole('button', { name: '+ 添加动作' })); // i18n-keep: src-rendered button
 		const card = document.querySelector('.action-card')!;
 		const select = card.querySelector('select') as HTMLSelectElement;
 
@@ -71,32 +71,32 @@ describe('触发器页：动作占位与按钮状态', () => {
 		expect(card.querySelector('input')!.getAttribute('placeholder')).toBe('audio/alert.wav');
 
 		await fireEvent.change(select, { target: { value: 'stop_script' } });
-		expect(card.querySelector('input')!.getAttribute('placeholder')).toBe('脚本名或路径');
+		expect(card.querySelector('input')!.getAttribute('placeholder')).toBe('脚本名或路径'); // i18n-keep: src placeholder
 	});
 
-	it('多个动作的首尾上移/下移禁用与未知类型占位回退', async () => {
+	it('first/last action move-up/move-down disabled and unknown type placeholder fallback', async () => {
 		await openEditor(makeTrigger({
-			// value 缺省（undefined）：changeActionType 后回退空串显示
+			// value missing (undefined): after changeActionType falls back to empty-string display
 			actions: [
 				{ type: 'delay', delay: 100 } as any,
-				{ type: 'log', value: '两条' } as any,
+				{ type: 'log', value: 'two lines' } as any,
 			],
 		}));
-		const upBtns = screen.getAllByTitle('上移');
-		const downBtns = screen.getAllByTitle('下移');
+		const upBtns = screen.getAllByTitle('上移'); // i18n-keep: src-rendered title
+		const downBtns = screen.getAllByTitle('下移'); // i18n-keep: src-rendered title
 		expect(upBtns[0]).toBeDisabled();
 		expect(upBtns[1]).toBeEnabled();
 		expect(downBtns[0]).toBeEnabled();
 		expect(downBtns[1]).toBeDisabled();
 
-		// delay 动作 value 为 undefined：切到 log 后输入框显示空串（?? '' 路径）
+		// delay action value is undefined: after switching to log the input shows empty string (the ?? '' path)
 		const firstCard = document.querySelectorAll('.action-card')[0];
 		const select = firstCard.querySelector('select') as HTMLSelectElement;
 		await fireEvent.change(select, { target: { value: 'log' } });
 		expect((firstCard.querySelector('input') as HTMLInputElement).value).toBe('');
 	});
 
-	it('click 动作坐标缺省显示 0', async () => {
+	it('click action missing coordinates display 0', async () => {
 		await openEditor(makeTrigger({
 			actions: [{ type: 'click' } as any],
 		}));
@@ -106,27 +106,27 @@ describe('触发器页：动作占位与按钮状态', () => {
 	});
 });
 
-describe('触发器页：删除边界', () => {
-	it('删除确认取消时不移除触发器', async () => {
+describe('triggers page: delete edge cases', () => {
+	it('delete confirm cancelled does not remove the trigger', async () => {
 		vi.spyOn(window, 'confirm').mockReturnValue(false);
 		await openEditor(makeTrigger());
 
-		await fireEvent.click(screen.getByRole('button', { name: '删除' }));
+		await fireEvent.click(screen.getByRole('button', { name: '删除' })); // i18n-keep: src-rendered button
 		await new Promise(r => setTimeout(r, 50));
 		expect(get(triggers)).toHaveLength(1);
-		expect(screen.getByText('编辑触发器: 回血触发器')).toBeInTheDocument();
-		expect(get(logs).some(e => e.message === '已删除触发器')).toBe(false);
+		expect(screen.getByText('编辑触发器: heal trigger')).toBeInTheDocument(); // i18n-keep: src-rendered title
+		expect(get(logs).some(e => e.message === '已删除触发器')).toBe(false); // i18n-keep: src log message
 	});
 });
 
-describe('触发器页：键盘选中', () => {
-	it('空格键触发列表项选中', async () => {
+describe('triggers page: keyboard selection', () => {
+	it('space key selects a list item', async () => {
 		triggers.set([makeTrigger()]);
 		render(Page);
-		const item = screen.getByText('回血触发器').closest('.trigger-item, [class*="trigger"]') as HTMLElement;
+		const item = screen.getByText('heal trigger').closest('.trigger-item, [class*="trigger"]') as HTMLElement;
 		await fireEvent.keyDown(item, { key: ' ' });
 		await waitFor(() => {
-			expect(screen.getByText('编辑触发器: 回血触发器')).toBeInTheDocument();
+			expect(screen.getByText('编辑触发器: heal trigger')).toBeInTheDocument(); // i18n-keep: src-rendered title
 		});
 	});
 });

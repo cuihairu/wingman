@@ -22,7 +22,7 @@ describe('settings store', () => {
 		localStorage.removeItem(KEY);
 	});
 
-	it('无存储时返回默认设置', async () => {
+	it('returns default settings when nothing is stored', async () => {
 		const settings = await freshStore();
 		expect(get(settings)).toMatchObject({
 			ipcEndpoint: 'wingman',
@@ -35,19 +35,19 @@ describe('settings store', () => {
 		});
 	});
 
-	it('已存设置与默认值合并（旧配置缺字段用默认补齐）', async () => {
+	it('merges stored settings with defaults (missing fields in old configs are filled in)', async () => {
 		localStorage.setItem(KEY, JSON.stringify({ logLevel: 'warn', autoStart: true }));
 		const settings = await freshStore();
 		expect(get(settings)).toMatchObject({ logLevel: 'warn', autoStart: true, ipcEndpoint: 'wingman' });
 	});
 
-	it('存储内容非法 JSON 时回退默认设置', async () => {
+	it('falls back to defaults when the stored content is invalid JSON', async () => {
 		localStorage.setItem(KEY, '{not json');
 		const settings = await freshStore();
 		expect(get(settings).logLevel).toBe('info');
 	});
 
-	it('localStorage.getItem 抛错时回退默认设置（Tauri webview 受限场景）', async () => {
+	it('falls back to defaults when localStorage.getItem throws (restricted Tauri webview)', async () => {
 		vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
 			throw new Error('storage blocked');
 		});
@@ -55,7 +55,7 @@ describe('settings store', () => {
 		expect(get(settings).logLevel).toBe('info');
 	});
 
-	it('update 修改字段并持久化到 localStorage', async () => {
+	it('updates fields and persists them to localStorage', async () => {
 		const settings = await freshStore();
 		settings.update({ logLevel: 'error', autoReconnect: false });
 		const saved = JSON.parse(localStorage.getItem(KEY)!);
@@ -63,7 +63,7 @@ describe('settings store', () => {
 		expect(get(settings).logLevel).toBe('error');
 	});
 
-	it('持久化失败（setItem 抛错）不影响内存状态', async () => {
+	it('keeps in-memory state intact when persistence fails (setItem throws)', async () => {
 		const settings = await freshStore();
 		vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
 			throw new Error('quota exceeded');

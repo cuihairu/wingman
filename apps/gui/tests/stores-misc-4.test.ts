@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
 
 /**
- * store 分支第四组：triggers 序列化/标记回退、connection 端点常量兜底、
- * screen throw undefined 的默认错误文案、script-files 空条目与尾斜杠命名、
- * scripts 缺 id 条目、profiles 双条目导入覆盖。
+ * Store branch group 4: trigger serialization/markFired fallbacks, connection endpoint constant fallback,
+ * screen default error text when throwing undefined, script-files empty entries and trailing-slash naming,
+ * scripts entries missing an id, and profiles import overwrite with two entries.
  */
 
 async function freshInvoke(handler: (cmd: string, args?: Record<string, unknown>) => unknown) {
@@ -41,8 +41,8 @@ afterEach(() => {
 	delete (window as any).__TAURI_INVOKE__;
 });
 
-describe('triggers store：分支回退', () => {
-	it('serializeForRuntime 的 pixel_changed 无 region 时展开空对象', async () => {
+describe('triggers store: branch fallbacks', () => {
+	it('expands an empty object in serializeForRuntime for pixel_changed without a region', async () => {
 		const { triggers } = await freshInvoke(() => ({}));
 		const out = triggers.serializeForRuntime({
 			id: 'p1',
@@ -54,7 +54,7 @@ describe('triggers store：分支回退', () => {
 		expect(out.condition.region).toMatchObject({ x: 5, y: 6 });
 	});
 
-	it('normalizeTrigger 的 region 有 x 无 y 时 y 回退 0', async () => {
+	it('defaults y to 0 in normalizeTrigger when a region has x but no y', async () => {
 		const { triggers } = await freshInvoke((cmd) => {
 			if (cmd === 'get_triggers') {
 				return [{ id: 'r1', name: 'r', enabled: true, trigger_type: 'pixel_changed', condition: { value: 'ignored', region: { x: 5 } } }];
@@ -66,7 +66,7 @@ describe('triggers store：分支回退', () => {
 		expect(get(store)[0].condition.value).toBe('5,0');
 	});
 
-	it('get_triggers 返回 null 时列表为空', async () => {
+	it('yields an empty list when get_triggers returns null', async () => {
 		const { triggers } = await freshInvoke((cmd) => {
 			if (cmd === 'get_triggers') return null;
 			return {};
@@ -76,17 +76,17 @@ describe('triggers store：分支回退', () => {
 		expect(get(store)).toHaveLength(0);
 	});
 
-	it('markFired 缺 id 时按空串匹配不命中', async () => {
+	it('misses everything in markFired when a missing id matches the empty string', async () => {
 		const { triggers } = await freshInvoke(() => ({}));
 		const store = triggers.triggers;
-		await store.set([{ id: 't1', name: '回血', enabled: true, condition: { type: 'color_found', value: '#ff0000' } as any, actions: [] } as any]);
-		store.markFired(undefined as any, '不存在的名字');
+		await store.set([{ id: 't1', name: 'Heal', enabled: true, condition: { type: 'color_found', value: '#ff0000' } as any, actions: [] } as any]);
+		store.markFired(undefined as any, 'NonexistentName');
 		expect(get(store)[0].last_triggered).toBeFalsy();
 	});
 });
 
-describe('connection store：端点常量兜底', () => {
-	it('settings.ipcEndpoint 为空串时 connect 使用默认 wingman', async () => {
+describe('connection store: endpoint constant fallback', () => {
+	it('uses the default wingman endpoint when settings.ipcEndpoint is an empty string', async () => {
 		const endpoints: unknown[] = [];
 		const { connection, settings } = await freshInvoke((cmd, args) => {
 			if (cmd === 'connect_ipc') {
@@ -103,30 +103,30 @@ describe('connection store：端点常量兜底', () => {
 	});
 });
 
-describe('screen store：throw undefined 的默认文案', () => {
-	it('capture 抛出 undefined 时错误文案为默认值', async () => {
+describe('screen store: default text when undefined is thrown', () => {
+	it('uses the default error text when capture throws undefined', async () => {
 		const { screen } = await freshInvoke((cmd) => {
 			if (cmd === 'capture_screenshot') return Promise.reject(undefined);
 			if (cmd === 'list_monitors') return [];
 			return {};
 		});
 		await screen.screen.capture().catch(() => {});
-		expect(get(screen.screen).error).toBe('截图失败');
+		expect(get(screen.screen).error).toBe('截图失败'); // i18n-keep
 	});
 
-	it('listMonitors 抛出 undefined 时错误文案为默认值', async () => {
+	it('uses the default error text when listMonitors throws undefined', async () => {
 		const { screen } = await freshInvoke((cmd) => {
 			if (cmd === 'capture_screenshot') return { image: '', width: 1, height: 1, region: { x: 0, y: 0, width: 1, height: 1 }, timestamp: 0 };
 			if (cmd === 'list_monitors') return Promise.reject(undefined);
 			return {};
 		});
 		await screen.screen.listMonitors().catch(() => {});
-		expect(get(screen.screen).monitorsError).toBe('无法枚举显示器');
+		expect(get(screen.screen).monitorsError).toBe('无法枚举显示器'); // i18n-keep
 	});
 });
 
-describe('script-files store：空条目与尾斜杠', () => {
-	it('list_script_files 含 null/空对象条目时回退空字符串', async () => {
+describe('script-files store: empty entries and trailing slash', () => {
+	it('falls back to empty strings for null/empty-object list_script_files entries', async () => {
 		const { scriptFiles } = await freshInvoke((cmd) => {
 			if (cmd === 'list_script_files') return { entries: [null, {}] };
 			return {};
@@ -137,7 +137,7 @@ describe('script-files store：空条目与尾斜杠', () => {
 		expect(list.every(e => e.path === '' && e.name === '')).toBe(true);
 	});
 
-	it('dev 新建根路径 "/" 时条目名回退整段路径', async () => {
+	it('uses the whole path as the entry name when dev creates the root path "/"', async () => {
 		vi.resetModules();
 		delete (window as any).__TAURI_INVOKE__;
 		const scriptFiles = await import('$lib/stores/script-files');
@@ -147,8 +147,8 @@ describe('script-files store：空条目与尾斜杠', () => {
 	});
 });
 
-describe('scripts store：缺 id 条目', () => {
-	it('get_scripts 条目缺 id 时回退空串', async () => {
+describe('scripts store: entry missing an id', () => {
+	it('falls back to an empty string when a get_scripts entry has no id', async () => {
 		const { scripts } = await freshInvoke((cmd) => {
 			if (cmd === 'get_scripts') return [{ name: 'anon.lua', path: 'anon.lua', state: 'idle' }];
 			return {};
@@ -158,9 +158,9 @@ describe('scripts store：缺 id 条目', () => {
 	});
 });
 
-describe('profiles store：双条目导入覆盖', () => {
-	it('导入已存在配置时其他条目保持原样', async () => {
-		// importFromJson 只有 dev（无 invoke）分支直接写 store
+describe('profiles store: two-entry import overwrite', () => {
+	it('leaves other entries untouched when importing an existing profile', async () => {
+		// only the dev (no invoke) branch of importFromJson writes directly to the store
 		vi.resetModules();
 		delete (window as any).__TAURI_INVOKE__;
 		const { profiles } = await import('$lib/stores/profiles');
@@ -172,12 +172,12 @@ describe('profiles store：双条目导入覆盖', () => {
 			settings: {},
 		});
 		const store = profiles;
-		await store.importFromJson(mk('a', '甲'));
-		await store.importFromJson(mk('b', '乙'));
-		await store.importFromJson(mk('a', '甲改'));
+		await store.importFromJson(mk('a', 'Alpha'));
+		await store.importFromJson(mk('b', 'Beta'));
+		await store.importFromJson(mk('a', 'AlphaUpdated'));
 		const list = get(store);
 		expect(list.map(p => p.id)).toEqual(['a', 'b']);
-		expect(list.find(p => p.id === 'a')?.name).toBe('甲改');
-		expect(list.find(p => p.id === 'b')?.name).toBe('乙');
+		expect(list.find(p => p.id === 'a')?.name).toBe('AlphaUpdated');
+		expect(list.find(p => p.id === 'b')?.name).toBe('Beta');
 	});
 });

@@ -22,26 +22,26 @@ describe('theme store', () => {
 		localStorage.removeItem(KEY);
 	});
 
-	it('默认 dark 并在模块加载时应用到 documentElement', async () => {
+	it('defaults to dark and applies it to documentElement on module load', async () => {
 		const { theme } = await freshModule();
 		expect(get(theme)).toBe('dark');
 		expect(document.documentElement.dataset.theme).toBe('dark');
 	});
 
-	it('已存储的合法主题在初始化时恢复', async () => {
+	it('restores a stored valid theme on initialization', async () => {
 		localStorage.setItem(KEY, 'light');
 		const { theme } = await freshModule();
 		expect(get(theme)).toBe('light');
 		expect(document.documentElement.dataset.theme).toBe('light');
 	});
 
-	it('存储非法值时回退 dark', async () => {
+	it('falls back to dark on an invalid stored value', async () => {
 		localStorage.setItem(KEY, 'blue');
 		const { theme } = await freshModule();
 		expect(get(theme)).toBe('dark');
 	});
 
-	it('localStorage 读取抛错时回退 dark', async () => {
+	it('falls back to dark when a localStorage read throws', async () => {
 		vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
 			throw new Error('blocked');
 		});
@@ -49,20 +49,20 @@ describe('theme store', () => {
 		expect(get(theme)).toBe('dark');
 	});
 
-	it('document 不可用时（SSR/受限环境）模块加载不失败', async () => {
+	it('loads without failing when document is unavailable (SSR/restricted environment)', async () => {
 		vi.stubGlobal('document', undefined);
 		const { theme } = await freshModule();
 		expect(get(theme)).toBe('dark');
 	});
 
-	it('setTheme 应用到 dataset 并持久化', async () => {
+	it('applies setTheme to the dataset and persists it', async () => {
 		const { setTheme } = await freshModule();
 		setTheme('light');
 		expect(document.documentElement.dataset.theme).toBe('light');
 		expect(localStorage.getItem(KEY)).toBe('light');
 	});
 
-	it('setTheme 持久化失败时静默忽略', async () => {
+	it('silently ignores persistence failure in setTheme', async () => {
 		const { setTheme } = await freshModule();
 		vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
 			throw new Error('quota');
@@ -71,7 +71,7 @@ describe('theme store', () => {
 		expect(document.documentElement.dataset.theme).toBe('light');
 	});
 
-	it('toggleTheme 在 dark/light 间往返', async () => {
+	it('toggles back and forth between dark and light', async () => {
 		const { theme, toggleTheme } = await freshModule();
 		toggleTheme();
 		expect(get(theme)).toBe('light');
@@ -80,7 +80,7 @@ describe('theme store', () => {
 		expect(localStorage.getItem(KEY)).toBe('dark');
 	});
 
-	it('toggleTheme 依据存储值而非当前 store 值（存储被外部改动后 toggle 结果可预期）', async () => {
+	it('bases toggleTheme on the stored value rather than the current store value (predictable after external changes)', async () => {
 		localStorage.setItem(KEY, 'light');
 		const { theme, toggleTheme } = await freshModule();
 		expect(get(theme)).toBe('light');

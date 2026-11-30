@@ -6,8 +6,8 @@ import { triggers, serializeForRuntime } from '$lib/stores/triggers';
 import { scriptFiles } from '$lib/stores/script-files';
 
 /**
- * stores 第三组：归一化边界与缺省回退。
- * serializeForRuntime/normalizeTrigger 主链路见 triggers-store*，时间戳边界见 stores-misc-2。
+ * Stores group 3: normalization boundaries and default fallbacks.
+ * See triggers-store* for the main serializeForRuntime/normalizeTrigger paths, stores-misc-2 for timestamp boundaries.
  */
 
 beforeEach(() => {
@@ -19,23 +19,23 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('serializeForRuntime 缺省值写路径', () => {
-	it('pixel_changed 的 value 非法时坐标回退 0', () => {
+describe('serializeForRuntime default-value write paths', () => {
+	it('falls back to coordinate 0 when the pixel_changed value is invalid', () => {
 		const out = serializeForRuntime({
 			condition: { type: 'pixel_changed', value: '5,abc', region: { x: 0, y: 0, width: 3, height: 4 } } as any,
 		});
-		// y 解析 NaN → 0；region 展开保留 w/h
+		// y parses to NaN -> 0; the region spread keeps w/h
 		expect(out.condition.region).toMatchObject({ x: 5, y: 0, width: 3, height: 4 });
 	});
 
-	it('pixel_changed 的 value 为空串时全 0 坐标', () => {
+	it('uses all-zero coordinates when the pixel_changed value is an empty string', () => {
 		const out = serializeForRuntime({
 			condition: { type: 'pixel_changed', value: '', region: { x: 1, y: 2, width: 0, height: 0 } } as any,
 		});
 		expect(out.condition.region).toMatchObject({ x: 0, y: 0 });
 	});
 
-	it('hotkey_pressed 的 value 为空串时原样透传', () => {
+	it('passes an empty hotkey_pressed value through unchanged', () => {
 		const out = serializeForRuntime({
 			condition: { type: 'hotkey_pressed', value: '' } as any,
 		});
@@ -43,32 +43,32 @@ describe('serializeForRuntime 缺省值写路径', () => {
 	});
 });
 
-describe('normalizeTrigger 的 pixel 显示值', () => {
-	it('region 坐标缺省（undefined）时显示 0', () => {
+describe('normalizeTrigger pixel display values', () => {
+	it('displays 0 when region coordinates are missing (undefined)', () => {
 		triggers.set([{
 			condition: { type: 'pixel_changed', value: '', region: { y: 3, width: 1, height: 1 } as any },
 		} as any]);
 		expect(get(triggers)[0].condition.value).toBe('0,3');
 	});
 
-	it('无 region 时保留传入 value', () => {
+	it('keeps the supplied value when there is no region', () => {
 		triggers.set([{
 			condition: { type: 'pixel_changed', value: '9,9' } as any,
 		} as any]);
-		// region 为 undefined → 走 displayValue 分支保留原值
+		// region is undefined -> the displayValue branch keeps the original value
 		expect(get(triggers)[0].condition.value).toBe('9,9');
 	});
 });
 
-describe('triggers store：更新与命中的不匹配路径', () => {
-	it('update 目标 id 不存在时列表不变', async () => {
+describe('triggers store: non-matching update and markFired paths', () => {
+	it('leaves the list unchanged when the update target id does not exist', async () => {
 		triggers.set([{ id: 'a', name: 'A', enabled: true, actions: [] } as any]);
 		await triggers.update('missing', { name: 'X' } as any);
 		expect(get(triggers)).toHaveLength(1);
 		expect(get(triggers)[0].name).toBe('A');
 	});
 
-	it('markFired 省略时间戳时取当前时间', async () => {
+	it('uses the current time when markFired omits a timestamp', async () => {
 		triggers.set([{ id: 'a', name: 'A', enabled: true, actions: [] } as any]);
 		const before = Date.now();
 		triggers.markFired('a');
@@ -78,21 +78,21 @@ describe('triggers store：更新与命中的不匹配路径', () => {
 	});
 });
 
-describe('settings.logLevel 非法值回退 info', () => {
-	it('非法级别按 info 过滤', () => {
+describe('invalid settings.logLevel falls back to info', () => {
+	it('filters logs at info when the level is invalid', () => {
 		settings.update({ logLevel: 'garbage' as any });
-		// debug 低于 info → 被丢弃；warning 高于 info → 保留
-		logs.addRuntime('低级别', 'debug');
-		logs.addRuntime('高级别', 'warning');
+		// debug is below info -> dropped; warning is above info -> kept
+		logs.addRuntime('LowLevel', 'debug');
+		logs.addRuntime('HighLevel', 'warning');
 		const messages = get(logs).map(e => e.message);
-		expect(messages).not.toContain('低级别');
-		expect(messages).toContain('高级别');
+		expect(messages).not.toContain('LowLevel');
+		expect(messages).toContain('HighLevel');
 		settings.update({ logLevel: 'info' });
 	});
 });
 
-describe('script-files 归一化缺省', () => {
-	it('list_script_files 条目缺 name 时用 path 兜底', async () => {
+describe('script-files normalization defaults', () => {
+	it('falls back to the path when a list_script_files entry has no name', async () => {
 		vi.resetModules();
 		(window as any).__TAURI_INVOKE__ = vi.fn(async (cmd: string) => {
 			if (cmd === 'list_script_files') {
@@ -109,7 +109,7 @@ describe('script-files 归一化缺省', () => {
 		delete (window as any).__TAURI_INVOKE__;
 	});
 
-	it('get_scripts_root 空响应回退默认根', async () => {
+	it('falls back to the default root when get_scripts_root returns nothing', async () => {
 		vi.resetModules();
 		(window as any).__TAURI_INVOKE__ = vi.fn(async (cmd: string) => {
 			if (cmd === 'get_scripts_root') return {};

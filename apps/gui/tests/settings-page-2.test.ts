@@ -7,19 +7,19 @@ import { settings } from '$lib/stores/settings';
 import { logs } from '$lib/stores/logs';
 import { profiles, type GameProfile } from '$lib/stores/profiles';
 
-/** 设置页第二组：编辑面板非空分区、复选框与连接失败路径（基础见 settings-page.test.ts） */
+/** Settings page, group 2: non-empty edit-panel sections, checkboxes and connection failure path (basics in settings-page.test.ts) */
 
 function fullProfile(id: string): GameProfile {
 	return {
 		id,
-		name: `配置${id}`,
+		name: `Profile ${id}`,
 		version: '1.0',
-		description: '完整配置',
-		window: { title: '游戏窗口', className: '', processName: 'game.exe', exactMatch: false, fullscreen: true },
-		colors: [{ name: '血条红', r: 255, g: 0, b: 0, tolerance: 12 }],
-		images: [{ name: '按钮图', path: 'assets/button.png' }],
-		triggers: [{ name: '掉血触发', type: 'color_found', enabled: true }],
-		scripts: [{ name: '主脚本', path: 'scripts/main.lua', autoStart: true, restartOnCrash: false, priority: 0 }],
+		description: 'Full profile',
+		window: { title: 'Game Window', className: '', processName: 'game.exe', exactMatch: false, fullscreen: true },
+		colors: [{ name: 'Health Red', r: 255, g: 0, b: 0, tolerance: 12 }],
+		images: [{ name: 'Button Image', path: 'assets/button.png' }],
+		triggers: [{ name: 'HP Drop Trigger', type: 'color_found', enabled: true }],
+		scripts: [{ name: 'Main Script', path: 'scripts/main.lua', autoStart: true, restartOnCrash: false, priority: 0 }],
 		hotkeys: { start: ['F5'], stop: ['F6'], pause: ['F7'], emergencyStop: ['F12'] },
 		settings: {},
 	};
@@ -28,7 +28,7 @@ function fullProfile(id: string): GameProfile {
 beforeEach(async () => {
 	delete (window as any).__TAURI_INVOKE__;
 	logs.clear();
-	// profiles 为模块级单例，清空上一用例注入的配置
+	// profiles is a module-level singleton; clear profiles injected by previous cases
 	for (const p of get(profiles)) await profiles.remove(p.id);
 	await connection.connect();
 });
@@ -37,113 +37,113 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('设置页：配置编辑面板', () => {
-	it('非空资源分区渲染颜色/图像/触发器/脚本明细', async () => {
+describe('Settings page: profile edit panel', () => {
+	it('non-empty resource sections render color/image/trigger/script details', async () => {
 		await profiles.importFromJson(JSON.stringify(fullProfile('p1')));
 		render(Page);
 
-		await fireEvent.click(screen.getByText('配置p1'));
+		await fireEvent.click(screen.getByText('Profile p1'));
 		await waitFor(() => {
-			expect(screen.getByText('编辑: 配置p1')).toBeInTheDocument();
+			expect(screen.getByText('编辑: Profile p1')).toBeInTheDocument(); // i18n-keep: "编辑: " prefix rendered by src/routes/settings/+page.svelte
 		});
 
-		// 颜色：名称 + 容差
-		expect(screen.getByText('血条红')).toBeInTheDocument();
-		expect(screen.getByText('容差 12')).toBeInTheDocument();
-		// 图像：名称 + 路径
-		expect(screen.getByText('按钮图')).toBeInTheDocument();
+		// colors: name + tolerance
+		expect(screen.getByText('Health Red')).toBeInTheDocument();
+		expect(screen.getByText('容差 12')).toBeInTheDocument(); // i18n-keep: rendered text from src/routes/settings/+page.svelte
+		// images: name + path
+		expect(screen.getByText('Button Image')).toBeInTheDocument();
 		expect(screen.getByText('assets/button.png')).toBeInTheDocument();
-		// 触发器：类型与启用态
-		expect(screen.getByText('掉血触发')).toBeInTheDocument();
-		expect(screen.getByText('color_found · 启用')).toBeInTheDocument();
-		// 脚本：路径
-		expect(screen.getByText('主脚本')).toBeInTheDocument();
+		// triggers: type and enabled state
+		expect(screen.getByText('HP Drop Trigger')).toBeInTheDocument();
+		expect(screen.getByText('color_found · 启用')).toBeInTheDocument(); // i18n-keep: rendered text from src/routes/settings/+page.svelte
+		// scripts: path
+		expect(screen.getByText('Main Script')).toBeInTheDocument();
 		expect(screen.getByText('scripts/main.lua')).toBeInTheDocument();
 
-		// 空态提示不再出现
-		expect(screen.queryByText('暂无颜色配置')).not.toBeInTheDocument();
-		expect(screen.queryByText('暂无图像配置')).not.toBeInTheDocument();
-		expect(screen.queryByText('暂无触发器')).not.toBeInTheDocument();
-		expect(screen.queryByText('暂无脚本')).not.toBeInTheDocument();
+		// empty-state hints no longer appear
+		expect(screen.queryByText('暂无颜色配置')).not.toBeInTheDocument(); // i18n-keep: rendered empty-state text from src/routes/settings/+page.svelte
+		expect(screen.queryByText('暂无图像配置')).not.toBeInTheDocument(); // i18n-keep
+		expect(screen.queryByText('暂无触发器')).not.toBeInTheDocument(); // i18n-keep
+		expect(screen.queryByText('暂无脚本')).not.toBeInTheDocument(); // i18n-keep
 	});
 
-	it('窗口绑定字段编辑：标题/进程名/精确匹配/全屏切换', async () => {
+	it('window binding field edits: title/process name/exact match/fullscreen toggle', async () => {
 		await profiles.importFromJson(JSON.stringify(fullProfile('p1')));
 		render(Page);
-		await fireEvent.click(screen.getByText('配置p1'));
+		await fireEvent.click(screen.getByText('Profile p1'));
 		await waitFor(() => {
-			expect(screen.getByText('编辑: 配置p1')).toBeInTheDocument();
+			expect(screen.getByText('编辑: Profile p1')).toBeInTheDocument(); // i18n-keep: "编辑: " prefix rendered by src/routes/settings/+page.svelte
 		});
 
-		await fireEvent.input(screen.getByPlaceholderText('窗口标题（模糊匹配）'), { target: { value: '新标题' } });
+		await fireEvent.input(screen.getByPlaceholderText('窗口标题（模糊匹配）'), { target: { value: 'New Title' } }); // i18n-keep: rendered placeholder from src/routes/settings/+page.svelte
 		await fireEvent.input(screen.getByPlaceholderText('game.exe'), { target: { value: 'new.exe' } });
 
-		const exact = screen.getByText('精确匹配').closest('label')!.querySelector('input') as HTMLInputElement;
+		const exact = screen.getByText('精确匹配').closest('label')!.querySelector('input') as HTMLInputElement; // i18n-keep: rendered label from src/routes/settings/+page.svelte
 		expect(exact.checked).toBe(false);
 		await fireEvent.click(exact);
 		expect(exact.checked).toBe(true);
 
-		const fullscreen = screen.getByText('全屏模式').closest('label')!.querySelector('input') as HTMLInputElement;
-		expect(fullscreen.checked).toBe(true); // fullProfile 默认全屏
+		const fullscreen = screen.getByText('全屏模式').closest('label')!.querySelector('input') as HTMLInputElement; // i18n-keep: rendered label from src/routes/settings/+page.svelte
+		expect(fullscreen.checked).toBe(true); // fullProfile defaults to fullscreen
 		await fireEvent.click(fullscreen);
 		expect(fullscreen.checked).toBe(false);
 
-		// 保存持久化全部编辑
-		await fireEvent.click(screen.getByRole('button', { name: '保存' }));
+		// save persists all edits
+		await fireEvent.click(screen.getByRole('button', { name: '保存' })); // i18n-keep: rendered button label from src/routes/settings/+page.svelte
 		await waitFor(() => {
-			expect(get(logs).some(e => e.message === '已保存配置: 配置p1')).toBe(true);
+			expect(get(logs).some(e => e.message === '已保存配置: Profile p1')).toBe(true); // i18n-keep: "已保存配置: " prefix in log produced by src/routes/settings/+page.svelte
 		});
 		const saved = get(profiles)[0];
-		expect(saved.window.title).toBe('新标题');
+		expect(saved.window.title).toBe('New Title');
 		expect(saved.window.processName).toBe('new.exe');
 		expect(saved.window.exactMatch).toBe(true);
 		expect(saved.window.fullscreen).toBe(false);
 	});
 
-	it('描述与热键编辑后保存', async () => {
+	it('description and hotkey edits then save', async () => {
 		await profiles.importFromJson(JSON.stringify(fullProfile('p1')));
 		render(Page);
-		await fireEvent.click(screen.getByText('配置p1'));
+		await fireEvent.click(screen.getByText('Profile p1'));
 		await waitFor(() => {
-			expect(screen.getByText('编辑: 配置p1')).toBeInTheDocument();
+			expect(screen.getByText('编辑: Profile p1')).toBeInTheDocument(); // i18n-keep: "编辑: " prefix rendered by src/routes/settings/+page.svelte
 		});
 
-		const descInput = screen.getByDisplayValue('完整配置');
-		await fireEvent.input(descInput, { target: { value: '新描述' } });
+		const descInput = screen.getByDisplayValue('Full profile');
+		await fireEvent.input(descInput, { target: { value: 'New Description' } });
 
-		// 急停热键：小写+多余空格 → 大写去空白
+		// emergency hotkey: lowercase + extra spaces → uppercase, whitespace stripped
 		const emergencyInput = screen.getByDisplayValue('F12');
 		await fireEvent.input(emergencyInput, { target: { value: 'ctrl+shift+x, f9' } });
 
-		await fireEvent.click(screen.getByRole('button', { name: '保存' }));
+		await fireEvent.click(screen.getByRole('button', { name: '保存' })); // i18n-keep
 		await waitFor(() => {
 			const saved = get(profiles)[0];
-			expect(saved.description).toBe('新描述');
+			expect(saved.description).toBe('New Description');
 			expect(saved.hotkeys.emergencyStop).toEqual(['CTRL+SHIFT+X', 'F9']);
 		});
 	});
 
-	it('设为当前按钮激活配置', async () => {
+	it('set-as-current button activates the profile', async () => {
 		await profiles.importFromJson(JSON.stringify(fullProfile('p1')));
 		await profiles.importFromJson(JSON.stringify(fullProfile('p2')));
 		render(Page);
-		await fireEvent.click(screen.getByText('配置p1'));
+		await fireEvent.click(screen.getByText('Profile p1'));
 		await waitFor(() => {
-			expect(screen.getByText('编辑: 配置p1')).toBeInTheDocument();
+			expect(screen.getByText('编辑: Profile p1')).toBeInTheDocument(); // i18n-keep
 		});
-		await fireEvent.click(screen.getByRole('button', { name: '设为当前' }));
+		await fireEvent.click(screen.getByRole('button', { name: '设为当前' })); // i18n-keep: rendered button label from src/routes/settings/+page.svelte
 		await waitFor(() => {
 			expect(get(profiles).find(p => p.id === 'p1')?.id).toBeTruthy();
 		});
-		// 激活徽标出现在列表
+		// the active badge appears in the list
 		await waitFor(() => {
-			expect(screen.getByText('当前')).toBeInTheDocument();
+			expect(screen.getByText('当前')).toBeInTheDocument(); // i18n-keep: rendered active badge from src/routes/settings/+page.svelte
 		});
 	});
 });
 
-describe('设置页：应用设置边界', () => {
-	it('orchestrator 地址清空后回退默认值', async () => {
+describe('Settings page: application setting edges', () => {
+	it('clearing the orchestrator address falls back to the default', async () => {
 		render(Page);
 		const input = screen.getByPlaceholderText('http://localhost:9527') as HTMLInputElement;
 		await fireEvent.input(input, { target: { value: 'http://elsewhere:1' } });
@@ -153,7 +153,7 @@ describe('设置页：应用设置边界', () => {
 		});
 	});
 
-	it('日志级别切换持久化', async () => {
+	it('log level changes persist', async () => {
 		render(Page);
 		const select = screen.getByDisplayValue('info') as HTMLSelectElement;
 		await fireEvent.change(select, { target: { value: 'warn' } });
@@ -162,15 +162,15 @@ describe('设置页：应用设置边界', () => {
 		});
 	});
 
-	it('连接失败记录错误日志', async () => {
+	it('connection failure writes an error log', async () => {
 		await connection.disconnect();
 		vi.spyOn(connection, 'connect').mockRejectedValue(new Error('endpoint missing'));
 		render(Page);
 
-		// 未连接时按钮为「连接」，点击走 connect 失败分支
-		await fireEvent.click(screen.getByRole('button', { name: '连接', exact: true }));
+		// while disconnected the button is "connect"; clicking takes the connect-failure branch
+		await fireEvent.click(screen.getByRole('button', { name: '连接', exact: true })); // i18n-keep: rendered button label from src/routes/settings/+page.svelte
 		await waitFor(() => {
-			expect(get(logs).some(e => e.type === 'error' && e.message === '连接失败: Error: endpoint missing')).toBe(true);
+			expect(get(logs).some(e => e.type === 'error' && e.message === '连接失败: Error: endpoint missing')).toBe(true); // i18n-keep: log message produced by src/routes/settings/+page.svelte
 		});
 	});
 });

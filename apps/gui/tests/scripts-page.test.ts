@@ -20,30 +20,30 @@ function makeScript(id: string, state: ScriptInfo['state'], extra: Partial<Scrip
 	};
 }
 
-/// 根据脚本名定位其列表项容器
+/// Locate a script's list item container by name
 function itemOf(name: string): HTMLElement {
 	return screen.getByText(name).closest('.script-item') as HTMLElement;
 }
 
-const SEARCH_PLACEHOLDER = '搜索名称或路径';
+const SEARCH_PLACEHOLDER = '搜索名称或路径'; // i18n-keep: rendered placeholder from src/routes/scripts/+page.svelte
 
-describe('scripts 页面冒烟测试', () => {
+describe('Scripts page smoke tests', () => {
 	beforeEach(async () => {
 		delete (window as any).__TAURI_INVOKE__;
 		scripts.set([]);
 		logs.clear();
-		/// dev 模式下 connect 直接模拟已连接
+		/// in dev mode connect simulates a connected state directly
 		await connection.connect();
 	});
 
-	it('渲染页面骨架与空状态', () => {
+	it('renders the page skeleton and empty state', () => {
 		render(Page);
-		expect(screen.getByText('脚本管理')).toBeInTheDocument();
-		expect(screen.getByText('还没有加载脚本')).toBeInTheDocument();
-		expect(screen.getByText('runtime IPC 已连接')).toBeInTheDocument();
+		expect(screen.getByText('脚本管理')).toBeInTheDocument(); // i18n-keep: rendered page title from src/routes/scripts/+page.svelte
+		expect(screen.getByText('还没有加载脚本')).toBeInTheDocument(); // i18n-keep: rendered empty-state text from src/routes/scripts/+page.svelte
+		expect(screen.getByText('runtime IPC 已连接')).toBeInTheDocument(); // i18n-keep: rendered status text from src/routes/scripts/+page.svelte
 	});
 
-	it('指标卡统计脚本总数与各状态数量', () => {
+	it('metric cards count the total scripts and each state', () => {
 		scripts.set([
 			makeScript('r1', 'running'),
 			makeScript('r2', 'running'),
@@ -55,7 +55,7 @@ describe('scripts 页面冒烟测试', () => {
 		expect(values).toEqual(['4', '2', '1', '1']);
 	});
 
-	it('按状态渲染操作矩阵与状态标签', () => {
+	it('renders the operation matrix and status chips by state', () => {
 		scripts.set([
 			makeScript('run', 'running'),
 			makeScript('hold', 'paused'),
@@ -67,12 +67,12 @@ describe('scripts 页面冒烟测试', () => {
 		render(Page);
 
 		const cases: Array<[string, string[], string]> = [
-			['run.lua', ['暂停', '停止', '重启'], '运行中'],
-			['hold.lua', ['恢复', '停止', '重启'], '已暂停'],
-			['fresh.lua', ['启动', '卸载'], '已加载'],
-			['bad.lua', ['重试', '卸载'], '错误'],
-			['idle.lua', ['启动', '重启', '卸载'], '已停止'],
-			['myst.lua', ['启动', '重启', '卸载'], '未知'],
+			['run.lua', ['暂停', '停止', '重启'], '运行中'], // i18n-keep: op labels/status chips from src/routes/scripts/+page.svelte
+			['hold.lua', ['恢复', '停止', '重启'], '已暂停'], // i18n-keep
+			['fresh.lua', ['启动', '卸载'], '已加载'], // i18n-keep
+			['bad.lua', ['重试', '卸载'], '错误'], // i18n-keep
+			['idle.lua', ['启动', '重启', '卸载'], '已停止'], // i18n-keep
+			['myst.lua', ['启动', '重启', '卸载'], '未知'], // i18n-keep
 		];
 		for (const [name, ops, chip] of cases) {
 			const item = itemOf(name);
@@ -82,13 +82,13 @@ describe('scripts 页面冒烟测试', () => {
 		}
 	});
 
-	it('错误脚本的错误信息可见', () => {
+	it('an error script error message is visible', () => {
 		scripts.set([makeScript('bad', 'error', { error: 'lua panic' })]);
 		render(Page);
 		expect(screen.getByText('lua panic')).toBeInTheDocument();
 	});
 
-	it('搜索过滤：按名称与路径匹配，大小写不敏感', async () => {
+	it('search filtering matches name and path, case-insensitive', async () => {
 		scripts.set([
 			makeScript('farm', 'running'),
 			makeScript('city', 'stopped'),
@@ -103,7 +103,7 @@ describe('scripts 页面冒烟测试', () => {
 			expect(screen.queryByText('city.lua')).not.toBeInTheDocument();
 		});
 
-		// 仅路径包含 mine（大写输入小写匹配）
+		// only the path contains mine (uppercase input matches lowercase)
 		await fireEvent.input(search, { target: { value: 'MINE' } });
 		await waitFor(() => {
 			expect(screen.queryByText('farm.lua')).not.toBeInTheDocument();
@@ -111,85 +111,85 @@ describe('scripts 页面冒烟测试', () => {
 		});
 	});
 
-	it('状态筛选与组合筛选、清除筛选', async () => {
+	it('status filtering, combined filtering, and clearing filters', async () => {
 		scripts.set([
 			makeScript('farm', 'running'),
 			makeScript('city', 'stopped'),
 		]);
 		render(Page);
 
-		await fireEvent.click(screen.getByRole('button', { name: '运行中' }));
+		await fireEvent.click(screen.getByRole('button', { name: '运行中' })); // i18n-keep: rendered filter chip from src/routes/scripts/+page.svelte
 		await waitFor(() => {
 			expect(screen.getByText('farm.lua')).toBeInTheDocument();
 			expect(screen.queryByText('city.lua')).not.toBeInTheDocument();
 		});
 
-		// 组合：状态=运行中 + 搜索 city → 无匹配
+		// combined: status=running + search city → no matches
 		await fireEvent.input(screen.getByPlaceholderText(SEARCH_PLACEHOLDER), { target: { value: 'city' } });
 		await waitFor(() => {
-			expect(screen.getByText('没有匹配脚本')).toBeInTheDocument();
+			expect(screen.getByText('没有匹配脚本')).toBeInTheDocument(); // i18n-keep: rendered empty-state text from src/routes/scripts/+page.svelte
 		});
 
-		await fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+		await fireEvent.click(screen.getByRole('button', { name: '清除筛选' })); // i18n-keep: rendered button label from src/routes/scripts/+page.svelte
 		await waitFor(() => {
 			expect(screen.getByText('farm.lua')).toBeInTheDocument();
 			expect(screen.getByText('city.lua')).toBeInTheDocument();
 		});
 	});
 
-	it('批量操作按钮按计数启用/禁用', () => {
+	it('bulk operation buttons enable/disable by count', () => {
 		scripts.set([makeScript('p', 'paused')]);
 		render(Page);
-		expect(screen.getByRole('button', { name: /全部暂停/ })).toBeDisabled();
-		expect(screen.getByRole('button', { name: /全部恢复/ })).toBeEnabled();
-		expect(screen.getByRole('button', { name: /全部停止/ })).toBeEnabled();
+		expect(screen.getByRole('button', { name: /全部暂停/ })).toBeDisabled(); // i18n-keep: rendered button label from src/routes/scripts/+page.svelte
+		expect(screen.getByRole('button', { name: /全部恢复/ })).toBeEnabled(); // i18n-keep
+		expect(screen.getByRole('button', { name: /全部停止/ })).toBeEnabled(); // i18n-keep
 	});
 
-	it('点击暂停联动 store 状态与日志', async () => {
+	it('clicking pause updates store state and logs', async () => {
 		scripts.set([makeScript('r', 'running')]);
 		render(Page);
 
-		await fireEvent.click(within(itemOf('r.lua')).getByRole('button', { name: '暂停' }));
+		await fireEvent.click(within(itemOf('r.lua')).getByRole('button', { name: '暂停' })); // i18n-keep
 		await waitFor(() => {
-			expect(within(itemOf('r.lua')).getByText('已暂停')).toBeInTheDocument();
+			expect(within(itemOf('r.lua')).getByText('已暂停')).toBeInTheDocument(); // i18n-keep: rendered status chip from src/routes/scripts/+page.svelte
 			expect(get(scripts)[0].state).toBe('paused');
 		});
 		const entries = get(logs);
-		expect(entries.some(e => e.message.includes('已暂停脚本: r.lua') && e.type === 'success')).toBe(true);
+		expect(entries.some(e => e.message.includes('已暂停脚本: r.lua') && e.type === 'success')).toBe(true); // i18n-keep: log message produced by src/routes/scripts/+page.svelte
 	});
 
-	it('点击卸载后脚本从列表移除并回到空状态', async () => {
+	it('clicking unload removes the script from the list and returns to the empty state', async () => {
 		scripts.set([makeScript('fresh', 'loaded')]);
 		render(Page);
 
-		await fireEvent.click(within(itemOf('fresh.lua')).getByRole('button', { name: '卸载' }));
+		await fireEvent.click(within(itemOf('fresh.lua')).getByRole('button', { name: '卸载' })); // i18n-keep
 		await waitFor(() => {
 			expect(screen.queryByText('fresh.lua')).not.toBeInTheDocument();
-			expect(screen.getByText('还没有加载脚本')).toBeInTheDocument();
+			expect(screen.getByText('还没有加载脚本')).toBeInTheDocument(); // i18n-keep
 		});
 	});
 
-	it('runtime 事件 applyState 后界面状态即时更新', async () => {
+	it('UI state updates immediately after a runtime applyState event', async () => {
 		scripts.set([makeScript('r', 'running')]);
 		render(Page);
-		expect(within(itemOf('r.lua')).getByText('运行中')).toBeInTheDocument();
+		expect(within(itemOf('r.lua')).getByText('运行中')).toBeInTheDocument(); // i18n-keep
 
 		scripts.applyState('r', 'paused');
 		await waitFor(() => {
-			expect(within(itemOf('r.lua')).getByText('已暂停')).toBeInTheDocument();
+			expect(within(itemOf('r.lua')).getByText('已暂停')).toBeInTheDocument(); // i18n-keep
 		});
 	});
 
-	it('IPC 未连接时禁用全部操作按钮', async () => {
+	it('all operation buttons are disabled while IPC is disconnected', async () => {
 		await connection.disconnect();
 		scripts.set([makeScript('r', 'running')]);
 		render(Page);
 
-		expect(screen.getByText('runtime IPC 未连接')).toBeInTheDocument();
+		expect(screen.getByText('runtime IPC 未连接')).toBeInTheDocument(); // i18n-keep: rendered status text from src/routes/scripts/+page.svelte
 		for (const btn of within(itemOf('r.lua')).getAllByRole('button')) {
 			expect(btn).toBeDisabled();
 		}
-		expect(screen.getByRole('button', { name: /全部暂停/ })).toBeDisabled();
-		expect(screen.getByRole('button', { name: '启动脚本' })).toBeDisabled();
+		expect(screen.getByRole('button', { name: /全部暂停/ })).toBeDisabled(); // i18n-keep
+		expect(screen.getByRole('button', { name: '启动脚本' })).toBeDisabled(); // i18n-keep
 	});
 });

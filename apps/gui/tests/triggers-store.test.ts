@@ -13,17 +13,17 @@ async function fresh(): Promise<TriggersModule> {
 
 const baseCondition = { region: { x: 0, y: 0, width: 0, height: 0 }, tolerance: 10, interval: 1000 };
 
-describe('triggers 值转换函数', () => {
-	it('hexColorToRuntime：#rrggbb → 0xRRGGBB，无法识别原样返回', async () => {
+describe('triggers value conversion functions', () => {
+	it('hexColorToRuntime: #rrggbb -> 0xRRGGBB, unrecognized input returned as-is', async () => {
 		const { hexColorToRuntime } = await fresh();
 		expect(hexColorToRuntime('#ff0000')).toBe('0xFF0000');
 		expect(hexColorToRuntime('ff0000')).toBe('0xFF0000');
 		expect(hexColorToRuntime('  #10FF00  '.trim())).toBe('0x10FF00');
-		expect(hexColorToRuntime(' 0x10FF00 ')).toBe(' 0x10FF00 '); // 带空白/0x 前缀的值不匹配，原样返回
+		expect(hexColorToRuntime(' 0x10FF00 ')).toBe(' 0x10FF00 '); // whitespace/0x-prefixed values do not match, returned as-is
 		expect(hexColorToRuntime('red')).toBe('red');
 	});
 
-	it('vkToHotkey：VK 码 → 键名，未知码原样返回', async () => {
+	it('vkToHotkey: VK code -> key name, unknown code returned as-is', async () => {
 		const { vkToHotkey } = await fresh();
 		expect(vkToHotkey('120')).toBe('F9');
 		expect(vkToHotkey('48')).toBe('0');
@@ -36,13 +36,13 @@ describe('triggers 值转换函数', () => {
 	});
 });
 
-describe('serializeForRuntime（GUI → runtime IPC 值格式）', () => {
-	it('无 condition 时原样返回', async () => {
+describe('serializeForRuntime (GUI -> runtime IPC value format)', () => {
+	it('returns as-is when there is no condition', async () => {
 		const { serializeForRuntime } = await fresh();
 		expect(serializeForRuntime({})).toEqual({});
 	});
 
-	it('color 条件转换 value；hotkey 转换为 VK 码；pixel_changed 取 value 写入 region.x/y', async () => {
+	it('color condition converts value; hotkey converts to VK code; pixel_changed writes value into region.x/y', async () => {
 		const { serializeForRuntime } = await fresh();
 		const color = serializeForRuntime({
 			condition: { ...baseCondition, type: 'color_found', value: '#ff0000' },
@@ -61,7 +61,7 @@ describe('serializeForRuntime（GUI → runtime IPC 值格式）', () => {
 		expect(pixel.condition.region).toMatchObject({ x: 100, y: 200 });
 	});
 
-	it('其他类型不做值转换', async () => {
+	it('other types get no value conversion', async () => {
 		const { serializeForRuntime } = await fresh();
 		const out = serializeForRuntime({
 			condition: { ...baseCondition, type: 'time_elapsed', value: '5000' },
@@ -70,8 +70,8 @@ describe('serializeForRuntime（GUI → runtime IPC 值格式）', () => {
 	});
 });
 
-describe('normalizeTrigger（runtime → GUI 显示格式）', () => {
-	it('各条件类型别名归一化，未知回退 color_found', async () => {
+describe('normalizeTrigger (runtime -> GUI display format)', () => {
+	it('normalizes aliases for every condition type, unknown falls back to color_found', async () => {
 		const { triggers } = await fresh();
 		triggers.set([
 			{ id: '1', name: '', enabled: true, condition: { ...baseCondition, type: 'colorfound', value: '' }, actions: [] },
@@ -90,7 +90,7 @@ describe('normalizeTrigger（runtime → GUI 显示格式）', () => {
 		]);
 	});
 
-	it('runtime 值转 GUI 显示：0x 颜色、十进制颜色、VK 码热键、pixel_changed 用 region 坐标', async () => {
+	it('runtime values to GUI display: 0x colors, decimal colors, VK-code hotkeys, pixel_changed uses region coords', async () => {
 		const { triggers } = await fresh();
 		triggers.set([
 			{ id: '1', name: '', enabled: true, condition: { ...baseCondition, type: 'color_found', value: '0xFF0000' }, actions: [] },
@@ -103,19 +103,19 @@ describe('normalizeTrigger（runtime → GUI 显示格式）', () => {
 				actions: [],
 			},
 			{ id: '6', name: '', enabled: true, condition: { ...baseCondition, type: 'color_found', value: 'zzz' }, actions: [] },
-			// 16777216 = 0x1000000 > 0xffffff：超范围十进制不转 hex，原样返回
+			// 16777216 = 0x1000000 > 0xffffff: out-of-range decimal is not converted to hex, returned as-is
 			{ id: '7', name: '', enabled: true, condition: { ...baseCondition, type: 'color_found', value: '16777216' }, actions: [] },
 		] as any);
 		const values = get(triggers).map(t => t.condition.value);
 		expect(values).toEqual(['#ff0000', '#ff0000', '#000abc', 'F9', '30,40', 'zzz', '16777216']);
 	});
 
-	it('缺失字段补默认值（id/name/enabled/region/tolerance/interval/oneShot/cooldown）', async () => {
+	it('fills defaults for missing fields (id/name/enabled/region/tolerance/interval/oneShot/cooldown)', async () => {
 		const { triggers } = await fresh();
 		triggers.set([{}] as any);
 		const t = get(triggers)[0];
 		expect(t.id).toMatch(/^[0-9a-f-]{36}$/);
-		expect(t.name).toBe('未命名触发器');
+		expect(t.name).toBe('未命名触发器'); // i18n-keep: src default name
 		expect(t.enabled).toBe(true);
 		expect(t.condition.region).toEqual({ x: 0, y: 0, width: 0, height: 0 });
 		expect(t.condition.tolerance).toBe(10);
@@ -126,7 +126,7 @@ describe('normalizeTrigger（runtime → GUI 显示格式）', () => {
 		expect(t.actions).toEqual([]);
 	});
 
-	it('one_shot/lastTriggered/lastTriggerTime 下划线命名兼容，trigger_type 保留原始值', async () => {
+	it('one_shot/lastTriggered/lastTriggerTime underscore naming compatibility, trigger_type keeps the raw value', async () => {
 		const { triggers } = await fresh();
 		triggers.set([{
 			id: 'x', name: 'n', enabled: true, type: 'time_elapsed',
@@ -143,7 +143,7 @@ describe('normalizeTrigger（runtime → GUI 显示格式）', () => {
 		expect(t.actions.map(a => a.type)).toEqual(['key_press', 'run_script', 'delay', 'log']);
 	});
 
-	it('动作类型数字枚举映射（runtime 枚举值 → GUI 类型）', async () => {
+	it('action numeric enum mapping (runtime enum value -> GUI type)', async () => {
 		const { triggers } = await fresh();
 		triggers.set([{
 			id: 'x', name: '', enabled: true,
@@ -155,7 +155,7 @@ describe('normalizeTrigger（runtime → GUI 显示格式）', () => {
 		]);
 	});
 
-	it('动作字符串别名归一化（runscript/macro/keypress/key/showmessage/playaudio）', async () => {
+	it('action string alias normalization (runscript/macro/keypress/key/showmessage/playaudio)', async () => {
 		const { triggers } = await fresh();
 		triggers.set([{
 			id: 'x', name: '', enabled: true,
@@ -174,21 +174,21 @@ describe('normalizeTrigger（runtime → GUI 显示格式）', () => {
 	});
 });
 
-describe('triggers store（dev 模式，无 __TAURI_INVOKE__）', () => {
+describe('triggers store (dev mode, no __TAURI_INVOKE__)', () => {
 	beforeEach(() => {
 		delete (window as any)[INVOKE_KEY];
 	});
 
-	it('add 新增并返回 id，未指定 id 时用时间戳', async () => {
+	it('add inserts and returns the id, using a timestamp when no id is given', async () => {
 		const { triggers } = await fresh();
 		const id = await triggers.add({ name: 'T1', enabled: true, condition: { ...baseCondition, type: 'color_found', value: '#00ff00' }, actions: [] });
-		// 断言时不重复取 Date.now()（毫秒跳变会 flaky），只验证 id 是 13 位毫秒时间戳
+		// do not call Date.now() again at assert time (millisecond jumps are flaky); only verify the id is a 13-digit millisecond timestamp
 		expect(id).toMatch(/^\d{13}$/);
 		expect(get(triggers)).toHaveLength(1);
 		expect(get(triggers)[0].name).toBe('T1');
 	});
 
-	it('toggle 返回切换后的 enabled', async () => {
+	it('toggle returns the flipped enabled value', async () => {
 		const { triggers } = await fresh();
 		const id = await triggers.add({ name: 'T', enabled: false, condition: { ...baseCondition, type: 'color_found', value: '' }, actions: [] });
 		await expect(triggers.toggle(id)).resolves.toBe(true);
@@ -196,48 +196,48 @@ describe('triggers store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		await expect(triggers.toggle(id)).resolves.toBe(false);
 	});
 
-	it('remove 删除指定项', async () => {
+	it('remove deletes the given item', async () => {
 		const { triggers } = await fresh();
 		const id = await triggers.add({ name: 'T', enabled: true, condition: { ...baseCondition, type: 'color_found', value: '' }, actions: [] });
 		await triggers.remove(id);
 		expect(get(triggers)).toHaveLength(0);
 	});
 
-	it('update 合并字段', async () => {
+	it('update merges fields', async () => {
 		const { triggers } = await fresh();
 		const id = await triggers.add({ name: 'T', enabled: true, condition: { ...baseCondition, type: 'color_found', value: '' }, actions: [] });
 		await triggers.update(id, { name: 'T2' });
 		expect(get(triggers)[0].name).toBe('T2');
 	});
 
-	it('markFired 按 id 或 name 匹配并记录时间戳', async () => {
+	it('markFired matches by id or name and records the timestamp', async () => {
 		const { triggers } = await fresh();
 		triggers.set([
-			{ id: '1', name: '像素检测', enabled: true, condition: { ...baseCondition, type: 'color_found', value: '' }, actions: [] },
-			{ id: '2', name: '定时器', enabled: true, condition: { ...baseCondition, type: 'time_elapsed', value: '' }, actions: [] },
+			{ id: '1', name: 'pixel watch', enabled: true, condition: { ...baseCondition, type: 'color_found', value: '' }, actions: [] },
+			{ id: '2', name: 'timer', enabled: true, condition: { ...baseCondition, type: 'time_elapsed', value: '' }, actions: [] },
 		]);
 		expect(triggers.markFired('1', undefined, 111)).toBe(true);
-		expect(triggers.markFired(0, '定时器', 222)).toBe(true); // 数字 id 0 + name 匹配
+		expect(triggers.markFired(0, 'timer', 222)).toBe(true); // numeric id 0 + name match
 		expect(triggers.markFired('ghost', 'nope', 333)).toBe(false);
 
 		const items = get(triggers);
 		expect(items[0]).toMatchObject({ last_triggered: true, last_triggered_at: 111 });
 		expect(items[1]).toMatchObject({ last_triggered: true, last_triggered_at: 222 });
 
-		// 缺省 timestamp 用当前时间
+		// missing timestamp uses the current time
 		const before = Date.now();
 		triggers.markFired('1');
 		expect(get(triggers)[0].last_triggered_at).toBeGreaterThanOrEqual(before);
 	});
 
-	it('loadDevData 填充示例触发器', async () => {
+	it('loadDevData fills in the sample triggers', async () => {
 		const { triggers } = await fresh();
 		triggers.loadDevData();
-		expect(get(triggers).map(t => t.name)).toEqual(['像素检测-HP药水', '定时器-每5秒']);
+		expect(get(triggers).map(t => t.name)).toEqual(['像素检测-HP药水', '定时器-每5秒']); // i18n-keep: src sample data
 	});
 });
 
-describe('triggers store（invoke 模式）', () => {
+describe('triggers store (invoke mode)', () => {
 	let invokeMock: ReturnType<typeof vi.fn>;
 
 	beforeEach(async () => {
@@ -249,7 +249,7 @@ describe('triggers store（invoke 模式）', () => {
 		delete (window as any)[INVOKE_KEY];
 	});
 
-	it('load 拉取并归一化；失败静默', async () => {
+	it('load fetches and normalizes; failure is silent', async () => {
 		const { triggers } = await fresh();
 		invokeMock.mockResolvedValueOnce([{ id: '1', name: 'T', enabled: true, condition: { ...baseCondition, type: 'color_found', value: '0xff0000' }, actions: [] }]);
 		await triggers.load();
@@ -260,7 +260,7 @@ describe('triggers store（invoke 模式）', () => {
 		await expect(triggers.load()).resolves.toBeUndefined();
 	});
 
-	it('add 序列化后下发并刷新；失败返回空串', async () => {
+	it('add serializes, dispatches and refreshes; failure returns an empty string', async () => {
 		const { triggers } = await fresh();
 		invokeMock.mockImplementation(async (cmd: string) => {
 			if (cmd === 'add_trigger') return 'srv-1';
@@ -278,7 +278,7 @@ describe('triggers store（invoke 模式）', () => {
 		await expect(triggers.add({ name: 'X', enabled: true, condition: { ...baseCondition, type: 'color_found', value: '' }, actions: [] })).resolves.toBe('');
 	});
 
-	it('remove/update/toggle 走后端并刷新', async () => {
+	it('remove/update/toggle hit the backend and refresh', async () => {
 		const { triggers } = await fresh();
 		invokeMock.mockImplementation(async (cmd: string) => {
 			if (cmd === 'get_triggers') {
@@ -299,7 +299,7 @@ describe('triggers store（invoke 模式）', () => {
 		expect(invokeMock).toHaveBeenCalledWith('toggle_trigger', { id: '1' });
 	});
 
-	it('toggle 失败返回 false；remove/update 失败静默', async () => {
+	it('toggle failure returns false; remove/update failures are silent', async () => {
 		const { triggers } = await fresh();
 		invokeMock.mockRejectedValue(new Error('down'));
 		await expect(triggers.toggle('1')).resolves.toBe(false);

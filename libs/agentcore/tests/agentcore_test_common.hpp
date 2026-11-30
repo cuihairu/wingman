@@ -1,12 +1,13 @@
 #pragma once
-// wingman::agentcore 单元测试
+// wingman::agentcore unit tests
 //
-// 覆盖两块此前 0% 行覆盖的核心：
-//   - EventBuffer   本地 UI 事件缓冲（容量驱逐 / sink 转发 / drain pull 模型）
-//   - RemoteClient  出站远程链路（注册 / 心跳 / 命令分发 / 断线 outbox / 重连）
+// Covers two core blocks that previously had 0% line coverage:
+//   - EventBuffer   local UI event buffer (capacity eviction / sink forwarding / drain pull model)
+//   - RemoteClient  outbound remote link (registration / heartbeat / command dispatch / disconnect outbox / reconnect)
 //
-// RemoteClient 经 loopback TcpServer 真连真收发（同 libs/transport 的
-// TransportEnv 模式）；全部等待都有界，整体 suite 无外部依赖、headless 可跑。
+// RemoteClient connects and exchanges data for real over a loopback TcpServer
+// (same TransportEnv pattern as libs/transport); every wait is bounded, the
+// whole suite has no external dependencies and runs headless.
 
 #include <gtest/gtest.h>
 
@@ -35,7 +36,8 @@ using namespace wingman::transport;
 using namespace std::chrono_literals;
 
 
-// 测试内联 hex 小写（独立参考实现，核对 hmac_sha256 的向量一致性）
+// inline lowercase hex in the test (independent reference implementation,
+// used to cross-check hmac_sha256 vector agreement)
 inline std::string testHexEncode(const std::string& in) {
     static const char* tab = "0123456789abcdef";
     std::string out;
@@ -47,7 +49,7 @@ inline std::string testHexEncode(const std::string& in) {
     return out;
 }
 
-// 选择一个空闲端口（通过绑定后释放来探测）
+// pick a free port (probe by binding then releasing)
 inline int findFreePort() {
     asio::io_context io;
     asio::ip::tcp::acceptor acceptor(io);
@@ -100,7 +102,7 @@ protected:
         return cv_.wait_for(lock, timeout, [&] { return serverMessages_.size() >= n; });
     }
 
-    // 启动服务端与客户端，等 agent.register 到达并回注册确认（可选失败确认）。
+    // start server and client, wait for agent.register to arrive and reply with a registration ack (optional failure ack).
     bool connectAndRegister(bool ackSuccess = true, const std::string& ackId = "srv-42") {
         if (!startServer()) return false;
         client_ = std::make_unique<RemoteClient>(makeConfig());

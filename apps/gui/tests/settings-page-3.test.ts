@@ -9,14 +9,14 @@ import { profiles, type GameProfile } from '$lib/stores/profiles';
 import { installClipboardStub } from './helpers/test-utils';
 
 /**
- * 设置页第三组：热键全字段编辑、新建配置对话框（Enter 提交）、剪贴板导入空内容守卫。
- * 编辑面板/应用设置见 settings-page-2，invoke 状态分支见 settings-invoke。
+ * Settings page group 3: full hotkey field editing, the new-profile dialog (Enter submits), and the empty-clipboard import guard.
+ * See settings-page-2 for the editor panel and app settings, settings-invoke for invoke state branches.
  */
 
 function fullProfile(id: string): GameProfile {
 	return {
 		id,
-		name: `配置${id}`,
+		name: `Profile ${id}`,
 		version: '1.0',
 		description: '',
 		window: { title: '', className: '', processName: '', exactMatch: false, fullscreen: false },
@@ -38,22 +38,22 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('设置页：热键编辑', () => {
-	it('启动/停止/暂停/急停四个热键字段编辑后保存', async () => {
+describe('Settings page: hotkey editing', () => {
+	it('saves all four hotkey fields (start/stop/pause/emergency stop) after editing', async () => {
 		await profiles.importFromJson(JSON.stringify(fullProfile('p1')));
 		render(Page);
-		await fireEvent.click(screen.getByText('配置p1'));
+		await fireEvent.click(screen.getByText('Profile p1'));
 		await waitFor(() => {
-			expect(screen.getByText('编辑: 配置p1')).toBeInTheDocument();
+			expect(screen.getByText('编辑: Profile p1')).toBeInTheDocument(); // i18n-keep
 		});
 
-		// 四个热键输入框（placeholder F5/F6/F7/F12 定位）
+		// Four hotkey inputs, located via their F5/F6/F7/F12 placeholders
 		await fireEvent.input(screen.getByPlaceholderText('F5'), { target: { value: 'f8' } });
 		await fireEvent.input(screen.getByPlaceholderText('F6'), { target: { value: 'f9' } });
 		await fireEvent.input(screen.getByPlaceholderText('F7'), { target: { value: 'f10' } });
 		await fireEvent.input(screen.getByPlaceholderText('F12'), { target: { value: 'f11' } });
 
-		await fireEvent.click(screen.getByRole('button', { name: '保存' }));
+		await fireEvent.click(screen.getByRole('button', { name: '保存' })); // i18n-keep
 		await waitFor(() => {
 			const saved = get(profiles)[0];
 			expect(saved.hotkeys.start).toEqual(['F8']);
@@ -64,27 +64,27 @@ describe('设置页：热键编辑', () => {
 	});
 });
 
-describe('设置页：新建与导入边界', () => {
-	it('新建对话框 Enter 提交创建配置', async () => {
+describe('Settings page: create and import edge cases', () => {
+	it('creates the profile when Enter is pressed in the new dialog', async () => {
 		render(Page);
-		await fireEvent.click(screen.getByRole('button', { name: '新建配置' }));
-		const input = screen.getByPlaceholderText('配置名称');
-		await fireEvent.input(input, { target: { value: '回车建配置' } });
+		await fireEvent.click(screen.getByRole('button', { name: '新建配置' })); // i18n-keep
+		const input = screen.getByPlaceholderText('配置名称'); // i18n-keep
+		await fireEvent.input(input, { target: { value: 'CreatedOnEnter' } });
 		await fireEvent.keyDown(input, { key: 'Enter' });
 
 		await waitFor(() => {
-			expect(screen.getByText('回车建配置')).toBeInTheDocument();
+			expect(screen.getByText('CreatedOnEnter')).toBeInTheDocument();
 		});
-		expect(get(logs).some(e => e.message === '已创建配置: 回车建配置')).toBe(true);
+		expect(get(logs).some(e => e.message === '已创建配置: CreatedOnEnter')).toBe(true); // i18n-keep
 	});
 
-	it('剪贴板空内容时导入直接返回，不产生日志', async () => {
+	it('returns early with no logs when the clipboard content is empty', async () => {
 		const clip = installClipboardStub();
 		clip.setNextRead('');
 		render(Page);
 
-		await fireEvent.click(screen.getByRole('button', { name: '导入' }));
+		await fireEvent.click(screen.getByRole('button', { name: '导入' })); // i18n-keep
 		await new Promise(r => setTimeout(r, 100));
-		expect(get(logs).some(e => e.message.includes('导入成功') || e.message.includes('导入失败'))).toBe(false);
+		expect(get(logs).some(e => e.message.includes('导入成功') || e.message.includes('导入失败'))).toBe(false); // i18n-keep
 	});
 });

@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
- * 设置页（invoke 模式）：连接区块的状态分支文案与「立即重试」。
- * connection 在模块求值时捕获 __TAURI_INVOKE__，整体 resetModules 后动态加载。
+ * Settings page (invoke mode): status branch copy of the connection section
+ * and "Retry now". connection captures __TAURI_INVOKE__ at module evaluation;
+ * the whole registry is reset via resetModules then loaded dynamically.
  */
 
 type Rtl = typeof import('@testing-library/svelte');
@@ -48,17 +49,17 @@ function statusPayload(extra: Record<string, unknown> = {}) {
 	return { server: 'wingman', version: '1.2.3', uptime: 1, running_scripts: 0, paused: false, ...extra };
 }
 
-describe('设置页连接区块（invoke 模式）', () => {
-	it('未连接渲染默认按钮与双未知视图', async () => {
+describe('Settings page connection section (invoke mode)', () => {
+	it('when disconnected, renders the default button and dual unknown views', async () => {
 		const { render, screen, Page } = await fresh(() => { throw new Error('unreachable'); });
 		render(Page);
-		expect(screen.getByText('连接')).toBeInTheDocument();
-		expect(screen.getByText('未连接')).toBeInTheDocument();
-		expect(screen.getByText(/未知（IPC 未连接）/)).toBeInTheDocument();
-		expect(screen.getByText(/未知（等待状态同步）/)).toBeInTheDocument();
+		expect(screen.getByText('连接')).toBeInTheDocument(); // i18n-keep: rendered button label from src/routes/settings/+page.svelte
+		expect(screen.getByText('未连接')).toBeInTheDocument(); // i18n-keep: rendered status text from src/routes/settings/+page.svelte
+		expect(screen.getByText(/未知（IPC 未连接）/)).toBeInTheDocument(); // i18n-keep: rendered text from src/routes/settings/+page.svelte
+		expect(screen.getByText(/未知（等待状态同步）/)).toBeInTheDocument(); // i18n-keep
 	});
 
-	it('连接错误：错误文案、消息与立即重试', async () => {
+	it('connection error: error copy, message and retry now', async () => {
 		let connectOk = false;
 		const { connection, logs, render, screen, fireEvent, waitFor, Page } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') {
@@ -72,30 +73,30 @@ describe('设置页连接区块（invoke 模式）', () => {
 		await expect(connection.connect()).rejects.toThrow('dial unix: no such file');
 
 		render(Page);
-		expect(screen.getByText('连接错误')).toBeInTheDocument();
-		expect(screen.getByText('连接')).toBeInTheDocument();
-		// ipc 错误消息面板
+		expect(screen.getByText('连接错误')).toBeInTheDocument(); // i18n-keep: rendered status text from src/routes/settings/+page.svelte
+		expect(screen.getByText('连接')).toBeInTheDocument(); // i18n-keep
+		// ipc error message panel
 		expect(screen.getByText('dial unix: no such file')).toBeInTheDocument();
-		// runtime 视角（未连接）与远程链路（未同步）
-		expect(screen.getByText(/未知（IPC 未连接）/)).toBeInTheDocument();
-		expect(screen.getByText(/未知（等待状态同步）/)).toBeInTheDocument();
-		// 实际端点
-		expect(screen.getByText(/实际端点: wingman/)).toBeInTheDocument();
+		// runtime view (disconnected) and remote link (not synced)
+		expect(screen.getByText(/未知（IPC 未连接）/)).toBeInTheDocument(); // i18n-keep
+		expect(screen.getByText(/未知（等待状态同步）/)).toBeInTheDocument(); // i18n-keep
+		// actual endpoint
+		expect(screen.getByText(/实际端点: wingman/)).toBeInTheDocument(); // i18n-keep: rendered text from src/routes/settings/+page.svelte
 
-		// 立即重试成功 → 已连接 + runtime/remote 视图刷新
+		// retry now succeeds → connected + runtime/remote views refresh
 		connectOk = true;
-		await fireEvent.click(screen.getByRole('button', { name: '立即重试' }));
+		await fireEvent.click(screen.getByRole('button', { name: '立即重试' })); // i18n-keep: rendered button label from src/routes/settings/+page.svelte
 		await waitFor(() => {
-			expect(get(logs).some(e => e.type === 'success' && e.message === '已重新连接到本地 runtime IPC')).toBe(true);
+			expect(get(logs).some(e => e.type === 'success' && e.message === '已重新连接到本地 runtime IPC')).toBe(true); // i18n-keep: log message produced by src/routes/settings/+page.svelte
 		});
 		await waitFor(() => {
-			expect(screen.getByText('已连接')).toBeInTheDocument();
-			expect(screen.getByText(/IPC 客户端在线/)).toBeInTheDocument();
-			expect(screen.getByText(/远程链路: 已连接/)).toBeInTheDocument();
+			expect(screen.getByText('已连接')).toBeInTheDocument(); // i18n-keep: rendered status text from src/routes/settings/+page.svelte
+			expect(screen.getByText(/IPC 客户端在线/)).toBeInTheDocument(); // i18n-keep
+			expect(screen.getByText(/远程链路: 已连接/)).toBeInTheDocument(); // i18n-keep
 		});
 	});
 
-	it('连接中显示「连接中」状态与禁用的重试按钮', async () => {
+	it('while connecting, shows the "connecting" status and a disabled retry button', async () => {
 		let release!: (v: unknown) => void;
 		const gate = new Promise(r => { release = r; });
 		const { render, screen, Page } = await fresh((cmd) => {
@@ -107,16 +108,16 @@ describe('设置页连接区块（invoke 模式）', () => {
 		await new Promise(r => setTimeout(r, 50));
 
 		render(Page);
-		expect(screen.getByText('连接中')).toBeInTheDocument();
-		// connecting 状态下 canRetry=false，重试按钮不可用（jsdom 点击也不触发）
-		const retry = screen.queryByRole('button', { name: /重试|连接/ });
+		expect(screen.getByText('连接中')).toBeInTheDocument(); // i18n-keep: rendered status text from src/routes/settings/+page.svelte
+		// in the connecting state canRetry=false, so the retry button is unavailable (jsdom clicks don't fire either)
+		const retry = screen.queryByRole('button', { name: /重试|连接/ }); // i18n-keep: rendered button label from src/routes/settings/+page.svelte
 		if (retry) expect(retry).toBeDisabled();
 
 		release({});
 		await pending;
 	});
 
-	it('重连中显示尝试次数、退避说明与重试失败日志', async () => {
+	it('while reconnecting, shows attempt count, backoff note and a reconnect-failure log', async () => {
 		let statusOk = true;
 		const { connection, logs, render, screen, fireEvent, waitFor, Page } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
@@ -128,29 +129,29 @@ describe('设置页连接区块（invoke 模式）', () => {
 			return {};
 		});
 		await connection.connect();
-		// runtime 视角：已连接但 IPC 客户端离线；远程链路 error 状态透传
+		// runtime view: connected but IPC client offline; remote link shows the error state through
 		render(Page);
 		await waitFor(() => {
-			expect(screen.getByText(/IPC 客户端离线/)).toBeInTheDocument();
-			expect(screen.getByText(/远程链路: 连接错误/)).toBeInTheDocument();
-			expect(screen.getByText('断开')).toBeInTheDocument();
+			expect(screen.getByText(/IPC 客户端离线/)).toBeInTheDocument(); // i18n-keep: rendered text from src/routes/settings/+page.svelte
+			expect(screen.getByText(/远程链路: 连接错误/)).toBeInTheDocument(); // i18n-keep
+			expect(screen.getByText('断开')).toBeInTheDocument(); // i18n-keep: rendered button label from src/routes/settings/+page.svelte
 		});
 
-		// 心跳失败 → reconnecting；断线后 remote 未知（后台 1s 自动重连可能已推进次数）
+		// heartbeat failure → reconnecting; after disconnect, remote is unknown (background 1s auto-retry may have advanced the count)
 		statusOk = false;
 		await connection.refresh();
 		await waitFor(() => {
-			expect(screen.getByRole('button', { name: /重连中 \(\d+\)/ })).toBeInTheDocument();
-			expect(screen.getByText('自动重连中')).toBeInTheDocument();
-			expect(screen.getByText(/自动重连第 \d+ 次/)).toBeInTheDocument();
-			// handleConnectionLost 清空 remote → 等待状态同步
-			expect(screen.getByText(/未知（等待状态同步）/)).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: /重连中 \(\d+\)/ })).toBeInTheDocument(); // i18n-keep: rendered button label from src/routes/settings/+page.svelte
+			expect(screen.getByText('自动重连中')).toBeInTheDocument(); // i18n-keep: rendered status text from src/routes/settings/+page.svelte
+			expect(screen.getByText(/自动重连第 \d+ 次/)).toBeInTheDocument(); // i18n-keep: rendered text from src/routes/settings/+page.svelte
+			// handleConnectionLost clears remote → waiting for status sync
+			expect(screen.getByText(/未知（等待状态同步）/)).toBeInTheDocument(); // i18n-keep
 		});
 
-		// 立即重试（connect_ipc 成功但 get_system_status 仍失败 → 重连失败日志）
-		await fireEvent.click(screen.getByRole('button', { name: '立即重试' }));
+		// retry now (connect_ipc succeeds but get_system_status still fails → reconnect-failure log)
+		await fireEvent.click(screen.getByRole('button', { name: '立即重试' })); // i18n-keep
 		await waitFor(() => {
-			expect(get(logs).some(e => e.type === 'error' && e.message.includes('重连失败'))).toBe(true);
+			expect(get(logs).some(e => e.type === 'error' && e.message.includes('重连失败'))).toBe(true); // i18n-keep: log message produced by src/routes/settings/+page.svelte
 		});
 	});
 });

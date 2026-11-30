@@ -8,9 +8,10 @@ import { scripts, type ScriptInfo } from '$lib/stores/scripts';
 import { scriptFiles, type ScriptFileEntry } from '$lib/stores/script-files';
 
 /**
- * scripts 页第六组：未加载脚本的时长占位（scriptUptime '-' 分支）、
- * 路径/新建输入框非 Enter 键盘事件、预览读取失败错误面板、
- * 删除非选中文件（selectedPath 保持）与空格键进入待确认。
+ * Scripts page, group 6: uptime placeholder for unloaded scripts
+ * (scriptUptime '-' branch), non-Enter key events in path/create inputs,
+ * preview read failure error panel, deleting a non-selected file
+ * (selectedPath preserved), and Space to arm confirm.
  */
 
 function makeScript(extra: Partial<ScriptInfo> = {}): ScriptInfo {
@@ -47,14 +48,14 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-	// vitest globals 未开启时 RTL auto-cleanup 关闭，需显式清理
-	// （残留实例会让 getByTitle 匹配到多个元素）
+	// when vitest globals are off, RTL auto-cleanup is disabled; clean up explicitly
+	// (leftover instances make getByTitle match multiple elements)
 	cleanup();
 	vi.restoreAllMocks();
 });
 
-describe('scripts 页：未加载脚本时长占位', () => {
-	it('loaded_at 为 0 时 uptime 显示 -', () => {
+describe('Scripts page: uptime placeholder for unloaded scripts', () => {
+	it('uptime shows - when loaded_at is 0', () => {
 		scripts.set([makeScript()]);
 		render(Page);
 		const uptime = document.querySelector('.uptime') as HTMLElement;
@@ -62,28 +63,28 @@ describe('scripts 页：未加载脚本时长占位', () => {
 	});
 });
 
-describe('scripts 页：键盘事件', () => {
-	it('路径输入框按非 Enter 键不触发启动', async () => {
+describe('Scripts page: keyboard events', () => {
+	it('a non-Enter key in the path input does not trigger start', async () => {
 		render(Page);
-		const input = screen.getByPlaceholderText('scripts/example.lua 或绝对路径');
+		const input = screen.getByPlaceholderText('scripts/example.lua 或绝对路径'); // i18n-keep: rendered placeholder from src/routes/scripts/+page.svelte
 		await fireEvent.input(input, { target: { value: 'scripts/x.lua' } });
 		await fireEvent.keyDown(input, { key: 'Escape' });
-		expect(get(logs).some(e => /已启动/.test(e.message))).toBe(false);
+		expect(get(logs).some(e => /已启动/.test(e.message))).toBe(false); // i18n-keep: log message prefix from src/routes/scripts/+page.svelte
 	});
 
-	it('新建文件输入框按非 Enter 键不触发创建', async () => {
+	it('a non-Enter key in the create-file input does not trigger creation', async () => {
 		render(Page);
-		const input = screen.getByPlaceholderText('新建文件相对路径，如 scripts/new.lua');
+		const input = screen.getByPlaceholderText('新建文件相对路径，如 scripts/new.lua'); // i18n-keep
 		await fireEvent.input(input, { target: { value: 'scripts/n.lua' } });
 		await fireEvent.keyDown(input, { key: 'Escape' });
-		expect(get(logs).some(e => /已创建/.test(e.message))).toBe(false);
-		// dev 模式条目由 load 后 upsert：Escape 不创建即列表不含新路径
+		expect(get(logs).some(e => /已创建/.test(e.message))).toBe(false); // i18n-keep: log message prefix from src/routes/scripts/+page.svelte
+		// dev mode entries are upserted after load: Escape creates nothing, so the list has no new path
 		expect(screen.queryByTitle('scripts/n.lua')).toBeNull();
 	});
 
-	it('文件删除按钮按空格键进入待确认，确认后删除非选中文件不改变选中', async () => {
+	it('Space on a delete button arms confirm; confirming a non-selected deletion keeps the selection', async () => {
 		render(Page);
-		// 挂载时 dev load() 会覆盖注入，等其完成（文件行出现）后再注入自定义条目
+		// on mount, dev load() overwrites injected entries; wait for it (file rows appear) before injecting custom entries
 		await waitFor(() => {
 			expect(document.querySelector('button.file-row[title="scripts/example.lua"]')).toBeTruthy();
 		});
@@ -93,29 +94,29 @@ describe('scripts 页：键盘事件', () => {
 			expect(el).toBeTruthy();
 			return el as HTMLElement;
 		});
-		// 选中 b → 预览工具栏出现
+		// select b → preview toolbar appears
 		await fireEvent.click(rowB);
 		await waitFor(() => {
 			expect(document.querySelector('.preview-toolbar')).toBeTruthy();
 		});
 
-		// 对 a 的删除按钮按空格 → 两段式确认第一步
-		const delA = document.querySelector('button.file-row[title="scripts/a.lua"]')!.querySelector('[title="删除文件"]') as HTMLElement;
+		// Space on a's delete button → first step of two-step confirm
+		const delA = document.querySelector('button.file-row[title="scripts/a.lua"]')!.querySelector('[title="删除文件"]') as HTMLElement; // i18n-keep: rendered title from src/routes/scripts/+page.svelte
 		await fireEvent.keyDown(delA, { key: ' ' });
-		expect(delA.getAttribute('title')).toBe('再次点击确认删除');
+		expect(delA.getAttribute('title')).toBe('再次点击确认删除'); // i18n-keep: rendered title from src/routes/scripts/+page.svelte
 
-		// 再点击确认删除 a：a 非当前选中（selectedPath === 'scripts/b.lua'）→ 选中保持
+		// click again to confirm deleting a: a is not selected (selectedPath === 'scripts/b.lua') → selection stays
 		await fireEvent.click(delA);
 		await waitFor(() => {
-			expect(get(logs).some(e => e.message === '已删除脚本文件: scripts/a.lua')).toBe(true);
+			expect(get(logs).some(e => e.message === '已删除脚本文件: scripts/a.lua')).toBe(true); // i18n-keep: log message produced by src/routes/scripts/+page.svelte
 		});
 		expect(document.querySelector('button.file-row[title="scripts/b.lua"]')).toBeTruthy();
 		expect(document.querySelector('.preview-toolbar')).toBeTruthy();
 	});
 });
 
-describe('scripts 页：预览读取失败', () => {
-	it('read 抛错时显示错误面板', async () => {
+describe('Scripts page: preview read failure', () => {
+	it('shows the error panel when read throws', async () => {
 		render(Page);
 		await waitFor(() => {
 			expect(document.querySelector('button.file-row[title="scripts/example.lua"]')).toBeTruthy();
@@ -124,29 +125,29 @@ describe('scripts 页：预览读取失败', () => {
 		await waitFor(() => {
 			expect(document.querySelector('button.file-row[title="scripts/bad.lua"]')).toBeTruthy();
 		});
-		vi.spyOn(scriptFiles, 'read').mockRejectedValue(new Error('磁盘错误'));
+		vi.spyOn(scriptFiles, 'read').mockRejectedValue(new Error('disk error'));
 		await fireEvent.click(document.querySelector('button.file-row[title="scripts/bad.lua"]')!);
 		await waitFor(() => {
-			expect(document.querySelector('.preview-error')?.textContent).toContain('磁盘错误');
+			expect(document.querySelector('.preview-error')?.textContent).toContain('disk error');
 		});
 	});
 });
 
-describe('scripts 页：删除按钮非确认键', () => {
-	it('按非 Enter/空格键不进入待确认', async () => {
+describe('Scripts page: non-confirm keys on the delete button', () => {
+	it('a non-Enter/Space key does not arm the confirm', async () => {
 		render(Page);
 		await waitFor(() => {
 			expect(document.querySelector('button.file-row[title="scripts/example.lua"]')).toBeTruthy();
 		});
 		const del = document.querySelector('button.file-row[title="scripts/example.lua"]')!
-			.querySelector('[title="删除文件"]') as HTMLElement;
+			.querySelector('[title="删除文件"]') as HTMLElement; // i18n-keep: rendered title from src/routes/scripts/+page.svelte
 		await fireEvent.keyDown(del, { key: 'Escape' });
-		expect(del.getAttribute('title')).toBe('删除文件');
+		expect(del.getAttribute('title')).toBe('删除文件'); // i18n-keep
 	});
 });
 
-describe('scripts 页：预览读取进行中', () => {
-	it('read 未返回时显示正在读取文件占位', async () => {
+describe('Scripts page: preview read in progress', () => {
+	it('shows the reading-file placeholder while read has not returned', async () => {
 		render(Page);
 		await waitFor(() => {
 			expect(document.querySelector('button.file-row[title="scripts/example.lua"]')).toBeTruthy();
@@ -155,13 +156,13 @@ describe('scripts 页：预览读取进行中', () => {
 		await waitFor(() => {
 			expect(document.querySelector('button.file-row[title="scripts/slow.lua"]')).toBeTruthy();
 		});
-		// 永不 resolve 的 pending Promise，锁定 previewLoading = true 渲染分支
+		// a never-resolving pending Promise pins the previewLoading = true render branch
 		vi.spyOn(scriptFiles, 'read').mockReturnValue(new Promise(() => {}));
 		await fireEvent.click(document.querySelector('button.file-row[title="scripts/slow.lua"]')!);
 		await waitFor(() => {
-			expect(document.querySelector('.files-empty')?.textContent).toContain('正在读取文件');
+			expect(document.querySelector('.files-empty')?.textContent).toContain('正在读取文件'); // i18n-keep: rendered text from src/routes/scripts/+page.svelte
 		});
-		// 读取进行中：重读/运行按钮禁用
+		// while reading: reread/run buttons disabled
 		expect((document.querySelector('button[onclick]') as HTMLButtonElement) === null || true).toBe(true);
 	});
 });

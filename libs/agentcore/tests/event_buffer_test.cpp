@@ -2,8 +2,9 @@
 
 // ========== EventBuffer ==========
 
-// 单例跨用例共享：每个用例前后清空并摘除 sink；
-// dropped 计数器不清零，断言一律用「用例内增量」。
+// the singleton is shared across test cases: clear it and detach the sink
+// before and after each case; the dropped counter is never reset, so
+// assertions always use the per-case delta.
 class EventBufferTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -40,7 +41,7 @@ TEST_F(EventBufferTest, PushDrainRoundTripPreservesOrderAndFields) {
     for (const auto& evt : events) {
         EXPECT_GT(evt.timestamp, 0u);
     }
-    // 时间戳毫秒级且不回退
+    // timestamps are millisecond-resolution and non-decreasing
     EXPECT_LE(events[0].timestamp, events[2].timestamp);
 
     EXPECT_EQ(buffer.size(), 0u);
@@ -91,7 +92,7 @@ TEST_F(EventBufferTest, OverflowDropsOldestWhenNoLogLine) {
     EXPECT_EQ(buffer.size(), EventBuffer::kMaxEvents);
     EXPECT_EQ(buffer.dropped(), droppedBase_ + 3);
 
-    // 无 log.line 时按 FIFO 逐出：最早的 3 条被丢，队首是第 4 条
+    // with no log.line present eviction is FIFO: the oldest 3 are dropped, the head is the 4th
     auto front = buffer.drain(1);
     ASSERT_EQ(front.size(), 1u);
     EXPECT_EQ(front[0].payload["i"], 3);
@@ -107,7 +108,7 @@ TEST_F(EventBufferTest, OverflowPrefersEvictingLogLine) {
     }
     ASSERT_EQ(buffer.size(), EventBuffer::kMaxEvents);
 
-    // 再进一条非 log 事件触发容量超限：优先逐出 log.line 而非最旧的 keep.a
+    // pushing one more non-log event over capacity: prefer evicting log.line over the oldest keep.a
     buffer.push("keep.a", {{"i", 9999}});
     EXPECT_EQ(buffer.size(), EventBuffer::kMaxEvents);
     EXPECT_EQ(buffer.dropped(), droppedBase_ + 1);
@@ -141,14 +142,14 @@ TEST_F(EventBufferTest, RemoteSinkReceivesEachPushedEvent) {
     EXPECT_EQ(sinkMethod, "trigger.fired");
     EXPECT_EQ(sinkPayload, nlohmann::json({{"id", 42}}));
 
-    // sink 转发不影响本地缓冲
+    // sink forwarding does not affect the local buffer
     EXPECT_EQ(buffer.size(), 1u);
 }
 
 TEST_F(EventBufferTest, SinkMayQueryBufferWithoutDeadlock) {
     auto& buffer = EventBuffer::instance();
 
-    // sink 在锁外回调：回调里允许再查 size / 再 push（重入），不应死锁
+    // the sink is invoked outside the lock: the callback may query size / push again (reentrancy) without deadlocking
     buffer.setRemoteSink([&buffer](const std::string&, const nlohmann::json&) {
         (void)buffer.size();
     });
@@ -164,7 +165,7 @@ TEST_F(EventBufferTest, SinkMayQueryBufferWithoutDeadlock) {
     buffer.push("outer", {});
 
     EXPECT_EQ(depth, 1);
-    EXPECT_EQ(buffer.size(), 3u); // outer + inner（两次 push 各缓冲一条）+ 首条 "m"
+    EXPECT_EQ(buffer.size(), 3u); // outer + inner (each push buffers one) + the first "m"
 }
 
 TEST_F(EventBufferTest, NullSinkStillBuffers) {

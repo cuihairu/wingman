@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
 
 /**
- * stores invoke 分支第二组：connection 端点缺省链与返回值回退、
- * profiles/scripts 列表空响应、macros eventCount 缺省、events 无级别日志。
+ * Stores invoke group 2: connection endpoint fallback chain and return-value fallbacks,
+ * empty profiles/scripts list responses, missing macros eventCount, and level-less event logs.
  */
 
 beforeEach(() => {
@@ -30,8 +30,8 @@ async function freshInvoke(handler: (cmd: string, args?: Record<string, unknown>
 	return mods;
 }
 
-describe('connection invoke 分支回退', () => {
-	it('connect 无参时使用 settings.ipcEndpoint', async () => {
+describe('connection invoke fallbacks', () => {
+	it('uses settings.ipcEndpoint when connect is called without arguments', async () => {
 		const endpoints: unknown[] = [];
 		const { connection, settings } = await freshInvoke((cmd, args) => {
 			if (cmd === 'connect_ipc') {
@@ -47,7 +47,7 @@ describe('connection invoke 分支回退', () => {
 		expect(endpoints).toContain('custom.sock');
 	});
 
-	it('stop_active_profile 返回空值时计 0', async () => {
+	it('counts 0 when stop_active_profile returns nothing', async () => {
 		const { connection } = await freshInvoke((cmd) => {
 			if (cmd === 'stop_active_profile_scripts') return undefined;
 			return {};
@@ -56,7 +56,7 @@ describe('connection invoke 分支回退', () => {
 		expect(stopped).toBe(0);
 	});
 
-	it('get_system_status 的 version 为空串时保持原版本', async () => {
+	it('keeps the previous version when the get_system_status version is an empty string', async () => {
 		const { connection } = await freshInvoke((cmd) => {
 			if (cmd === 'connect_ipc') return {};
 			if (cmd === 'get_system_status') {
@@ -73,8 +73,8 @@ describe('connection invoke 分支回退', () => {
 	});
 });
 
-describe('profiles/scripts invoke 列表空响应', () => {
-	it('get_profiles 返回 null 时列表为空', async () => {
+describe('profiles/scripts empty list responses', () => {
+	it('yields an empty list when get_profiles returns null', async () => {
 		const { profiles } = await freshInvoke((cmd) => {
 			if (cmd === 'get_profiles') return null;
 			return {};
@@ -83,7 +83,7 @@ describe('profiles/scripts invoke 列表空响应', () => {
 		expect(get(profiles.profiles)).toHaveLength(0);
 	});
 
-	it('get_scripts 返回 null 时列表为空', async () => {
+	it('yields an empty list when get_scripts returns null', async () => {
 		const { scripts } = await freshInvoke((cmd) => {
 			if (cmd === 'get_scripts') return null;
 			return {};
@@ -93,8 +93,8 @@ describe('profiles/scripts invoke 列表空响应', () => {
 	});
 });
 
-describe('macros eventCount 缺省', () => {
-	it('macro_load 响应缺 eventCount 时计 0', async () => {
+describe('macros missing eventCount', () => {
+	it('counts 0 when the macro_load response omits eventCount', async () => {
 		const { macros } = await freshInvoke((cmd) => {
 			if (cmd === 'macro_load') return {};
 			return {};
@@ -105,11 +105,11 @@ describe('macros eventCount 缺省', () => {
 	});
 });
 
-describe('events 无级别日志回退 info', () => {
-	it('log.line 事件缺 level 字段按 info 记录', async () => {
+describe('events level-less log falls back to info', () => {
+	it('records a log.line event missing its level field as info', async () => {
 		await freshInvoke((cmd) => {
 			if (cmd === 'drain_events') {
-				return { events: [{ method: 'log.line', payload: { message: '无级别日志' }, timestamp: Date.now() }] };
+				return { events: [{ method: 'log.line', payload: { message: 'Level-less log' }, timestamp: Date.now() }] };
 			}
 			return { events: [] };
 		});
@@ -119,7 +119,7 @@ describe('events 无级别日志回退 info', () => {
 		poller.start();
 		await new Promise(r => setTimeout(r, 100));
 		poller.stop();
-		const entry = get(logs).find(e => e.message === '无级别日志');
+		const entry = get(logs).find(e => e.message === 'Level-less log');
 		expect(entry).toBeTruthy();
 		expect(entry!.type).toBe('info');
 	});

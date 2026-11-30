@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
- * 更新页面 invoke 模式：已启用状态渲染、发现新版本（事件回投路径）、
- * 点击检查/下载调用对应 Tauri 命令并回填状态。
- * dev 模式（离线/未启用提示）见 updates-page。
- * 与其他 invoke 模式文件一致：整体重置模块注册表后动态加载全部依赖
- * （含 @testing-library/svelte，避免双 svelte runtime 实例导致 effect_orphan）。
+ * Updates page invoke mode: enabled-state rendering, new version found (event re-inject path),
+ * clicking check/download invokes the matching Tauri commands and backfills status.
+ * Dev mode (offline / not-enabled notices) is covered in updates-page.
+ * Same as the other invoke-mode files: reset the whole module registry, then dynamically
+ * load every dependency (including @testing-library/svelte, avoiding a duplicate svelte
+ * runtime that would cause effect_orphan).
  */
 
 type Handler = (cmd: string, args?: Record<string, unknown>) => unknown;
@@ -68,8 +69,8 @@ afterEach(() => {
 	delete (window as any).__TAURI_INVOKE__;
 });
 
-describe('更新页面（invoke 模式）', () => {
-	it('已启用：渲染指标卡与已是最新版本', async () => {
+describe('updates page (invoke mode)', () => {
+	it('enabled: renders metric cards and up-to-date state', async () => {
 		const { Page, connection } = await setup((cmd) => {
 			if (cmd === 'get_update_status') return status({});
 			return { started: false, status: status({}) };
@@ -77,19 +78,19 @@ describe('更新页面（invoke 模式）', () => {
 		try {
 			rtl.render(Page);
 			await rtl.waitFor(() => {
-				// 状态徽标、「状态」指标卡与横幅三处同文
-				expect(rtl.screen.getAllByText('已是最新版本').length).toBe(3);
+				// status badge, "status" metric card and banner share the same text
+				expect(rtl.screen.getAllByText('已是最新版本').length).toBe(3); // i18n-keep: src-rendered label
 			});
-			expect(rtl.screen.getByText('更新状态')).toBeInTheDocument();
-			expect(rtl.screen.getByText('当前版本')).toBeInTheDocument();
+			expect(rtl.screen.getByText('更新状态')).toBeInTheDocument(); // i18n-keep: src-rendered heading
+			expect(rtl.screen.getByText('当前版本')).toBeInTheDocument(); // i18n-keep: src-rendered label
 			expect(rtl.screen.getByText('0.1.2')).toBeInTheDocument();
-			expect(rtl.screen.getByRole('button', { name: '检查更新' })).toBeInTheDocument();
+			expect(rtl.screen.getByRole('button', { name: '检查更新' })).toBeInTheDocument(); // i18n-keep: src-rendered button
 		} finally {
 			await connection.disconnect();
 		}
 	});
 
-	it('发现新版本（事件回投）后可触发下载', async () => {
+	it('after a new version is found (event re-inject) a download can be triggered', async () => {
 		const { Page, connection, updates } = await setup((cmd) => {
 			if (cmd === 'get_update_status') return status({});
 			return { started: false, status: status({}) };
@@ -97,7 +98,7 @@ describe('更新页面（invoke 模式）', () => {
 		try {
 			rtl.render(Page);
 			await rtl.waitFor(() => {
-				expect(rtl.screen.getAllByText('已是最新版本').length).toBe(3);
+				expect(rtl.screen.getAllByText('已是最新版本').length).toBe(3); // i18n-keep: src-rendered label
 			});
 			updates.applyStatus(
 				status({
@@ -106,16 +107,16 @@ describe('更新页面（invoke 模式）', () => {
 				})
 			);
 			await rtl.waitFor(() => {
-				expect(rtl.screen.getByText('发现新版本 0.2.0')).toBeInTheDocument();
+				expect(rtl.screen.getByText('发现新版本 0.2.0')).toBeInTheDocument(); // i18n-keep: src-rendered banner
 			});
 			expect(rtl.screen.getAllByText('0.2.0').length).toBeGreaterThan(0);
-			expect(rtl.screen.getByRole('button', { name: '下载更新' })).toBeInTheDocument();
+			expect(rtl.screen.getByRole('button', { name: '下载更新' })).toBeInTheDocument(); // i18n-keep: src-rendered button
 		} finally {
 			await connection.disconnect();
 		}
 	});
 
-	it('点击检查更新调用 check_update 并记录日志', async () => {
+	it('clicking check invokes check_update and logs', async () => {
 		const { Page, connection, logs } = await setup((cmd) => {
 			if (cmd === 'get_update_status') return status({});
 			if (cmd === 'check_update') return { started: true, status: status({}) };
@@ -124,18 +125,18 @@ describe('更新页面（invoke 模式）', () => {
 		try {
 			rtl.render(Page);
 			await rtl.waitFor(() => {
-				expect(rtl.screen.getAllByText('已是最新版本').length).toBe(3);
+				expect(rtl.screen.getAllByText('已是最新版本').length).toBe(3); // i18n-keep: src-rendered label
 			});
-			await rtl.fireEvent.click(rtl.screen.getByRole('button', { name: '检查更新' }));
+			await rtl.fireEvent.click(rtl.screen.getByRole('button', { name: '检查更新' })); // i18n-keep: src-rendered button
 			const calls = ((window as any).__TAURI_INVOKE__ as ReturnType<typeof vi.fn>).mock.calls;
 			expect(calls.some((c: unknown[]) => c[0] === 'check_update')).toBe(true);
-			expect(get(logs).some(e => e.message.includes('正在检查更新'))).toBe(true);
+			expect(get(logs).some(e => e.message.includes('正在检查更新'))).toBe(true); // i18n-keep: src log message
 		} finally {
 			await connection.disconnect();
 		}
 	});
 
-	it('点击下载更新调用 download_update 并显示下载中', async () => {
+	it('clicking download invokes download_update and shows downloading', async () => {
 		const { Page, connection, updates } = await setup((cmd) => {
 			if (cmd === 'get_update_status') return status({});
 			if (cmd === 'download_update') return { started: true, status: status({ downloading: true }) };
@@ -144,7 +145,7 @@ describe('更新页面（invoke 模式）', () => {
 		try {
 			rtl.render(Page);
 			await rtl.waitFor(() => {
-				expect(rtl.screen.getAllByText('已是最新版本').length).toBe(3);
+				expect(rtl.screen.getAllByText('已是最新版本').length).toBe(3); // i18n-keep: src-rendered label
 			});
 			updates.applyStatus(
 				status({
@@ -153,15 +154,15 @@ describe('更新页面（invoke 模式）', () => {
 				})
 			);
 			await rtl.waitFor(() => {
-				expect(rtl.screen.getByRole('button', { name: '下载更新' })).toBeInTheDocument();
+				expect(rtl.screen.getByRole('button', { name: '下载更新' })).toBeInTheDocument(); // i18n-keep: src-rendered button
 			});
-			await rtl.fireEvent.click(rtl.screen.getByRole('button', { name: '下载更新' }));
+			await rtl.fireEvent.click(rtl.screen.getByRole('button', { name: '下载更新' })); // i18n-keep: src-rendered button
 			const calls = ((window as any).__TAURI_INVOKE__ as ReturnType<typeof vi.fn>).mock.calls;
 			expect(calls.some((c: unknown[]) => c[0] === 'download_update')).toBe(true);
 			await rtl.waitFor(() => {
-				// 状态徽标与「状态」指标卡同文
-				expect(rtl.screen.getAllByText('正在下载更新').length).toBe(2);
-				expect(rtl.screen.getByRole('button', { name: '下载中…' })).toBeDisabled();
+				// status badge and "status" metric card share the same text
+				expect(rtl.screen.getAllByText('正在下载更新').length).toBe(2); // i18n-keep: src-rendered label
+				expect(rtl.screen.getByRole('button', { name: '下载中…' })).toBeDisabled(); // i18n-keep: src-rendered button
 			});
 		} finally {
 			await connection.disconnect();

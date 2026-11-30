@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
- * script-files store 补充测试（核心链路见 script-files-store.test.ts）。
- * store 在模块求值时捕获 __TAURI_INVOKE__，invoke 用例先 resetModules
- * 再动态加载；subscribe 为复合订阅形态，用 read() 读取单值。
+ * Supplementary tests for the script-files store (core paths in
+ * script-files-store.test.ts). The store captures __TAURI_INVOKE__ at
+ * module evaluation; invoke cases resetModules first then load dynamically;
+ * subscribe is the composite form, read with read().
  */
 
 function read<T>(sub: (fn: (v: T) => void) => () => void): T {
@@ -34,8 +35,8 @@ afterEach(() => {
 	delete (window as any).__TAURI_INVOKE__;
 });
 
-describe('script-files store（invoke 模式）', () => {
-	it('load 拉取列表并规范条目字段', async () => {
+describe('script-files store (invoke mode)', () => {
+	it('load fetches the list and normalizes entry fields', async () => {
 		const invoke = vi.fn((cmd: string) => {
 			if (cmd === 'list_script_files') {
 				return {
@@ -61,7 +62,7 @@ describe('script-files store（invoke 模式）', () => {
 		expect(read(store.subscribe.loading)).toBe(false);
 	});
 
-	it('load 支持子目录参数并在结束后复位 loading', async () => {
+	it('load supports a subdirectory arg and resets loading when done', async () => {
 		const invoke = vi.fn((cmd: string) => {
 			if (cmd === 'list_script_files') return { entries: [], truncated: false };
 			return null;
@@ -74,7 +75,7 @@ describe('script-files store（invoke 模式）', () => {
 		expect(read(store.subscribe.loading)).toBe(false);
 	});
 
-	it('loadRoot 读取脚本根目录信息', async () => {
+	it('loadRoot reads the scripts root directory info', async () => {
 		const store = await fresh((cmd: string) => {
 			if (cmd === 'get_scripts_root') return { root: '/opt/wingman/scripts', source: 'env' };
 			return null;
@@ -85,7 +86,7 @@ describe('script-files store（invoke 模式）', () => {
 		expect(read(store.subscribe.root)).toEqual({ root: '/opt/wingman/scripts', source: 'env' });
 	});
 
-	it('setRoot 调用后端、清空选中并刷新列表', async () => {
+	it('setRoot calls the backend, clears the selection and refreshes the list', async () => {
 		const invoke = vi.fn((cmd: string) => {
 			if (cmd === 'set_scripts_root') return { root: '/new/root', source: 'setting' };
 			if (cmd === 'list_script_files') return { entries: [], truncated: false };
@@ -102,7 +103,7 @@ describe('script-files store（invoke 模式）', () => {
 		expect(read(store.subscribe.selected)).toBeNull();
 	});
 
-	it('create 走 write_script_file 空内容并刷新', async () => {
+	it('create goes through write_script_file with empty content and refreshes', async () => {
 		const invoke = vi.fn((cmd: string) => {
 			if (cmd === 'write_script_file') return { path: 'scripts/new.lua', name: 'new.lua', is_dir: false, size: 0, modified: 1 };
 			if (cmd === 'list_script_files') {
@@ -118,7 +119,7 @@ describe('script-files store（invoke 模式）', () => {
 		expect(read(store.subscribe.entries).map(e => e.path)).toContain('scripts/new.lua');
 	});
 
-	it('remove 删除后联动清空选中项', async () => {
+	it('remove clears the selection after deletion', async () => {
 		const invoke = vi.fn(() => null);
 		const store = await fresh(invoke);
 		store.setSelected('scripts/old.lua');
@@ -129,7 +130,7 @@ describe('script-files store（invoke 模式）', () => {
 		expect(read(store.subscribe.selected)).toBeNull();
 	});
 
-	it('read 返回后端内容', async () => {
+	it('read returns the backend content', async () => {
 		const store = await fresh((cmd: string) => {
 			if (cmd === 'read_script_file') return { path: 'scripts/a.lua', content: '-- hi', size: 5, modified: 7 };
 			return null;
@@ -140,8 +141,8 @@ describe('script-files store（invoke 模式）', () => {
 	});
 });
 
-describe('script-files store（dev 模式，无 Tauri）', () => {
-	it('load/loadRoot 填充演示数据供页面冒烟', async () => {
+describe('script-files store (dev mode, no Tauri)', () => {
+	it('load/loadRoot fill demo data for page smoke tests', async () => {
 		const store = await fresh();
 
 		await store.loadRoot();
@@ -151,7 +152,7 @@ describe('script-files store（dev 模式，无 Tauri）', () => {
 		expect(store.currentRoot()).not.toBe('');
 	});
 
-	it('removeDev 本地移除条目并联动选中', async () => {
+	it('removeDev removes an entry locally and clears the selection', async () => {
 		const store = await fresh();
 		await store.load();
 		const before = read(store.subscribe.entries).length;
@@ -165,18 +166,18 @@ describe('script-files store（dev 模式，无 Tauri）', () => {
 		expect(read(store.subscribe.selected)).toBeNull();
 	});
 
-	it('read 对存在的演示文件返回预览、对缺失文件与目录报错', async () => {
+	it('read returns a preview for an existing demo file, errors on missing files and dirs', async () => {
 		const store = await fresh();
 		await store.load();
 
 		const preview = await store.read('scripts/example.lua');
-		expect(preview.content).toContain('-- dev 预览: scripts/example.lua');
+		expect(preview.content).toContain('-- dev 预览: scripts/example.lua'); // i18n-keep: dev preview text produced by src/stores/script-files.ts
 
-		await expect(store.read('scripts/missing.lua')).rejects.toThrow('文件不存在');
-		await expect(store.read('scripts')).rejects.toThrow('文件不存在');
+		await expect(store.read('scripts/missing.lua')).rejects.toThrow('文件不存在'); // i18n-keep: error thrown by src/stores/script-files.ts
+		await expect(store.read('scripts')).rejects.toThrow('文件不存在'); // i18n-keep
 	});
 
-	it('set 注入条目并做字段规范化', async () => {
+	it('set injects entries and normalizes fields', async () => {
 		const store = await fresh();
 
 		store.set([
@@ -186,7 +187,7 @@ describe('script-files store（dev 模式，无 Tauri）', () => {
 
 		const entries = read(store.subscribe.entries);
 		expect(entries[0]).toEqual({ path: 'x.lua', name: 'x.lua', is_dir: false, size: 3, modified: 9 });
-		// 缺失字段回退：name 用 path，is_dir false，数值 0
+		// missing-field fallbacks: name uses path, is_dir false, numbers 0
 		expect(entries[1]).toEqual({ path: 'y.lua', name: 'y.lua', is_dir: false, size: 12, modified: 0 });
 		expect(read(store.subscribe.truncated)).toBe(true);
 	});

@@ -7,7 +7,7 @@ import { logs } from '$lib/stores/logs';
 import { scripts, type ScriptInfo } from '$lib/stores/scripts';
 import { scriptFiles, type ScriptFileEntry } from '$lib/stores/script-files';
 
-/** scripts 页第五组：加载时长显示、无名脚本的回退、批量停止无目标、目录条目交互、未选中运行。 */
+/** Scripts page, group 5: uptime display, unnamed-script fallback, bulk stop with no target, dir entry interaction, running with nothing selected. */
 
 function makeScript(extra: Partial<ScriptInfo> = {}): ScriptInfo {
 	return {
@@ -36,8 +36,8 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('scripts 页：加载时长与无名回退', () => {
-	it('loaded_at 有值时显示运行时长', async () => {
+describe('Scripts page: uptime and unnamed fallback', () => {
+	it('uptime is shown when loaded_at has a value', async () => {
 		scripts.set([makeScript({ state: 'running', is_running: true, loaded_at: Date.now() - 5000 })]);
 		render(Page);
 		const uptime = document.querySelector('.uptime') as HTMLElement;
@@ -45,32 +45,32 @@ describe('scripts 页：加载时长与无名回退', () => {
 			expect(uptime.textContent).toContain('⏱');
 		});
 		expect(uptime.textContent).not.toContain('-');
-		expect(uptime.getAttribute('title')).toBe('自最近一次加载起的时长');
+		expect(uptime.getAttribute('title')).toBe('自最近一次加载起的时长'); // i18n-keep: rendered title from src/routes/scripts/+page.svelte
 	});
 
-	it('name 与 path 均为空时缩写与标题回退 id', async () => {
+	it('when both name and path are empty, the badge and title fall back to id', async () => {
 		scripts.set([makeScript({ id: 'ghost', name: '', path: '' })]);
 		render(Page);
-		// 缩写 fileName(name||path) 均空 → 空串；标题回退 fileName('')
+		// badge fileName(name||path) are both empty → empty string; title falls back to fileName('')
 		expect(document.querySelector('.file-badge')?.textContent?.trim()).toBe('');
 		expect(screen.getByText('ID ghost')).toBeInTheDocument();
 	});
 });
 
-describe('scripts 页：批量操作无目标', () => {
-	it('全部停止时无运行/暂停脚本写警告日志', async () => {
+describe('Scripts page: bulk operations with no target', () => {
+	it('stop-all with no running/paused scripts writes a warning log', async () => {
 		scripts.set([makeScript({ state: 'stopped' })]);
 		render(Page);
-		const stopBtn = screen.getByRole('button', { name: /全部停止/ });
+		const stopBtn = screen.getByRole('button', { name: /全部停止/ }); // i18n-keep: rendered button label from src/routes/scripts/+page.svelte
 		await fireEvent.click(stopBtn);
 		await waitFor(() => {
-			expect(get(logs).some(e => e.message === '没有符合条件的脚本' && e.type === 'warning')).toBe(true);
+			expect(get(logs).some(e => e.message === '没有符合条件的脚本' && e.type === 'warning')).toBe(true); // i18n-keep: log message produced by src/routes/scripts/+page.svelte
 		});
 	});
 });
 
-describe('scripts 页：目录条目', () => {
-	it('目录条目不显示大小并可点击不选中', async () => {
+describe('Scripts page: directory entries', () => {
+	it('directory entries show no size and clicking does not select', async () => {
 		const dirEntry = { path: 'scripts', name: 'scripts', is_dir: true, size: 0, modified: Date.now() } as ScriptFileEntry;
 		scriptFiles.set([dirEntry]);
 		render(Page);
@@ -78,20 +78,20 @@ describe('scripts 页：目录条目', () => {
 			expect(screen.getByText('scripts')).toBeInTheDocument();
 		});
 		const row = screen.getByText('scripts').closest('button') as HTMLButtonElement;
-		// 目录条目 file-meta 只显示修改时间，不显示大小
+		// directory entries' file-meta shows only modified time, not size
 		expect(row.querySelector('.file-meta')?.textContent).not.toMatch(/\d+(\.\d+)?\s*(B|KB)/);
-		// disabled 按钮上派发点击事件仍进入 handler：is_dir 早退，不产生选中
+		// a click dispatched on a disabled button still reaches the handler: is_dir early-returns, no selection
 		await fireEvent.click(row);
 		await new Promise(r => setTimeout(r, 50));
 		expect(row.getAttribute('aria-pressed')).toBeNull();
 	});
 });
 
-describe('scripts 页：未选中运行', () => {
-	it('未选中文件时预览面板显示空态、无启动按钮', async () => {
+describe('Scripts page: run with nothing selected', () => {
+	it('with no file selected, the preview panel shows the empty state and no start button', async () => {
 		scripts.set([]);
 		render(Page);
-		expect(screen.getByText('未选择文件')).toBeInTheDocument();
+		expect(screen.getByText('未选择文件')).toBeInTheDocument(); // i18n-keep: rendered empty-state text from src/routes/scripts/+page.svelte
 		expect(document.querySelector('.preview-toolbar')).toBeNull();
 	});
 });

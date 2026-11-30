@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
- * invoke 模式的 TopBar 需要整体重置模块注册表（connection 在模块求值时捕获
- * __TAURI_INVOKE__，组件又要与 store 使用同一份 Svelte 运行时），因此本文件
- * 内所有依赖（含 @testing-library/svelte）都在 resetModules 之后动态加载。
+ * TopBar in invoke mode requires resetting the whole module registry (connection captures
+ * __TAURI_INVOKE__ at module evaluation, and the component must share one Svelte runtime with the stores),
+ * so every dependency in this file (including @testing-library/svelte) is loaded dynamically after resetModules.
  */
 
 type Rtl = typeof import('@testing-library/svelte');
@@ -52,7 +52,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	// fresh import 的 RTL 实例不会被 setup.ts 的自动清理覆盖，需手动卸载
+	// the freshly imported RTL instance is not covered by setup.ts auto-cleanup, so unmount manually
 	rtl?.cleanup();
 	delete (window as any).__TAURI_INVOKE__;
 	delete (window as any).__TAURI_INTERNALS__;
@@ -62,8 +62,8 @@ function statusPayload(extra: Record<string, unknown> = {}) {
 	return { server: 'wingman', version: '1.2.3', uptime: 1, running_scripts: 0, paused: false, ...extra };
 }
 
-describe('TopBar（invoke 模式）', () => {
-	it('连接错误显示错误态，点击状态按钮重试成功', async () => {
+describe('TopBar (invoke mode)', () => {
+	it('shows the error state on connection failure and retries successfully from the status button', async () => {
 		let fail = true;
 		const { connection, logs, render, screen, fireEvent, waitFor, TopBar } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') {
@@ -77,21 +77,21 @@ describe('TopBar（invoke 模式）', () => {
 		await expect(connection.connect()).rejects.toThrow('dial tcp: refused');
 
 		render(TopBar);
-		expect(screen.getByText('连接错误')).toBeInTheDocument();
+		expect(screen.getByText('连接错误')).toBeInTheDocument(); // i18n-keep
 		expect(document.querySelector('.status-dot.error')).toBeInTheDocument();
 
 		fail = false;
-		fireEvent.click(screen.getByText('连接错误'));
+		fireEvent.click(screen.getByText('连接错误')); // i18n-keep
 		await waitFor(() => {
-			expect(get(logs).some(e => e.type === 'success' && e.message === '已重新连接到本地 runtime IPC')).toBe(true);
+			expect(get(logs).some(e => e.type === 'success' && e.message === '已重新连接到本地 runtime IPC')).toBe(true); // i18n-keep
 		});
 		expect(get(connection).ipc.state).toBe('connected');
 		await waitFor(() => {
-			expect(screen.getByText('已连接')).toBeInTheDocument();
+			expect(screen.getByText('已连接')).toBeInTheDocument(); // i18n-keep
 		});
 	});
 
-	it('重连中显示尝试次数与提示；重试恢复连接', async () => {
+	it('shows the reconnecting attempt count and hint; retry restores the connection', async () => {
 		let fail = false;
 		const { connection, render, screen, fireEvent, waitFor, TopBar } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
@@ -104,12 +104,12 @@ describe('TopBar（invoke 模式）', () => {
 		});
 		await connection.connect();
 		fail = true;
-		await connection.refresh(); // 心跳失败 → reconnecting, attempts=1
+		await connection.refresh(); // heartbeat failure -> reconnecting, attempts=1
 
 		render(TopBar);
-		expect(screen.getByText('重连中 (1)')).toBeInTheDocument();
-		const statusBtn = screen.getByText(/重连中/).closest('button')!;
-		expect(statusBtn.getAttribute('title')).toContain('第 1 次重连（指数退避）');
+		expect(screen.getByText('重连中 (1)')).toBeInTheDocument(); // i18n-keep
+		const statusBtn = screen.getByText(/重连中/).closest('button')!; // i18n-keep
+		expect(statusBtn.getAttribute('title')).toContain('第 1 次重连（指数退避）'); // i18n-keep
 
 		fail = false;
 		fireEvent.click(statusBtn);
@@ -118,7 +118,7 @@ describe('TopBar（invoke 模式）', () => {
 		});
 	});
 
-	it('重试失败记录错误日志', async () => {
+	it('logs an error when the retry fails', async () => {
 		const { connection, logs, render, screen, fireEvent, waitFor, TopBar } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') throw new Error('down');
 			return {};
@@ -126,9 +126,9 @@ describe('TopBar（invoke 模式）', () => {
 		await expect(connection.connect()).rejects.toThrow('down');
 
 		render(TopBar);
-		fireEvent.click(screen.getByText('连接错误'));
+		fireEvent.click(screen.getByText('连接错误')); // i18n-keep
 		await waitFor(() => {
-			expect(get(logs).some(e => e.type === 'error' && e.message.includes('重连失败'))).toBe(true);
+			expect(get(logs).some(e => e.type === 'error' && e.message.includes('重连失败'))).toBe(true); // i18n-keep
 		});
 	});
 });

@@ -8,9 +8,10 @@ import { scripts, type ScriptInfo } from '$lib/stores/scripts';
 import { scriptFiles } from '$lib/stores/script-files';
 
 /**
- * scripts 页第四组：暂停/恢复/重启操作链、路径边界（无目录/空路径）、
- * error 状态样式、零大小脚本的 size 隐藏。
- * 批量操作与文件管理见 scripts-page-2 / scripts-page-3。
+ * Scripts page, group 4: pause/resume/restart operation chain, path edges
+ * (no directory / empty path), error-state styling, hiding size for
+ * zero-size scripts. Bulk operations and file management are in
+ * scripts-page-2 / scripts-page-3.
  */
 
 function makeScript(id: string, state: ScriptInfo['state'], extra: Partial<ScriptInfo> = {}): ScriptInfo {
@@ -44,51 +45,51 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('scripts 页：暂停/恢复/重启链', () => {
-	it('运行中脚本可暂停，暂停后可恢复与重启', async () => {
+describe('Scripts page: pause/resume/restart chain', () => {
+	it('a running script can be paused, then resumed and restarted', async () => {
 		scripts.set([makeScript('run', 'running')]);
 		render(Page);
 
-		// 暂停（success 日志 + 状态切换）
-		await fireEvent.click(within(itemOf('run.lua')).getByRole('button', { name: '暂停' }));
+		// pause (success log + state change)
+		await fireEvent.click(within(itemOf('run.lua')).getByRole('button', { name: '暂停' })); // i18n-keep: rendered button label from src/routes/scripts/+page.svelte
 		await waitFor(() => {
-			expect(get(logs).some(e => e.type === 'success' && e.message === '已暂停脚本: run.lua')).toBe(true);
+			expect(get(logs).some(e => e.type === 'success' && e.message === '已暂停脚本: run.lua')).toBe(true); // i18n-keep: log message produced by src/routes/scripts/+page.svelte
 		});
 		await waitFor(() => {
 			expect(get(scripts)[0].state).toBe('paused');
 		});
 
-		// 恢复
-		await fireEvent.click(within(itemOf('run.lua')).getByRole('button', { name: '恢复' }));
+		// resume
+		await fireEvent.click(within(itemOf('run.lua')).getByRole('button', { name: '恢复' })); // i18n-keep
 		await waitFor(() => {
-			expect(get(logs).some(e => e.type === 'success' && e.message === '已恢复脚本: run.lua')).toBe(true);
+			expect(get(logs).some(e => e.type === 'success' && e.message === '已恢复脚本: run.lua')).toBe(true); // i18n-keep
 		});
 
-		// 重启（running 条目直接支持）
-		await fireEvent.click(within(itemOf('run.lua')).getByRole('button', { name: '重启' }));
+		// restart (directly supported for running entries)
+		await fireEvent.click(within(itemOf('run.lua')).getByRole('button', { name: '重启' })); // i18n-keep
 		await waitFor(() => {
-			expect(get(logs).some(e => e.type === 'success' && e.message === '已重启脚本: run.lua')).toBe(true);
+			expect(get(logs).some(e => e.type === 'success' && e.message === '已重启脚本: run.lua')).toBe(true); // i18n-keep
 		});
 		expect(get(scripts)[0].state).toBe('running');
 	});
 });
 
-describe('scripts 页：路径与状态渲染边界', () => {
-	it('无目录路径的父目录显示为当前目录（.）', async () => {
+describe('Scripts page: path and state rendering edges', () => {
+	it('a path with no directory shows the current directory (.) as the parent', async () => {
 		scripts.set([{ ...makeScript('flat', 'stopped'), path: 'flat.lua' }]);
 		render(Page);
-		// parentPath('flat.lua') = '.' → meta 显示 ./flat.lua
+		// parentPath('flat.lua') = '.' → meta shows ./flat.lua
 		expect(screen.getByText('./flat.lua')).toBeInTheDocument();
 	});
 
-	it('空路径脚本显示 ./ 与 ID', async () => {
+	it('an empty-path script shows ./ and the ID', async () => {
 		scripts.set([{ ...makeScript('nop', 'stopped'), path: '', name: 'nop' }]);
 		render(Page);
 		expect(screen.getByText('./')).toBeInTheDocument();
 		expect(screen.getByText('ID nop')).toBeInTheDocument();
 	});
 
-	it('error 状态脚本带 error 样式，size 为 0 时不显示体积', async () => {
+	it('error-state scripts get the error style; size 0 hides the volume', async () => {
 		scripts.set([
 			makeScript('bad', 'error', { error: 'boom', size: 0 }),
 			makeScript('ok', 'stopped'),
@@ -98,7 +99,7 @@ describe('scripts 页：路径与状态渲染边界', () => {
 		const badItem = itemOf('bad.lua');
 		expect(badItem.className).toContain('error');
 		expect(within(badItem).getByText('boom')).toBeInTheDocument();
-		// size 0：无体积文本；正常脚本显示 1.0 KB
+		// size 0: no volume text; a normal script shows 1.0 KB
 		expect(within(badItem).queryByText(/KB/)).not.toBeInTheDocument();
 		expect(within(itemOf('ok.lua')).getByText(/1\.0 KB/)).toBeInTheDocument();
 	});

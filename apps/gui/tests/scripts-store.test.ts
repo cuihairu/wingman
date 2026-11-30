@@ -5,7 +5,7 @@ type ScriptsStore = Awaited<typeof import('$lib/stores/scripts')>['scripts'];
 
 const INVOKE_KEY = '__TAURI_INVOKE__';
 
-/// 构造 runtime 侧原始脚本对象（未经规范化）
+/// Build a raw script object from the runtime side (not normalized)
 function raw(id: string, state = 'stopped', extra: Record<string, unknown> = {}) {
 	return {
 		id,
@@ -19,14 +19,14 @@ function raw(id: string, state = 'stopped', extra: Record<string, unknown> = {})
 	};
 }
 
-/// 重新加载 store 模块，保证 __TAURI_INVOKE__ 在模块求值时生效
+/// Reload the store module so __TAURI_INVOKE__ takes effect at module evaluation
 async function freshStore(): Promise<ScriptsStore> {
 	vi.resetModules();
 	const mod = await import('$lib/stores/scripts');
 	return mod.scripts;
 }
 
-describe('scripts store（dev 模式，无 __TAURI_INVOKE__）', () => {
+describe('scripts store (dev mode, no __TAURI_INVOKE__)', () => {
 	let store: ScriptsStore;
 
 	beforeEach(async () => {
@@ -34,8 +34,8 @@ describe('scripts store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		store = await freshStore();
 	});
 
-	describe('set() 规范化', () => {
-		it('未知/缺失 state 回退 unknown，is_running 由 state 派生而非信任输入', () => {
+	describe('set() normalization', () => {
+		it('unknown/missing state falls back to unknown; is_running derives from state rather than trusting input', () => {
 			store.set([
 				raw('a', 'RUNNING', { is_running: false }),
 				raw('b', 'bogus', { is_running: true }),
@@ -55,14 +55,14 @@ describe('scripts store（dev 模式，无 __TAURI_INVOKE__）', () => {
 			});
 		});
 
-		it('name 缺失时回退 path，loaded_at 兼容 loadedAt 驼峰命名', () => {
+		it('name falls back to path when missing; loaded_at accepts the camelCase loadedAt', () => {
 			store.set([{ id: 'x', path: 'scripts/x.lua', state: 'stopped', loadedAt: 456 }]);
 			expect(get(store)[0]).toMatchObject({ name: 'scripts/x.lua', loaded_at: 456 });
 		});
 	});
 
-	describe('生命周期操作（本地状态切换）', () => {
-		it('start/pause/resume/restart/stop 切换状态并同步派生 is_running', async () => {
+	describe('lifecycle operations (local state toggling)', () => {
+		it('start/pause/resume/restart/stop toggle state and sync derived is_running', async () => {
 			store.set([raw('a', 'stopped')]);
 
 			await store.start('a');
@@ -81,21 +81,21 @@ describe('scripts store（dev 模式，无 __TAURI_INVOKE__）', () => {
 			expect(get(store)[0]).toMatchObject({ state: 'stopped', is_running: false });
 		});
 
-		it('unload 从列表中移除脚本', async () => {
+		it('unload removes the script from the list', async () => {
 			store.set([raw('a'), raw('b')]);
 			await store.unload('a');
 			expect(get(store).map(s => s.id)).toEqual(['b']);
 		});
 
-		it('操作未加载的 id 不影响其它脚本', async () => {
+		it('operating on an unloaded id leaves other scripts untouched', async () => {
 			store.set([raw('a', 'running')]);
 			await store.pause('missing');
 			expect(get(store)[0].state).toBe('running');
 		});
 	});
 
-	describe('批量操作（页面 bulkOp 的 store 侧语义）', () => {
-		it('批量暂停：仅 running 脚本被暂停', async () => {
+	describe('bulk operations (store-side semantics of page bulkOp)', () => {
+		it('bulk pause: only running scripts are paused', async () => {
 			store.set([
 				raw('r1', 'running'),
 				raw('r2', 'running'),
@@ -113,7 +113,7 @@ describe('scripts store（dev 模式，无 __TAURI_INVOKE__）', () => {
 			});
 		});
 
-		it('批量恢复：仅 paused 脚本恢复运行', async () => {
+		it('bulk resume: only paused scripts resume running', async () => {
 			store.set([
 				raw('p1', 'paused'),
 				raw('p2', 'paused'),
@@ -126,7 +126,7 @@ describe('scripts store（dev 模式，无 __TAURI_INVOKE__）', () => {
 			expect(get(store).filter(x => x.state === 'running').map(x => x.id)).toEqual(['p1', 'p2']);
 		});
 
-		it('批量停止：running 与 paused 全部停止，其余不动', async () => {
+		it('bulk stop: all running and paused scripts stop, others untouched', async () => {
 			store.set([
 				raw('r', 'running'),
 				raw('p', 'paused'),
@@ -143,8 +143,8 @@ describe('scripts store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		});
 	});
 
-	describe('applyState（runtime script.state_changed 事件联动）', () => {
-		it('匹配 id 时更新状态、派生 is_running 并返回 true', () => {
+	describe('applyState (runtime script.state_changed event sync)', () => {
+		it('on an id match, updates state, derives is_running and returns true', () => {
 			store.set([raw('a', 'running')]);
 			expect(store.applyState('a', 'paused')).toBe(true);
 			expect(get(store)[0]).toMatchObject({ state: 'paused', is_running: false });
@@ -152,7 +152,7 @@ describe('scripts store（dev 模式，无 __TAURI_INVOKE__）', () => {
 			expect(get(store)[0]).toMatchObject({ state: 'running', is_running: true });
 		});
 
-		it('事件携带 error 时更新错误信息，未携带时保留原值', () => {
+		it('updates the error message when the event carries error; otherwise keeps the old value', () => {
 			store.set([raw('a', 'running')]);
 			store.applyState('a', 'error', 'boom');
 			expect(get(store)[0].error).toBe('boom');
@@ -160,13 +160,13 @@ describe('scripts store（dev 模式，无 __TAURI_INVOKE__）', () => {
 			expect(get(store)[0].error).toBe('boom');
 		});
 
-		it('id 不匹配（事件先于列表加载）返回 false 且不改动列表', () => {
+		it('on an id mismatch (event before list load) returns false and does not mutate the list', () => {
 			store.set([raw('a', 'running')]);
 			expect(store.applyState('ghost', 'paused')).toBe(false);
 			expect(get(store)[0].state).toBe('running');
 		});
 
-		it('非法/未知状态字符串被忽略', () => {
+		it('invalid/unknown state strings are ignored', () => {
 			store.set([raw('a', 'running')]);
 			expect(store.applyState('a', 'exploded')).toBe(false);
 			expect(store.applyState('a', '')).toBe(false);
@@ -175,7 +175,7 @@ describe('scripts store（dev 模式，无 __TAURI_INVOKE__）', () => {
 	});
 });
 
-describe('scripts store（invoke 模式，mock __TAURI_INVOKE__）', () => {
+describe('scripts store (invoke mode, mock __TAURI_INVOKE__)', () => {
 	let store: ScriptsStore;
 	let invokeMock: ReturnType<typeof vi.fn>;
 
@@ -189,7 +189,7 @@ describe('scripts store（invoke 模式，mock __TAURI_INVOKE__）', () => {
 		delete (window as any)[INVOKE_KEY];
 	});
 
-	/// 模拟 runtime 后端：get_scripts 返回 list，其余命令记录后返回 null
+	/// Simulate the runtime backend: get_scripts returns list; other commands are recorded and return null
 	function mockBackend(list: () => any[]) {
 		invokeMock.mockImplementation(async (cmd: string) => {
 			if (cmd === 'get_scripts') return list();
@@ -197,14 +197,14 @@ describe('scripts store（invoke 模式，mock __TAURI_INVOKE__）', () => {
 		});
 	}
 
-	it('load() 调用 get_scripts 并规范化结果', async () => {
+	it('load() calls get_scripts and normalizes the result', async () => {
 		mockBackend(() => [raw('a', 'running'), raw('b', 'bogus')]);
 		await store.load();
 		expect(invokeMock).toHaveBeenCalledWith('get_scripts');
 		expect(get(store).map(s => s.state)).toEqual(['running', 'unknown']);
 	});
 
-	it('load() 失败时静默忽略并保持现有列表', async () => {
+	it('load() silently ignores failure and keeps the existing list', async () => {
 		invokeMock.mockRejectedValue(new Error('ipc down'));
 		store.set([raw('a', 'running')]);
 		await expect(store.load()).resolves.toBeUndefined();
@@ -212,14 +212,14 @@ describe('scripts store（invoke 模式，mock __TAURI_INVOKE__）', () => {
 		expect(get(store)[0].state).toBe('running');
 	});
 
-	it('start 传递 id 与 path 并在成功后刷新列表', async () => {
+	it('start passes id and path and refreshes the list on success', async () => {
 		mockBackend(() => [raw('a', 'running')]);
 		await store.start('a', 'scripts/a.lua');
 		expect(invokeMock).toHaveBeenCalledWith('start_script', { id: 'a', path: 'scripts/a.lua' });
 		expect(get(store)[0].state).toBe('running');
 	});
 
-	it('pause/resume/restart 传递 scriptId 并刷新列表', async () => {
+	it('pause/resume/restart pass scriptId and refresh the list', async () => {
 		let state = 'running';
 		invokeMock.mockImplementation(async (cmd: string) => {
 			if (cmd === 'get_scripts') return [raw('a', state)];
@@ -241,7 +241,7 @@ describe('scripts store（invoke 模式，mock __TAURI_INVOKE__）', () => {
 		expect(get(store)[0].state).toBe('running');
 	});
 
-	it('stop 传递 scriptId 并刷新列表', async () => {
+	it('stop passes scriptId and refreshes the list', async () => {
 		let state = 'running';
 		invokeMock.mockImplementation(async (cmd: string) => {
 			if (cmd === 'get_scripts') return [raw('a', state)];
@@ -253,14 +253,14 @@ describe('scripts store（invoke 模式，mock __TAURI_INVOKE__）', () => {
 		expect(get(store)[0]).toMatchObject({ state: 'stopped', is_running: false });
 	});
 
-	it('unload 传递 scriptId 并刷新列表', async () => {
+	it('unload passes scriptId and refreshes the list', async () => {
 		mockBackend(() => []);
 		await store.unload('a');
 		expect(invokeMock).toHaveBeenCalledWith('unload_script', { scriptId: 'a' });
 		expect(get(store)).toHaveLength(0);
 	});
 
-	it('操作失败时向上抛出且不刷新列表', async () => {
+	it('operation failure propagates upward without refreshing the list', async () => {
 		invokeMock.mockImplementation(async (cmd: string) => {
 			if (cmd === 'pause_script') throw new Error('runtime error');
 			return [raw('a', 'running')];
@@ -269,14 +269,14 @@ describe('scripts store（invoke 模式，mock __TAURI_INVOKE__）', () => {
 		expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'get_scripts')).toHaveLength(0);
 	});
 
-	it('批量停止：对每个活跃脚本调用 stop_script 并重新拉取', async () => {
+	it('bulk stop: calls stop_script for every active script and refetches', async () => {
 		const backend = [raw('r', 'running'), raw('p', 'paused'), raw('s', 'stopped')];
 		mockBackend(() => backend);
 		await store.load();
 
 		const targets = get(store).filter(s => s.state === 'running' || s.state === 'paused');
 		for (const s of targets) {
-			/// 先模拟 runtime 侧状态变更，stop 内部的 load() 才能读到新状态
+			/// Simulate the runtime-side state change first so stop's internal load() sees the new state
 			const idx = backend.findIndex(x => x.id === s.id);
 			backend[idx] = { ...backend[idx], state: 'stopped' };
 			await store.stop(s.id);

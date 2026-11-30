@@ -8,8 +8,9 @@ import { scripts, type ScriptInfo } from '$lib/stores/scripts';
 import { scriptFiles } from '$lib/stores/script-files';
 
 /**
- * scripts 页第三组：运行时长秒档与零值、列表启动/卸载操作、目录条目点击守卫。
- * 运行时长档位/批量操作/文件管理见 scripts-page-2.test.ts。
+ * Scripts page, group 3: uptime seconds tier and zero value, list
+ * start/unload operations, dir entry click guard. Uptime tiers, bulk
+ * operations and file management are in scripts-page-2.test.ts.
  */
 
 function makeScript(id: string, state: ScriptInfo['state'], extra: Partial<ScriptInfo> = {}): ScriptInfo {
@@ -47,8 +48,8 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('scripts 页：运行时长边界', () => {
-	it('秒档显示 Ns，loaded_at 为 0 时时长占位为 -', async () => {
+describe('Scripts page: uptime boundaries', () => {
+	it('seconds tier shows Ns; loaded_at of 0 shows -', async () => {
 		scripts.set([
 			makeScript('secs', 'running', { loaded_at: Date.now() - 5_000 }),
 			makeScript('zero', 'running', { loaded_at: 0 }),
@@ -57,39 +58,39 @@ describe('scripts 页：运行时长边界', () => {
 
 		const secsItem = itemOf('secs.lua');
 		const zeroItem = itemOf('zero.lua');
-		// 5s 内（页面 nowTick 每秒推进，边界内取整为 4-5s）
+		// within 5s (the page's nowTick advances each second, rounds to 4-5s at the boundary)
 		expect(within(secsItem).getByText(/^⏱ /).textContent).toMatch(/^⏱ [1-9]s$/);
-		// loaded_at=0 → scriptUptime 兜底返回 '-'
+		// loaded_at=0 → scriptUptime falls back to '-'
 		expect(within(zeroItem).getByText(/^⏱ /).textContent).toBe('⏱ -');
 	});
 });
 
-describe('scripts 页：单条目操作', () => {
-	it('停止条目的启动操作成功并停止条目的卸载操作', async () => {
+describe('Scripts page: single-entry operations', () => {
+	it('start operation on a stopped entry succeeds; unload operation works', async () => {
 		scripts.set([makeScript('idle', 'stopped')]);
 		render(Page);
 
-		await fireEvent.click(within(itemOf('idle.lua')).getByRole('button', { name: '启动' }));
+		await fireEvent.click(within(itemOf('idle.lua')).getByRole('button', { name: '启动' })); // i18n-keep: rendered button label from src/routes/scripts/+page.svelte
 		await waitFor(() => {
-			expect(logMessages().some(m => m === '已启动脚本: idle.lua')).toBe(true);
+			expect(logMessages().some(m => m === '已启动脚本: idle.lua')).toBe(true); // i18n-keep: log message produced by src/routes/scripts/+page.svelte
 		});
 		expect(get(scripts)[0].state).toBe('running');
 
-		// 运行中条目支持停止后卸载
-		await fireEvent.click(within(itemOf('idle.lua')).getByRole('button', { name: '停止' }));
+		// a running entry can be stopped then unloaded
+		await fireEvent.click(within(itemOf('idle.lua')).getByRole('button', { name: '停止' })); // i18n-keep
 		await waitFor(() => {
-			expect(logMessages().some(m => m === '已停止脚本: idle.lua')).toBe(true);
+			expect(logMessages().some(m => m === '已停止脚本: idle.lua')).toBe(true); // i18n-keep
 		});
-		await fireEvent.click(within(itemOf('idle.lua')).getByRole('button', { name: '卸载' }));
+		await fireEvent.click(within(itemOf('idle.lua')).getByRole('button', { name: '卸载' })); // i18n-keep
 		await waitFor(() => {
-			expect(logMessages().some(m => m === '已卸载脚本: idle.lua')).toBe(true);
+			expect(logMessages().some(m => m === '已卸载脚本: idle.lua')).toBe(true); // i18n-keep
 		});
 		expect(get(scripts)).toHaveLength(0);
 	});
 });
 
-describe('scripts 页：文件管理守卫', () => {
-	it('目录条目点击不进入预览', async () => {
+describe('Scripts page: file management guard', () => {
+	it('clicking a directory entry does not enter preview', async () => {
 		render(Page);
 		scriptFiles.set([
 			{ path: 'pack', name: 'pack', is_dir: true, size: 0, modified: Date.now() },
@@ -101,7 +102,7 @@ describe('scripts 页：文件管理守卫', () => {
 
 		await fireEvent.click(screen.getByText('pack', { selector: '.file-name' }));
 		await new Promise(r => setTimeout(r, 50));
-		// 目录不触发读取：预览仍为空态
-		expect(screen.getByText('未选择文件')).toBeInTheDocument();
+		// the directory does not trigger a read: the preview stays in the empty state
+		expect(screen.getByText('未选择文件')).toBeInTheDocument(); // i18n-keep: rendered empty-state text from src/routes/scripts/+page.svelte
 	});
 });

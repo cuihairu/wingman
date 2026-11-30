@@ -3,11 +3,11 @@ import { get } from 'svelte/store';
 import { logs } from '$lib/stores/logs';
 import { scriptFiles, type ScriptFileEntry } from '$lib/stores/script-files';
 
-/** stores 第二组：logs 时间戳边界、script-files dev 写入路径、connection 非错误对象消息 */
+/** Stores group 2: log timestamp boundaries, script-files dev write path, connection non-Error message */
 
 const TIME_RE = /^\[\d{2}:\d{2}:\d{2}\]$/;
 
-/// scriptFiles 为复合 store（subscribe.entries 等分片），手动快照读取
+/// scriptFiles is a composite store (subscribe.entries and other slices), so read a manual snapshot
 function entriesOf(): ScriptFileEntry[] {
 	let list: ScriptFileEntry[] = [];
 	const unsub = (scriptFiles.subscribe as any).entries((state: ScriptFileEntry[]) => {
@@ -26,32 +26,32 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('logs.addRuntime 时间戳边界', () => {
-	it('ts 省略时取当前时间', () => {
-		logs.addRuntime('rt-事件');
+describe('logs.addRuntime timestamp boundaries', () => {
+	it('uses the current time when ts is omitted', () => {
+		logs.addRuntime('rt-event');
 		const entries = get(logs);
 		expect(entries).toHaveLength(1);
 		expect(entries[0].source).toBe('runtime');
 		expect(entries[0].time).toMatch(TIME_RE);
 	});
 
-	it('ts 为 Infinity（Date 无效）时回退当前时间', () => {
-		logs.addRuntime('无效时间戳', 'info', Infinity);
+	it('falls back to the current time when ts is Infinity (invalid Date)', () => {
+		logs.addRuntime('InvalidTimestamp', 'info', Infinity);
 		const entry = get(logs).at(-1)!;
-		expect(entry.message).toBe('无效时间戳');
+		expect(entry.message).toBe('InvalidTimestamp');
 		expect(entry.time).toMatch(TIME_RE);
 	});
 
-	it('ts 正常时格式化为该时刻的时间', () => {
-		// 固定时刻 12:34:56（本地时区）
+	it('formats a valid ts as the time of that instant', () => {
+		// Fixed instant 12:34:56 (local time zone)
 		const fixed = new Date(2026, 0, 1, 12, 34, 56).getTime();
-		logs.addRuntime('固定时刻', 'info', fixed);
+		logs.addRuntime('FixedTimestamp', 'info', fixed);
 		expect(get(logs).at(-1)!.time).toBe('[12:34:56]');
 	});
 });
 
-describe('script-files dev 写入路径', () => {
-	it('create 已存在路径不产生重复条目', async () => {
+describe('script-files dev write path', () => {
+	it('adds no duplicate entry when create targets an existing path', async () => {
 		await scriptFiles.load();
 		const before = entriesOf();
 		expect(before.length).toBeGreaterThan(0);
@@ -62,7 +62,7 @@ describe('script-files dev 写入路径', () => {
 		expect(after.filter(e => e.path === 'scripts/example.lua')).toHaveLength(1);
 	});
 
-	it('write 新路径在 dev 列表追加条目', async () => {
+	it('appends an entry to the dev list when writing a new path', async () => {
 		await scriptFiles.load();
 		const before = entriesOf();
 
@@ -73,8 +73,8 @@ describe('script-files dev 写入路径', () => {
 	});
 });
 
-describe('connection 非错误对象的错误消息（invoke 模式）', () => {
-	it('connect_ipc 抛出字符串时错误面板显示 String 形式', async () => {
+describe('connection error message from a non-Error object (invoke mode)', () => {
+	it('shows the string form in the error panel when connect_ipc throws a string', async () => {
 		vi.resetModules();
 		(window as any).__TAURI_INVOKE__ = vi.fn((cmd: string) => {
 			if (cmd === 'connect_ipc') throw 'dial unix: raw failure';

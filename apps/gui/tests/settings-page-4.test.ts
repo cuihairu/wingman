@@ -8,26 +8,26 @@ import { logs } from '$lib/stores/logs';
 import { profiles, type GameProfile } from '$lib/stores/profiles';
 
 /**
- * 设置页第四组：远程链路状态 switch 全类型、编辑面板非空集合渲染、
- * 日志级别切换写路径。
- * 编辑面板空态见 settings-page.test.ts，invoke 状态分支见 settings-invoke。
+ * Settings page group 4: every remote-link state switch branch, non-empty editor collections,
+ * and the log-level switch write path.
+ * See settings-page.test.ts for the empty editor state, settings-invoke for invoke state branches.
  */
 
 function fullProfile(id: string, extra: Partial<GameProfile> = {}): GameProfile {
 	return {
 		id,
-		name: `配置${id}`,
+		name: `Profile ${id}`,
 		version: '1.0',
-		description: '演示描述',
+		description: 'Demo description',
 		window: { title: '', className: '', processName: '', exactMatch: false, fullscreen: false },
 		colors: [
-			{ name: '血条红', r: 255, g: 0, b: 0, tolerance: 12 },
-			{ name: '魔法蓝', r: 0, g: 120, b: 255, tolerance: 8 },
+			{ name: 'HealthBarRed', r: 255, g: 0, b: 0, tolerance: 12 },
+			{ name: 'ManaBlue', r: 0, g: 120, b: 255, tolerance: 8 },
 		],
-		images: [{ name: '主界面 logo', path: 'images/logo.png' }],
+		images: [{ name: 'MainMenuLogo', path: 'images/logo.png' }],
 		triggers: [
-			{ name: '回血', type: 'color_found', enabled: true },
-			{ name: '报警', type: 'pixel_changed', enabled: false },
+			{ name: 'Heal', type: 'color_found', enabled: true },
+			{ name: 'Alert', type: 'pixel_changed', enabled: false },
 		],
 		scripts: [{ name: 'farm', path: 'scripts/farm.lua' }],
 		hotkeys: { start: ['F5'], stop: ['F6'], pause: ['F7'], emergencyStop: ['F12'] },
@@ -48,50 +48,50 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('设置页：远程链路状态视图', () => {
+describe('Settings page: remote-link status view', () => {
 	it.each([
-		['connected', '已连接'],
-		['connecting', '连接中'],
-		['reconnecting', '重连中'],
-		['error', '连接错误'],
-		['disconnected', '未连接'],
-	])('远程状态 %s 显示 %s', async (state, text) => {
+		['connected', '已连接'], // i18n-keep
+		['connecting', '连接中'], // i18n-keep
+		['reconnecting', '重连中'], // i18n-keep
+		['error', '连接错误'], // i18n-keep
+		['disconnected', '未连接'], // i18n-keep
+	])('remote state %s renders %s', async (state, text) => {
 		connection.setRemoteState(state as any, '');
 		render(Page);
-		expect(screen.getByText(new RegExp(`远程链路: ${text}`))).toBeInTheDocument();
+		expect(screen.getByText(new RegExp(`远程链路: ${text}`))).toBeInTheDocument(); // i18n-keep
 	});
 });
 
-describe('设置页：编辑面板非空集合', () => {
-	it('颜色/图像/触发器/脚本配置逐项渲染', async () => {
+describe('Settings page: non-empty editor collections', () => {
+	it('renders colors, images, triggers, and scripts item by item', async () => {
 		await profiles.importFromJson(JSON.stringify(fullProfile('rich')));
 		render(Page);
-		await fireEvent.click(screen.getByText('配置rich'));
+		await fireEvent.click(screen.getByText('Profile rich'));
 		await waitFor(() => {
-			expect(screen.getByText('编辑: 配置rich')).toBeInTheDocument();
+			expect(screen.getByText('编辑: Profile rich')).toBeInTheDocument(); // i18n-keep
 		});
 
-		// 颜色：名称 + 容差
-		expect(screen.getByText('血条红')).toBeInTheDocument();
-		expect(screen.getByText('魔法蓝')).toBeInTheDocument();
-		expect(screen.getByText('容差 12')).toBeInTheDocument();
+		// Colors: name + tolerance
+		expect(screen.getByText('HealthBarRed')).toBeInTheDocument();
+		expect(screen.getByText('ManaBlue')).toBeInTheDocument();
+		expect(screen.getByText('容差 12')).toBeInTheDocument(); // i18n-keep
 
-		// 图像：名称 + 路径
-		expect(screen.getByText('主界面 logo')).toBeInTheDocument();
+		// Images: name + path
+		expect(screen.getByText('MainMenuLogo')).toBeInTheDocument();
 		expect(screen.getByText('images/logo.png')).toBeInTheDocument();
 
-		// 触发器：启用/禁用两侧（item-detail 显示 type 字段）
-		expect(screen.getByText(/color_found · 启用/)).toBeInTheDocument();
-		expect(screen.getByText(/pixel_changed · 禁用/)).toBeInTheDocument();
+		// Triggers: both enabled and disabled sides (item-detail shows the type field)
+		expect(screen.getByText(/color_found · 启用/)).toBeInTheDocument(); // i18n-keep
+		expect(screen.getByText(/pixel_changed · 禁用/)).toBeInTheDocument(); // i18n-keep
 
-		// 脚本（非空集合渲染，无空态提示）
-		expect(screen.queryByText('暂无脚本')).not.toBeInTheDocument();
+		// Scripts (non-empty collection renders, no empty-state hint)
+		expect(screen.queryByText('暂无脚本')).not.toBeInTheDocument(); // i18n-keep
 		expect(screen.getByText('farm')).toBeInTheDocument();
 	});
 });
 
-describe('设置页：日志级别切换', () => {
-	it('切换 select 更新 settings.logLevel', async () => {
+describe('Settings page: log-level switch', () => {
+	it('updates settings.logLevel when the select changes', async () => {
 		render(Page);
 		const select = screen.getByDisplayValue('info') as HTMLSelectElement;
 		await fireEvent.change(select, { target: { value: 'warn' } });
