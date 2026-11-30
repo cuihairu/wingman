@@ -1,5 +1,5 @@
-// system.* RPC handlers（runtime 版）——原 lib/wingman stub 版已删除，
-// system.getStatus/getVersion 由 registerRuntimeSystemHandlers 统一提供。
+// system.* RPC handlers (runtime edition) - the old lib/wingman stub is gone;
+// system.getStatus/getVersion are now provided uniformly by registerRuntimeSystemHandlers.
 #include "wingman/runtime/rpc/system_handler.hpp"
 #include "wingman/runtime/standalone_mode.hpp"
 #include "wingman/rpc/rpc_dispatcher.hpp"
@@ -38,7 +38,7 @@ TEST_F(SystemHandlerTest, GetStatusReportsIdleRuntime) {
     EXPECT_TRUE(result.contains("uptime"));
     EXPECT_EQ(result["runningScripts"], 0u);
     EXPECT_FALSE(result["paused"].get<bool>());
-    // 未注入 providers 时的回退值（禁用/未知）
+    // Fallback values when no providers are injected (disabled/unknown)
     EXPECT_EQ(result["remoteState"], "disabled");
     EXPECT_FALSE(result["remoteConnected"].get<bool>());
     EXPECT_EQ(result["mode"], 0);

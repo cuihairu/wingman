@@ -1,6 +1,6 @@
-// 自动更新客户端核心测试（ROADMAP M8.1）：版本比较与 Go 服务端同口径、
-// manifest 解析、文件 sha256 校验；file:// 端到端（拉 manifest + 下载制品）
-// 只在 WINGMAN_HAS_CURL 构建编译（与 wingman 库同条件，见 tests CMake）。
+// Auto-update client core tests (ROADMAP M8.1): version comparison aligned with the Go server,
+// manifest parsing, file sha256 verification; file:// end-to-end (fetch manifest + download artifact)
+// compiled only with WINGMAN_HAS_CURL (same condition as the wingman library, see tests CMake).
 #include <gtest/gtest.h>
 
 #include "wingman/crypt.hpp"
@@ -16,7 +16,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// 字段形状对齐服务端 HandleLatest 响应体
+// Field shape aligned with the server HandleLatest response body
 std::string makeLatestBody(const std::string& version, const std::string& sha) {
     return std::string(R"({"success":true,"manifest":{"version":")" + version +
                        R"(","url":"/api/v1/update/download/1","sha256":")" + sha +
@@ -30,7 +30,7 @@ void writeFile(const fs::path& path, const std::string& content) {
     out << content;
 }
 
-// file:// 三斜杠形式（Windows 盘符路径 file:///C:/... 与 POSIX file:///... 通吃）
+// file:// triple-slash form (Windows drive path file:///C:/... and POSIX file:///... both work)
 std::string fileUrlOf(const fs::path& path) {
     const std::string s = path.string();
     return (s.front() == '/') ? "file://" + s : "file:///" + s;
@@ -64,23 +64,23 @@ TEST(UpdateVersionCompare, NumericOrdering) {
 }
 
 TEST(UpdateVersionCompare, PrereleaseRules) {
-    // 同三元组：正式版 > 预发布；预发布后缀字典序
+    // Same triplet: release > prerelease; prerelease suffixes compared lexicographically
     EXPECT_GT(wingman::compareUpdateVersions("2.0.0", "2.0.0-beta.1"), 0);
     EXPECT_LT(wingman::compareUpdateVersions("2.0.0-beta.1", "2.0.0"), 0);
     EXPECT_GT(wingman::compareUpdateVersions("2.0.0-beta.2", "2.0.0-beta.1"), 0);
     EXPECT_EQ(wingman::compareUpdateVersions("2.0.0-beta.1", "2.0.0-beta.1"), 0);
-    // 高三元组预发布仍高于低三元组正式版（semver 语义，服务端 Go 同口径）
+    // A higher-triplet prerelease still outranks a lower-triplet release (semver semantics, matching server Go)
     EXPECT_GT(wingman::compareUpdateVersions("2.0.0-beta.1", "1.10.0"), 0);
 }
 
 TEST(UpdateVersionCompare, MetadataIgnored) {
-    // 构建元数据不参与比较（semver §10）
+    // Build metadata is ignored in comparison (semver section 10)
     EXPECT_EQ(wingman::compareUpdateVersions("1.2.3+build.5", "1.2.3"), 0);
     EXPECT_EQ(wingman::compareUpdateVersions("1.2.3+a", "1.2.3+b"), 0);
 }
 
 TEST(UpdateVersionCompare, UnparsableCountsAsZero) {
-    // 三元组解析失败按 0.0.0（发布面由服务端版本号正则守门，这里从宽）
+    // Invalid triplet parsing falls back to 0.0.0 (release surface guarded by server version regex; lenient here)
     EXPECT_GT(wingman::compareUpdateVersions("1.2.3", "not-a-version"), 0);
     EXPECT_GT(wingman::compareUpdateVersions("1.2.3", "1.2"), 0);
     EXPECT_EQ(wingman::compareUpdateVersions("abc", "bad"), 0);
@@ -114,8 +114,8 @@ TEST(UpdateManifestParse, RejectsMalformed) {
     wingman::UpdateManifest m;
     EXPECT_FALSE(wingman::UpdateManifest::parse("", m));
     EXPECT_FALSE(wingman::UpdateManifest::parse("not json", m));
-    EXPECT_FALSE(wingman::UpdateManifest::parse(R"({"success":true})", m));                       // 缺 manifest
-    EXPECT_FALSE(wingman::UpdateManifest::parse(R"({"manifest":{"version":"1.0.0"}})", m));       // 缺 url/sha256
+    EXPECT_FALSE(wingman::UpdateManifest::parse(R"({"success":true})", m));                       // Missing manifest
+    EXPECT_FALSE(wingman::UpdateManifest::parse(R"({"manifest":{"version":"1.0.0"}})", m));       // Missing url/sha256
     EXPECT_FALSE(wingman::UpdateManifest::parse(R"({"manifest":{"version":"","url":"u","sha256":"s"}})", m));
     EXPECT_FALSE(wingman::UpdateManifest::parse(R"({"manifest":{"version":1,"url":"u","sha256":"s"}})", m));
 }
@@ -136,21 +136,21 @@ TEST(UpdateVerifySha256, MatchesAndRejects) {
 
 TEST(UpdateVerifySha256, StreamsBeyondSingleChunk) {
     TempDir dir;
-    // 3MiB > 1MiB 分块缓冲，覆盖多轮 DigestUpdate
+    // 3MiB > 1MiB chunk buffer, covering multiple DigestUpdate rounds
     const std::string big(3 << 20, 'x');
     const fs::path file = dir.path / "big.bin";
     writeFile(file, big);
     EXPECT_TRUE(wingman::verifyFileSha256(file.string(), wingman::crypt::sha256(big)));
 }
 
-// ========== file:// 端到端（需 CURL） ==========
+// ========== file:// end-to-end (requires CURL) ==========
 
 #if defined(WINGMAN_HAS_CURL)
 
 TEST(UpdateTransport, FetchLatestViaFileScheme) {
     TempDir dir;
-    // checkUpdateLatest 固定拼 /api/v1/update/latest（无 query 时），
-    // 用同名空扩展名文件承载响应体
+    // checkUpdateLatest always appends /api/v1/update/latest (without query),
+    // so use a same-named, extensionless file to serve the response body
     const fs::path manifestFile = dir.path / "api" / "v1" / "update" / "latest";
     fs::create_directories(manifestFile.parent_path());
 
@@ -158,14 +158,14 @@ TEST(UpdateTransport, FetchLatestViaFileScheme) {
     const std::string sum = wingman::crypt::sha256(content);
     writeFile(manifestFile, makeLatestBody("1.2.3", sum));
 
-    // 空 channel/platform/arch = 不拼 query，走服务端默认
+    // Empty channel/platform/arch = no query appended, server defaults apply
     wingman::UpdateManifest m;
     EXPECT_TRUE(wingman::checkUpdateLatest(fileUrlOf(dir.path), "", "", "", m));
     EXPECT_EQ(m.version, "1.2.3");
     EXPECT_EQ(m.sha256, sum);
     EXPECT_EQ(m.url, "/api/v1/update/download/1");
 
-    // 源不存在 → false
+    // Missing source -> false
     wingman::UpdateManifest miss;
     EXPECT_FALSE(wingman::checkUpdateLatest(fileUrlOf(dir.path / "no-such-root"), "", "", "", miss));
 }
@@ -182,16 +182,16 @@ TEST(UpdateTransport, DownloadArtifactVerifiesSha) {
     std::ifstream in(dest, std::ios::binary);
     const std::string got((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     EXPECT_EQ(got, content);
-    // 临时 .part 已改名落定，不残留
+    // The temporary .part file was renamed into place; none remains
     EXPECT_FALSE(fs::exists(dest.string() + ".part"));
 
-    // sha256 不匹配 → 拒绝且不留半成品
+    // sha256 mismatch -> rejected with no partial artifact left behind
     const fs::path dest2 = dir.path / "out2" / "setup.exe";
     EXPECT_FALSE(wingman::downloadUpdateArtifact(fileUrlOf(src), dest2.string(), std::string(64, '0')));
     EXPECT_FALSE(fs::exists(dest2));
     EXPECT_FALSE(fs::exists(dest2.string() + ".part"));
 
-    // 源不存在 → false
+    // Missing source -> false
     const fs::path dest3 = dir.path / "out3" / "setup.exe";
     EXPECT_FALSE(wingman::downloadUpdateArtifact(fileUrlOf(dir.path / "missing.bin"), dest3.string(), ""));
     EXPECT_FALSE(fs::exists(dest3));

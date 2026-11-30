@@ -386,20 +386,20 @@ TEST_F(TriggerEngineTest, EnableDisableWithNoTriggers) {
     EXPECT_FALSE(engine->disableTrigger("any"));
 }
 
-// ========== 统一事件源：命中/动作分发到 wingman.event ==========
-// TriggerManager 命中时同步 emit "trigger.fired"，动作执行完 emit
-// "trigger.action"（source "trigger"）。TimeElapsed 触发器走 watchLoop 线程，
-// 断言正向轮询「出现过」，不假设恰一次。
+// ========== Unified event source: hits/actions dispatched to wingman.event ==========
+// TriggerManager synchronously emits "trigger.fired" on a hit and "trigger.action" after an action
+// (source "trigger"). TimeElapsed triggers run on the watchLoop thread; assert positively that
+// an event appeared without assuming exactly one occurrence.
 TEST_F(TriggerTest, FireEmitsUnifiedEvent) {
     TriggerConfig config;
     config.name = "emit_test";
     config.condition.type = TriggerType::TimeElapsed;
     config.condition.interval = 30;
     config.condition.enabled = true;
-    config.cooldown = 0; // 无冷却，尽快命中
+    config.cooldown = 0; // No cooldown, fire as soon as possible
     config.enabled = true;
     config.oneShot = false;
-    // 一个 Log 动作（不依赖输入/外部程序），命中后动作可执行完
+    // A Log action (no input/external program dependency) can complete after a hit
     TriggerActionData logAction;
     logAction.type = BasicTriggerAction::Log;
     logAction.value = "emit_test_action";

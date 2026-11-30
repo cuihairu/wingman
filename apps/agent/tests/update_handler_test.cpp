@@ -1,6 +1,6 @@
-// update.* RPC（本地 IPC only）契约测试：enabled=false 的禁用分支、异步触发
-// 的 started 信封、以及 check/download 经轮询器 worker 线程落地后的状态。
-// 轮询器用注入的假传输驱动，不触网。
+// update.* RPC (local IPC only) contract tests: the enabled=false branch, the started envelope for
+// async triggers, and status after check/download complete on the poller's worker thread.
+// The poller is driven by injected fake transports and never touches the network.
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
@@ -51,7 +51,7 @@ UpdateManifest newerManifest() {
     return m;
 }
 
-// 构造一个注入了假传输、能立即返回 1.1.0 的轮询器（pollOnce 直接用）。
+// Build a poller with an injected fake transport that immediately returns 1.1.0 (usable directly with pollOnce).
 UpdatePoller makePoller(bool withDownload = true) {
     UpdatePollConfig cfg;
     cfg.baseUrl = "http://srv:9527";
@@ -61,7 +61,7 @@ UpdatePoller makePoller(bool withDownload = true) {
     cfg.localVersion = "1.0.0";
     cfg.downloadDir = "/tmp/wingman-update-test";
     cfg.pollIntervalSeconds = 60;
-    // 按值捕获：makePoller 返回后局部 remote 已析构，引用捕获会悬垂
+    // Capture by value: the local remote is destroyed once makePoller returns, so a reference capture would dangle
     UpdateManifest remote = newerManifest();
     cfg.checkFn = [remote](const std::string&, const std::string&, const std::string&,
                            const std::string&, UpdateManifest& out) {
@@ -119,7 +119,7 @@ TEST(UpdateRpcHandler, CheckTriggersAsyncAndSurfacesCandidate) {
 
     const auto started = resultOf(dispatchCall(dispatcher, "update.check"));
     EXPECT_TRUE(started["started"].get<bool>());
-    EXPECT_FALSE(started["status"]["available"].get<bool>());  // 尚未执行完
+    EXPECT_FALSE(started["status"]["available"].get<bool>());  // not finished yet
 
     ASSERT_TRUE(waitForCondition([&poller] { return poller.status().available; }));
     poller.stop();
@@ -156,7 +156,7 @@ TEST(UpdateRpcHandler, DownloadTriggersAsyncAndReportsArtifactPath) {
 }
 
 TEST(UpdateRpcHandler, DisabledPollerStillAnswersWithEnabledFalse) {
-    UpdatePollConfig cfg;  // baseUrl 为空 = 未启用
+    UpdatePollConfig cfg;  // empty baseUrl = disabled
     cfg.localVersion = "1.0.0";
     cfg.downloadDir = "/tmp/wingman-update-test";
     UpdatePoller poller(cfg);
@@ -167,7 +167,7 @@ TEST(UpdateRpcHandler, DisabledPollerStillAnswersWithEnabledFalse) {
     EXPECT_FALSE(status["enabled"].get<bool>());
     EXPECT_EQ(status["lastError"].get<std::string>(), "update endpoint not configured");
 
-    // 未启动的轮询器：check/download 触发不了，仍返回 started=true（请求已受理）
+    // A poller that was never started cannot run check/download, yet it still returns started=true (request accepted)
     const auto check = resultOf(dispatchCall(dispatcher, "update.check"));
     EXPECT_TRUE(check["started"].get<bool>());
     EXPECT_FALSE(check["status"]["available"].get<bool>());

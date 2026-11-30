@@ -1,10 +1,9 @@
-// screenshot.capture RPC 端到端：registerScreenshotHandlers 注册 →
-// dispatcher.dispatch 真请求 → 断言 JPEG data URI 信封。
-// vision 构建（WINGMAN_ENABLE_VISION）走真链路：Screen::capture → BGRA→BGR →
-// imencode(".jpg", 质量 82) → base64；断言 base64 解码首两字节为 JPEG SOI
-// （FF D8）、width/height/region 回显。无 X 环境 GTEST_SKIP（capture 优雅
-// 失败路径，同 platform_x11_test 先例）。无 vision 构建断言降级错误信封
-// （screenshot.capture 不再是「注册了但必失败」的哑路径，行为受回归守卫）。
+// screenshot.capture RPC end-to-end: registerScreenshotHandlers -> real dispatcher.dispatch request ->
+// assert the JPEG data URI envelope. Vision builds (WINGMAN_ENABLE_VISION) take the real path: Screen::capture ->
+// BGRA->BGR -> imencode(".jpg", quality 82) -> base64; asserts the first two decoded bytes are the JPEG SOI
+// marker (FF D8) plus width/height/region echo. Without X, GTEST_SKIP (graceful capture failure, as in
+// platform_x11_test). Non-vision builds assert a degraded error envelope (screenshot.capture is no longer a
+// registered-but-always-failing dummy path; its behavior is guarded by regression tests).
 #include <gtest/gtest.h>
 
 #include "wingman/runtime/rpc/screenshot_handler.hpp"
@@ -17,7 +16,7 @@ using nlohmann::json;
 
 namespace {
 
-// 分发一条 screenshot.capture 请求（指定 region），返回 data 对象
+// Dispatch one screenshot.capture request (with region) and return the data object
 json dispatchCapture(const std::string& rawParams) {
     wingman::rpc::RpcDispatcher dispatcher;
     wingman::rpc::registerScreenshotHandlers(dispatcher);
@@ -46,7 +45,7 @@ TEST(ScreenshotHandlerTest, CaptureReturnsJpegDataUri) {
     const auto image = result.at("image").get<std::string>();
     EXPECT_TRUE(image.starts_with("data:image/jpeg;base64,"));
 
-    // base64 解码后首两字节必须是 JPEG SOI 标记（真编码链路的硬证据）
+    // The first two decoded bytes must be the JPEG SOI marker (hard evidence of the real encoding path)
     const auto bytes = wingman::crypt::base64Decode(
         image.substr(image.find(',') + 1));
     ASSERT_GT(bytes.size(), 100u);
@@ -64,7 +63,7 @@ TEST(ScreenshotHandlerTest, CaptureFullMonitorWhenRegionOmitted) {
         GTEST_SKIP() << "X display unavailable (try: Xvfb :99 & DISPLAY=:99 ctest)";
     }
 
-    // 无 region → 整个主显示器
+    // No region -> the entire primary monitor
     const auto data = dispatchCapture("{}");
     ASSERT_TRUE(data.value("success", false)) << data.dump();
     EXPECT_GT(data.at("result").at("width").get<int>(), 0);
@@ -74,8 +73,8 @@ TEST(ScreenshotHandlerTest, CaptureFullMonitorWhenRegionOmitted) {
 #else // !WINGMAN_ENABLE_VISION
 
 TEST(ScreenshotHandlerTest, CaptureWithoutVisionReturnsErrorEnvelope) {
-    // 无 vision 构建（Linux 默认，未启用 vcpkg vision feature）：注册的
-    // screenshot.capture 必须以明确错误信封降级，而非抛异常/静默
+    // Non-vision builds (Linux default, no vcpkg vision feature enabled): the registered
+    // screenshot.capture must degrade with an explicit error envelope rather than throwing or silently failing
     const auto data = dispatchCapture(
         R"({"region":{"x":0,"y":0,"width":8,"height":8}})");
     EXPECT_FALSE(data.value("success", true));

@@ -1,10 +1,10 @@
-// VisionAi（AI 视觉识别 provider）单元测试：请求构造/响应解析纯函数 +
-// 配置状态机。provider 网络路径依赖真实端点（OpenAI 兼容 / 本地 Ollama），
-// 不在门禁内——locate 仅覆盖未配置分支。
+// VisionAi (AI vision recognition provider) unit tests: request construction / response parsing
+// pure functions + config state machine. Provider network paths depend on real endpoints
+// (OpenAI-compatible / local Ollama) and are outside the gate -- locate only covers the unconfigured branch.
 //
-// 本文件在 WINGMAN_HAS_OPENCV 树编译（tests/CMakeLists.txt 条件段）；
-// stub 构建（无 OpenCV）下 VisionAi::parseLocateResponse 恒返回空 box，
-// 下列解析断言不成立。
+// This file compiles in the WINGMAN_HAS_OPENCV tree (tests/CMakeLists.txt conditional section);
+// in stub builds (no OpenCV) VisionAi::parseLocateResponse always returns an empty box,
+// so the parsing assertions below do not hold.
 
 #include <memory>
 #include <string>
@@ -24,7 +24,7 @@ using wingman::VisionAiConfig;
 using wingman::VisionAiElement;
 using wingman::VisionAiLocalConfig;
 
-// OpenAI 兼容响应外壳：choices[0].message.content 携带模型 JSON 文本。
+// OpenAI-compatible response envelope: choices[0].message.content carries the model JSON text.
 std::string openAiEnvelope(const std::string& content) {
 	return R"({"choices":[{"message":{"role":"assistant","content":)" + content
 	       + R"(}}],"usage":{"total_tokens":42}})";
@@ -48,7 +48,7 @@ TEST_F(VisionAiConfigEnv, SetupAndStatusRoundTrip) {
 
 	EXPECT_TRUE(VisionAi::isConfigured());
 	EXPECT_TRUE(VisionAi::hasApiKey());
-	// config() 打码：明文不出查询接口
+	// config() redacts: plaintext never leaves through the query interface
 	EXPECT_EQ(VisionAi::config().baseUrl, cfg.baseUrl);
 	EXPECT_EQ(VisionAi::config().model, cfg.model);
 	EXPECT_EQ(VisionAi::config().timeoutSeconds, 45);
@@ -68,7 +68,7 @@ TEST_F(VisionAiConfigEnv, SetupOverwriteReplacesWholeConfig) {
 	VisionAiConfig second;
 	second.baseUrl = "http://b/v1";
 	second.model = "m2";
-	VisionAi::setup(second); // 无 key 的整体覆盖 → hasKey 归 false
+	VisionAi::setup(second); // Full overwrite without a key -> hasKey back to false
 	EXPECT_TRUE(VisionAi::isConfigured());
 	EXPECT_FALSE(VisionAi::hasApiKey());
 	EXPECT_EQ(VisionAi::config().model, "m2");
@@ -76,15 +76,15 @@ TEST_F(VisionAiConfigEnv, SetupOverwriteReplacesWholeConfig) {
 
 TEST(VisionAiLocateProtocol, BuildLocateRequestBodyShape) {
 	const std::string body = VisionAi::buildLocateRequestBody(
-	    "qwen2.5-vl:7b", "登录按钮", "QUJD");
+	    "qwen2.5-vl:7b", "登录按钮", "QUJD");  // i18n-keep
 	ASSERT_FALSE(body.empty());
-	// 结构断言：模型名、data URL、目标描述、坐标约定关键词都在请求里
+	// Structural assertions: model name, data URL, target description and coordinate-convention keyword are all in the request
 	EXPECT_NE(body.find("\"model\":\"qwen2.5-vl:7b\""), std::string::npos);
 	EXPECT_NE(body.find("data:image/jpeg;base64,QUJD"), std::string::npos);
-	EXPECT_NE(body.find("登录按钮"), std::string::npos);
+	EXPECT_NE(body.find("登录按钮"), std::string::npos);  // i18n-keep
 	EXPECT_NE(body.find("bbox_2d"), std::string::npos);
 	EXPECT_NE(body.find("\"temperature\":0"), std::string::npos);
-	// 合法 JSON 且 messages 是单条 user 消息（解析侧可回读）
+	// Valid JSON and messages contains a single user message (readable on parse side)
 	auto root = nlohmann::json::parse(body);
 	ASSERT_TRUE(root.contains("messages"));
 	ASSERT_EQ(root["messages"].size(), 1u);
@@ -92,9 +92,9 @@ TEST(VisionAiLocateProtocol, BuildLocateRequestBodyShape) {
 }
 
 TEST(VisionAiLocateProtocol, ParseOpenAiEnvelopeCenterBox) {
-	// 0-1000 归一 [250,200,750,600] → 1000x500 帧像素 [250,100,500,200]
+	// 0-1000 normalized [250,200,750,600] -> 1000x500 frame pixels [250,100,500,200]
 	const std::string resp = openAiEnvelope(
-	    R"("{\"found\":true,\"label\":\"登录\",\"bbox_2d\":[250,200,750,600],\"confidence\":0.87}")");
+	    R"("{\"found\":true,\"label\":\"登录\",\"bbox_2d\":[250,200,750,600],\"confidence\":0.87}")");  // i18n-keep
 	const VisionAiBox box = VisionAi::parseLocateResponse(resp, 1000, 500);
 	ASSERT_TRUE(box.found);
 	EXPECT_EQ(box.x, 250);
@@ -102,12 +102,12 @@ TEST(VisionAiLocateProtocol, ParseOpenAiEnvelopeCenterBox) {
 	EXPECT_EQ(box.w, 500);
 	EXPECT_EQ(box.h, 200);
 	EXPECT_DOUBLE_EQ(box.confidence, 0.87);
-	EXPECT_EQ(box.label, "登录");
+	EXPECT_EQ(box.label, "登录");  // i18n-keep
 	EXPECT_TRUE(VisionAi::lastError().empty());
 }
 
 TEST(VisionAiLocateProtocol, ParsePlainObjectWithoutEnvelope) {
-	// provider 直接回对象（非 OpenAI 包装）也要能解析
+	// Provider returning a raw object (non-OpenAI envelope) also parses
 	const std::string resp =
 	    R"({"found":true,"label":"ok","bbox_2d":[0,0,1000,1000],"confidence":0.5})";
 	const VisionAiBox box = VisionAi::parseLocateResponse(resp, 800, 600);
@@ -121,9 +121,9 @@ TEST(VisionAiLocateProtocol, ParsePlainObjectWithoutEnvelope) {
 TEST(VisionAiLocateProtocol, ParseStripsMarkdownFenceAndProse) {
 	const std::string content =
 	    "```json\n" + std::string(R"({"found":true,"label":"btn","bbox_2d":[100,100,300,300],"confidence":0.9})")
-	    + "\n```\n以上是识别结果。";
-	// content 是模型回的 JSON 文本（含围栏+尾随中文杂文本），dump() 产物是完整
-	// JSON 字符串字面量（自带引号），整体嵌进 envelope 的 "content": 位
+	    + "\n```\n以上是识别结果。";  // i18n-keep
+	// content is the model JSON text (fences + trailing Chinese prose); dump() output is a complete
+	// JSON string literal (with its own quotes), embedded as the envelope "content" value.
 	const std::string payload = nlohmann::json(content).dump();
 	const VisionAiBox box = VisionAi::parseLocateResponse(openAiEnvelope(payload), 1000, 1000);
 	ASSERT_TRUE(box.found);
@@ -170,13 +170,13 @@ TEST(VisionAiLocateProtocol, ParseRejectsInvalidFrameSize) {
 
 TEST(VisionAiLocateProtocol, LocateWithoutConfigFailsWithHint) {
 	VisionAi::reset();
-	const VisionAiBox box = VisionAi::locate("登录按钮");
+	const VisionAiBox box = VisionAi::locate("登录按钮");  // i18n-keep
 	EXPECT_FALSE(box.found);
 	EXPECT_NE(VisionAi::lastError().find("aiSetup"), std::string::npos);
 }
 
-// ===== 截帧注入（Android captureFrame 适配面）=====
-// 注入为装配层状态、reset 不清——每个用例自带复位 guard 防跨用例污染
+// ========== frame injection (Android captureFrame adaptation surface) ==========
+// Injected state that reset does not clear -- each case carries its own reset guard against cross-case pollution
 
 class VisionAiFrameProviderEnv : public ::testing::Test {
 protected:
@@ -189,7 +189,7 @@ protected:
 
 TEST_F(VisionAiFrameProviderEnv, InjectedProviderDrivesLocateCapture) {
 	VisionAiConfig cfg;
-	// 端口 1 立即拒绝：截帧链路验证不外呼
+	// Port 1 instantly rejects: verify the frame chain does not make a network call
 	cfg.baseUrl = "http://127.0.0.1:1";
 	cfg.model = "test-model";
 	cfg.apiKey = "sk-test";
@@ -206,12 +206,12 @@ TEST_F(VisionAiFrameProviderEnv, InjectedProviderDrivesLocateCapture) {
 		return std::make_unique<Bitmap>(4, 2);
 	});
 
-	const VisionAiBox box = VisionAi::locate("按钮", Rect(1, 2, 3, 4));
+	const VisionAiBox box = VisionAi::locate("按钮", Rect(1, 2, 3, 4));  // i18n-keep
 	EXPECT_EQ(calls, 1);
-	// region 原样透传给注入提供者（空 region=全屏语义在提供者侧）
+	// region passed verbatim to the injected provider (empty region = full-screen semantics on the provider side)
 	EXPECT_EQ(seenW, 3);
 	EXPECT_EQ(seenH, 4);
-	// 注入帧尺寸进入解析链路；HTTP 拒绝 → found=false + 可区分错误
+	// Injected frame size enters the parse chain; HTTP rejection -> found=false + distinguishable error
 	EXPECT_FALSE(box.found);
 	EXPECT_FALSE(VisionAi::lastError().empty());
 }
@@ -222,21 +222,21 @@ TEST_F(VisionAiFrameProviderEnv, ProviderNotCalledWithoutConfig) {
 		++calls;
 		return std::make_unique<Bitmap>(4, 2);
 	});
-	const VisionAiBox box = VisionAi::locate("按钮");
+	const VisionAiBox box = VisionAi::locate("按钮");  // i18n-keep
 	EXPECT_FALSE(box.found);
-	EXPECT_EQ(calls, 0); // 未配置在截帧前短路
+	EXPECT_EQ(calls, 0); // Short-circuited before frame capture when unconfigured
 	EXPECT_NE(VisionAi::lastError().find("aiSetup"), std::string::npos);
 }
 
-// ===== 批量元素识别（aiElements）协议纯函数 =====
+// ========== batch element recognition (aiElements) protocol pure functions ==========
 
 TEST(VisionAiElementsProtocol, BuildElementsRequestBodyShape) {
 	const std::string body = VisionAi::buildElementsRequestBody(
-	    "qwen2.5-vl:7b", "按钮", "QUJD");
+	    "qwen2.5-vl:7b", "按钮", "QUJD");  // i18n-keep
 	ASSERT_FALSE(body.empty());
 	EXPECT_NE(body.find("\"model\":\"qwen2.5-vl:7b\""), std::string::npos);
 	EXPECT_NE(body.find("data:image/jpeg;base64,QUJD"), std::string::npos);
-	EXPECT_NE(body.find("按钮"), std::string::npos);
+	EXPECT_NE(body.find("按钮"), std::string::npos);  // i18n-keep
 	EXPECT_NE(body.find("elements"), std::string::npos);
 	EXPECT_NE(body.find("bbox_2d"), std::string::npos);
 	auto root = nlohmann::json::parse(body);
@@ -245,27 +245,27 @@ TEST(VisionAiElementsProtocol, BuildElementsRequestBodyShape) {
 }
 
 TEST(VisionAiElementsProtocol, BuildElementsRequestBodyListsAllWhenDescEmpty) {
-	// desc 空 = 列出全部可交互元素（prompt 任务段切换）
+	// desc empty = list all interactive elements (prompt task segment switches)
 	const std::string body = VisionAi::buildElementsRequestBody("m", "", "QUJD");
 	EXPECT_NE(body.find("ALL interactive UI elements"), std::string::npos);
 }
 
 TEST(VisionAiElementsProtocol, ParseElementsBatch) {
-	// 归一换算：[0,0,500,500] → 1000x500 帧 [0,0,500,250]；
+	// Normalization: [0,0,500,500] -> 1000x500 frame [0,0,500,250];
 	// [500,500,1000,1000] → [500,250,500,250]
 	const std::string resp = openAiEnvelope(
-	    R"({"found":true,"elements":[{"label":"登录","bbox_2d":[0,0,500,500],"confidence":0.9},)"
-	    R"({"label":"取消","bbox_2d":[500,500,1000,1000],"confidence":0.6}]})");
+	    R"({"found":true,"elements":[{"label":"登录","bbox_2d":[0,0,500,500],"confidence":0.9},)"  // i18n-keep
+	    R"({"label":"取消","bbox_2d":[500,500,1000,1000],"confidence":0.6}]})");  // i18n-keep
 	const std::vector<VisionAiElement> elems =
 	    VisionAi::parseElementsResponse(resp, 1000, 500);
 	ASSERT_EQ(elems.size(), 2u);
-	EXPECT_EQ(elems[0].label, "登录");
+	EXPECT_EQ(elems[0].label, "登录");  // i18n-keep
 	EXPECT_EQ(elems[0].x, 0);
 	EXPECT_EQ(elems[0].y, 0);
 	EXPECT_EQ(elems[0].w, 500);
 	EXPECT_EQ(elems[0].h, 250);
 	EXPECT_DOUBLE_EQ(elems[0].confidence, 0.9);
-	EXPECT_EQ(elems[1].label, "取消");
+	EXPECT_EQ(elems[1].label, "取消");  // i18n-keep
 	EXPECT_EQ(elems[1].x, 500);
 	EXPECT_EQ(elems[1].y, 250);
 	EXPECT_EQ(elems[1].w, 500);
@@ -278,12 +278,12 @@ TEST(VisionAiElementsProtocol, ParseElementsEmptyBatchNotFound) {
 	const std::vector<VisionAiElement> elems =
 	    VisionAi::parseElementsResponse(resp, 1000, 500);
 	EXPECT_TRUE(elems.empty());
-	// 模型明示无匹配=正常空批（lastError 保持空，区别于失败）
+	// Model explicitly reports no match = normal empty batch (lastError stays empty, distinct from failure)
 	EXPECT_TRUE(VisionAi::lastError().empty());
 }
 
 TEST(VisionAiElementsProtocol, ParseElementsSkipsBadItemsKeepsGood) {
-	// 单项坏（bbox 缺失 / 退化零尺寸 / 长度非法）跳过不废整批
+	// A bad entry (missing bbox / degenerate zero size / invalid length) is skipped without discarding the batch
 	const std::string resp = openAiEnvelope(
 	    R"({"found":true,"elements":[)"
 	    R"({"label":"ok","bbox_2d":[0,0,1000,1000],"confidence":0.8},)"
@@ -328,7 +328,7 @@ TEST(VisionAiElementsProtocol, ParseElementsStripsFence) {
 
 TEST_F(VisionAiFrameProviderEnv, ElementsInjectedProviderDrivesCapture) {
 	VisionAiConfig cfg;
-	// 端口 1 立即拒绝：截帧链路验证不外呼
+	// Port 1 instantly rejects: verify the frame chain does not make a network call
 	cfg.baseUrl = "http://127.0.0.1:1";
 	cfg.model = "test-model";
 	cfg.timeoutSeconds = 2;
@@ -339,9 +339,9 @@ TEST_F(VisionAiFrameProviderEnv, ElementsInjectedProviderDrivesCapture) {
 		return std::make_unique<Bitmap>(4, 2);
 	});
 	const std::vector<VisionAiElement> elems = VisionAi::elements("");
-	EXPECT_EQ(calls, 1); // 注入 provider 驱动截帧（Android 同通路）
+	EXPECT_EQ(calls, 1); // Injected provider drives frame capture (same path as Android)
 	EXPECT_TRUE(elems.empty());
-	EXPECT_FALSE(VisionAi::lastError().empty()); // HTTP 拒绝可区分
+	EXPECT_FALSE(VisionAi::lastError().empty()); // HTTP rejection is distinguishable
 }
 
 TEST_F(VisionAiFrameProviderEnv, ElementsWithoutConfigShortCircuits) {
@@ -350,17 +350,17 @@ TEST_F(VisionAiFrameProviderEnv, ElementsWithoutConfigShortCircuits) {
 		++calls;
 		return std::make_unique<Bitmap>(4, 2);
 	});
-	const std::vector<VisionAiElement> elems = VisionAi::elements("按钮");
+	const std::vector<VisionAiElement> elems = VisionAi::elements("按钮");  // i18n-keep
 	EXPECT_TRUE(elems.empty());
-	EXPECT_EQ(calls, 0); // 未配置在截帧前短路
+	EXPECT_EQ(calls, 0); // Short-circuited before frame capture when unconfigured
 	EXPECT_NE(VisionAi::lastError().find("aiSetup"), std::string::npos);
 }
 
-// ========== 本地 ONNX provider（setupLocal 失败路径） ==========
+// ========== local ONNX provider (setupLocal failure path) ==========
 //
-// 成功路径需真实 onnxruntime 会话 + 可加载模型文件，不在门禁内（与
-// vision_ai_test 的 HTTP provider 同口径）。失败路径在 ML 与非 ML 构建
-// 下语义一致（false + lastError、isLocalMode 不置位），两档都可验证。
+// The success path requires a real onnxruntime session + loadable model files, outside the gate (same
+// discipline as the HTTP provider in vision_ai_test). The failure path has consistent semantics in
+// ML and non-ML builds (false + lastError, isLocalMode not set); both can be verified.
 
 TEST(VisionAiLocalMode, SetupLocalFailsWhenModelMissing) {
 	VisionAi::reset();
@@ -374,7 +374,7 @@ TEST(VisionAiLocalMode, SetupLocalFailsWhenModelMissing) {
 
 TEST(VisionAiLocalMode, SetupLocalFailsWhenPathEmpty) {
 	VisionAi::reset();
-	VisionAiLocalConfig cfg; // 空 modelPath：ML 档报空路径、非 ML 档报缺依赖
+	VisionAiLocalConfig cfg; // Empty modelPath: ML build reports empty path, non-ML reports missing dependency
 	EXPECT_FALSE(VisionAi::setupLocal(cfg));
 	EXPECT_FALSE(VisionAi::isLocalMode());
 	EXPECT_FALSE(VisionAi::lastError().empty());
@@ -384,7 +384,7 @@ TEST(VisionAiLocalMode, ResetClearsLocalModeState) {
 	VisionAi::reset();
 	EXPECT_FALSE(VisionAi::isLocalMode());
 	EXPECT_FALSE(VisionAi::isConfigured());
-	EXPECT_TRUE(VisionAi::lastError().empty()); // reset 双清含错误面
+	EXPECT_TRUE(VisionAi::lastError().empty()); // Reset clears both state and error surface
 }
 
 } // namespace

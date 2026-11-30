@@ -1,9 +1,9 @@
-// mcp 子命令端到端：in-process 腿无条件（直驱 McpServer::run，Windows CI
-// codecov 口径）；POSIX 真子进程腿（fork/execvp + 双 pipe——wingman::Process
-// 无 stdio 管道能力，不可用）验证真进程 stdout 纯净：任何 spdlog 日志漏进
-// stdout 都会让「每行都是合法 JSON」断言炸掉（日志走 stderr 是 mcp 模式
-// main.cpp 特意配置的）。二进制定位：env WINGMAN_AGENT_BIN → argv[0] 同
-// 目录兄弟候选（build-tests 布局 tests/ 平级上层），找不到 GTEST_SKIP。
+// mcp subcommand end-to-end: in-process leg unconditional (drives McpServer::run directly, Windows CI
+// codecov baseline); POSIX real-child-process leg (fork/execvp + two pipes - wingman::Process has no
+// stdio pipe support, so unusable) verifies a real process's stdout purity: any spdlog log leaking into
+// stdout breaks the "every line is valid JSON" assertion (main.cpp deliberately routes logs to stderr in mcp mode).
+// Binary lookup: env WINGMAN_AGENT_BIN -> sibling candidate next to argv[0] (build-tests layout: tests/ one level up),
+// GTEST_SKIP if not found.
 
 #include <gtest/gtest.h>
 
@@ -57,7 +57,7 @@ std::string locateAgentBinary() {
 
 } // namespace
 
-// ========== in-process 腿（跨平台，无条件） ==========
+// ========== in-process leg (cross-platform, unconditional) ==========
 
 TEST(McpE2eTest, InProcessStdioRoundTrip) {
     wingman::mcp::McpServer server("wingman", "0.0.0-e2e");
@@ -73,7 +73,7 @@ TEST(McpE2eTest, InProcessStdioRoundTrip) {
     server.run(in, out);
 
     const auto lines = splitLines(out.str());
-    ASSERT_EQ(lines.size(), 3u); // notification 零响应
+    ASSERT_EQ(lines.size(), 3u); // notifications get no response
 
     const json init = json::parse(lines[0]);
     EXPECT_EQ(init.at("id").get<int>(), 1);
@@ -88,7 +88,7 @@ TEST(McpE2eTest, InProcessStdioRoundTrip) {
     EXPECT_TRUE(ping.at("result").empty());
 }
 
-// ========== 真子进程腿（POSIX）：stdio 全链 + stdout 纯净 ==========
+// ========== real child process leg (POSIX): full stdio chain + stdout purity ==========
 
 #ifndef _WIN32
 TEST(McpE2eTest, StdioRoundTripRealProcess) {
@@ -105,7 +105,7 @@ TEST(McpE2eTest, StdioRoundTripRealProcess) {
     const pid_t pid = ::fork();
     ASSERT_GE(pid, 0);
     if (pid == 0) {
-        // 子进程：stdin/stdout 接管管道，stderr 留给测试进程的日志面
+        // Child process: stdin/stdout taken over by pipes; stderr left to the test process's logging surface
         ::dup2(toChild[0], STDIN_FILENO);
         ::dup2(fromChild[1], STDOUT_FILENO);
         ::close(toChild[0]);
@@ -113,7 +113,7 @@ TEST(McpE2eTest, StdioRoundTripRealProcess) {
         ::close(fromChild[0]);
         ::close(fromChild[1]);
         ::execl(binary.c_str(), binary.c_str(), "mcp", static_cast<char*>(nullptr));
-        ::_exit(127); // exec 失败
+        ::_exit(127); // exec failed
     }
 
     ::close(toChild[0]);
@@ -130,7 +130,7 @@ TEST(McpE2eTest, StdioRoundTripRealProcess) {
         request(4, "ping").dump() + "\n";
     ASSERT_EQ(::write(toChild[1], payload.data(), payload.size()),
               static_cast<ssize_t>(payload.size()));
-    ::close(toChild[1]); // EOF → mcp run 循环退出
+    ::close(toChild[1]); // EOF -> mcp run loop exits
 
     std::string stdoutData;
     char buffer[4096];
@@ -145,7 +145,7 @@ TEST(McpE2eTest, StdioRoundTripRealProcess) {
     ASSERT_TRUE(WIFEXITED(status)) << "child crashed";
     EXPECT_EQ(WEXITSTATUS(status), 0);
 
-    // 核心断言：子进程 stdout 每一行都是合法 JSON-RPC（日志漏进 stdout 即炸）
+    // Core assertion: every child stdout line is valid JSON-RPC (a log leaking into stdout breaks it)
     const auto lines = splitLines(stdoutData);
     ASSERT_EQ(lines.size(), 4u);
     std::vector<json> frames;
@@ -157,7 +157,7 @@ TEST(McpE2eTest, StdioRoundTripRealProcess) {
     EXPECT_EQ(frames[0].at("result").at("serverInfo").at("name").get<std::string>(), "wingman");
     EXPECT_EQ(frames[1].at("id").get<int>(), 2);
     EXPECT_EQ(frames[1].at("result").at("tools").size(), 7u);
-    // Linux 无 UIA 后端：明确 isError，不假装成功
+    // Linux has no UIA backend: expect an explicit isError, not a fake success
     EXPECT_EQ(frames[2].at("id").get<int>(), 3);
     EXPECT_TRUE(frames[2].at("result").at("isError").get<bool>());
     EXPECT_NE(frames[2].at("result")
@@ -171,7 +171,7 @@ TEST(McpE2eTest, StdioRoundTripRealProcess) {
 }
 
 TEST(McpE2eTest, StdioRejectsArguments) {
-    // mcp 拒收参数：exit 1、stdout 零输出（协议面纯净）、报错走 stderr
+    // mcp rejects arguments: exit 1, no stdout output (clean protocol surface), error on stderr
     const std::string binary = locateAgentBinary();
     if (binary.empty()) {
         GTEST_SKIP() << "wingman-agent binary not found (set WINGMAN_AGENT_BIN)";

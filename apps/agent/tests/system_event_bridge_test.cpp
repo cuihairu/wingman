@@ -1,8 +1,8 @@
-// system_event_bridge 端到端：installSystemEventBridge 订阅统一系统事件源
-// （systemwatch.* / filewatcher.* / trigger.fired / trigger.action /
-// macro.state / macro.recorded）→ 原样转投 EventBuffer（method 与事件名一致，
-// 不改名）→ GUI 经 events.drain 拉取。断言方法名透传、负载透传、timestamp
-// 落盘；重复 install 幂等（同名订阅不叠加，防订阅泄漏回归）。
+// system_event_bridge end-to-end: installSystemEventBridge subscribes to the unified system event source
+// (systemwatch.* / filewatcher.* / trigger.fired / trigger.action / macro.state / macro.recorded) ->
+// republishes them unchanged into EventBuffer (method names match event names) -> GUI pulls via events.drain.
+// Asserts method-name pass-through, payload pass-through, timestamps; repeated install is idempotent (no duplicate
+// subscriptions, guarding against a subscription-leak regression).
 #include <gtest/gtest.h>
 
 #include "wingman/runtime/notify_bridge.hpp"
@@ -40,28 +40,28 @@ TEST(SystemEventBridgeTest, ForwardsSystemEventsToEventBuffer) {
 
     auto events = wingman::runtime::EventBuffer::instance().drain(100);
 
-    // method 与事件名一一对应（不改名）
+    // Methods map one-to-one to event names (no renaming)
     const auto* proc = findEvent(events, "systemwatch.process");
-    ASSERT_NE(proc, nullptr) << "systemwatch.process 未转发";
+    ASSERT_NE(proc, nullptr) << "systemwatch.process not forwarded";
     EXPECT_EQ(proc->payload.value("pid", 0), 42);
 
     const auto* fw = findEvent(events, "filewatcher.changed");
-    ASSERT_NE(fw, nullptr) << "filewatcher.changed 未转发";
+    ASSERT_NE(fw, nullptr) << "filewatcher.changed not forwarded";
     EXPECT_EQ(fw->payload.value("path", ""), "/tmp/x");
 
     const auto* act = findEvent(events, "trigger.action");
-    ASSERT_NE(act, nullptr) << "trigger.action 未转发";
+    ASSERT_NE(act, nullptr) << "trigger.action not forwarded";
     EXPECT_EQ(act->payload.value("actionCount", 0), 2);
 
     const auto* macro = findEvent(events, "macro.state");
-    ASSERT_NE(macro, nullptr) << "macro.state 未转发";
+    ASSERT_NE(macro, nullptr) << "macro.state not forwarded";
     EXPECT_EQ(macro->payload.value("state", ""), "playing");
     EXPECT_GT(macro->timestamp, 0u);
 }
 
 TEST(SystemEventBridgeTest, InstallIsIdempotent) {
     wingman::runtime::installSystemEventBridge();
-    wingman::runtime::installSystemEventBridge(); // 二次安装必须 no-op
+    wingman::runtime::installSystemEventBridge(); // second install must be a no-op
     ASSERT_EQ(drainAll(), 0u);
 
     wingman::EventHub::instance().emit("macro.recorded", json{{"type", "key_down"}}, "test");
@@ -71,11 +71,11 @@ TEST(SystemEventBridgeTest, InstallIsIdempotent) {
     for (const auto& e : events) {
         if (e.method == "macro.recorded") ++hits;
     }
-    EXPECT_EQ(hits, 1); // 订阅泄漏回归：重复 install 会被投递 2 次
+    EXPECT_EQ(hits, 1); // subscription-leak regression: repeated install used to deliver twice
 }
 
-// 任务/工作流生命周期与热键错误事件同样原样转投（自动桥接规则补全：
-// 此前桥接只覆盖 systemwatch/filewatcher/trigger/macro 四族）
+// Task/workflow lifecycle and hotkey error events are also forwarded unchanged (auto-bridge rule completed:
+// previously only the systemwatch/filewatcher/trigger/macro families were bridged)
 TEST(SystemEventBridgeTest, ForwardsTaskAndOrchestrationEvents) {
     wingman::runtime::installSystemEventBridge();
     ASSERT_EQ(drainAll(), 0u);
@@ -99,7 +99,7 @@ TEST(SystemEventBridgeTest, ForwardsTaskAndOrchestrationEvents) {
 
     auto events = wingman::runtime::EventBuffer::instance().drain(100);
 
-    // 全族 method 透传（13 类，逐一命中）
+    // All method families pass through (14 types, each checked)
     const char* expected[] = {
         "task.submitted", "task.started", "task.succeeded", "task.failed",
         "task.timeout", "task.canceled", "task.paused", "task.resumed",
@@ -107,11 +107,11 @@ TEST(SystemEventBridgeTest, ForwardsTaskAndOrchestrationEvents) {
         "orchestration.finished", "orchestration.error", "hotkey.error",
     };
     for (const char* type : expected) {
-        EXPECT_NE(findEvent(events, type), nullptr) << type << " 未转发";
+        EXPECT_NE(findEvent(events, type), nullptr) << type << " not forwarded";
     }
     EXPECT_EQ(events.size(), sizeof(expected) / sizeof(expected[0]));
 
-    // 负载原样透传
+    // Payload passes through unchanged
     const auto* failed = findEvent(events, "task.failed");
     ASSERT_NE(failed, nullptr);
     EXPECT_EQ(failed->payload.value("error", ""), "boom");

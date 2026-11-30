@@ -32,7 +32,7 @@ inline ModuleDescriptor::FunctionEntry findTaskFunction(const ModuleDescriptor& 
 	return {};
 }
 
-// 轮询等待谓词为真（时限内），替代固定 sleep 以吸收共享机负载时序
+// Poll until a predicate becomes true (within the deadline) instead of a fixed sleep, to absorb timing noise on shared machines
 inline bool spinUntil(const std::function<bool()>& pred, int timeoutMs = 2000) {
 	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
 	while (std::chrono::steady_clock::now() < deadline) {
@@ -42,8 +42,8 @@ inline bool spinUntil(const std::function<bool()>& pred, int timeoutMs = 2000) {
 	return pred();
 }
 
-// 轮询等待任务进入指定状态（async worker 收尾会清理注册表，
-// 超时后返回最后一次观测值供调用方判定）
+// Poll until the task reaches the given state (the async worker cleanup may remove the registry entry,
+// so return the last observed value on timeout for the caller to decide)
 inline std::string waitForTaskStatus(const ModuleDescriptor::FunctionEntry& status, const ScriptValue& taskId,
 	const std::string& expected, int timeoutMs = 2000) {
 	std::string last;

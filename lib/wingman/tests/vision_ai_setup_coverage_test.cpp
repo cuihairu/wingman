@@ -10,12 +10,12 @@ using namespace wingman;
 using namespace wingman::script;
 using namespace wingman::script::modules;
 
-// vision.aiSetup / aiSetupStatus / aiSetupLocal / aiLocate / aiElements 缺口补测
-// （2026-11-08 覆盖率收口）：aiSetup 校验分支矩阵（非对象/缺 passphrase/解密失败/
-// 空 baseUrl/空 model）、aiSetupLocal 无参与加载失败、aiLocate/aiElements 在本地
-// 不可达 provider（127.0.0.1:1 瞬时拒绝）下的 not-found 错误面。
-// 成功路径 aiSetup 只存配置不联网（VisionAi::setup 纯存储），HTTP 往返由
-// vision_ai 测试/集成覆盖。
+// vision.aiSetup / aiSetupStatus / aiSetupLocal / aiLocate / aiElements supplemental coverage
+// (2026-11-08 coverage closure): aiSetup validation matrix (non-object / missing passphrase /
+// decryption failure / empty baseUrl / empty model), aiSetupLocal no-arg and load failure,
+// aiLocate/aiElements not-found error surface against an unreachable provider (127.0.0.1:1 instant reject).
+// The success path aiSetup only stores config without networking (VisionAi::setup is pure storage);
+// HTTP round trips are covered by vision_ai tests/integration.
 
 namespace {
 
@@ -57,23 +57,23 @@ TEST(VisionAiSetupCoverageTest, AiSetupValidationMatrix) {
     ModuleDescriptor mod = getModule("vision");
     ASSERT_FALSE(mod.name.empty());
 
-    // 无参 / 非对象 → false
+    // No args / non-object -> false
     EXPECT_FALSE(call(mod, "aiSetup").asBool());
     EXPECT_FALSE(call(mod, "aiSetup", {ScriptValue::fromInt(42)}).asBool());
     EXPECT_FALSE(call(mod, "aiSetup", {ScriptValue::fromString("x")}).asBool());
 
-    // apiKeyEnc 无 passphrase → false（204-205 分支外，216 分支）
+    // apiKeyEnc without passphrase -> false (outside 204-205, in branch 216)
     EXPECT_FALSE(call(mod, "aiSetup", {ScriptValue::fromObject({
         {"apiKeyEnc", ScriptValue::fromString("enc")},
     })}).asBool());
 
-    // apiKeyEnc + passphrase 但解密失败 → false（217-218）
+    // apiKeyEnc + passphrase but decryption fails -> false (217-218)
     EXPECT_FALSE(call(mod, "aiSetup", {ScriptValue::fromObject({
         {"apiKeyEnc", ScriptValue::fromString("garbage-not-a-cipher")},
         {"passphrase", ScriptValue::fromString("pw")},
     })}).asBool());
 
-    // baseUrl 空 / model 空 → false（220-221）
+    // Empty baseUrl / empty model -> false (220-221)
     EXPECT_FALSE(call(mod, "aiSetup", {ScriptValue::fromObject({
         {"baseUrl", ScriptValue::fromString("")},
         {"model", ScriptValue::fromString("m")},
@@ -82,7 +82,7 @@ TEST(VisionAiSetupCoverageTest, AiSetupValidationMatrix) {
         {"baseUrl", ScriptValue::fromString("http://127.0.0.1:1")},
         {"model", ScriptValue::fromString("")},
     })}).asBool());
-    // 两者皆空 → false
+    // Both empty -> false
     EXPECT_FALSE(call(mod, "aiSetup", {ScriptValue::fromObject({})}).asBool());
 }
 
@@ -90,19 +90,19 @@ TEST(VisionAiSetupCoverageTest, AiSetupLocalRejectsAndFails) {
     ModuleDescriptor mod = getModule("vision");
     ASSERT_FALSE(mod.name.empty());
 
-    // 无参 / 非对象 → false（240-241）
+    // No args / non-object -> false (240-241)
     EXPECT_FALSE(call(mod, "aiSetupLocal").asBool());
     EXPECT_FALSE(call(mod, "aiSetupLocal", {ScriptValue::fromString("x")}).asBool());
 
-    // modelPath + labels 数组 + minConfidence：非 ML 构建恒 false；ML 构建下
-    // 路径不存在 → loadModel 失败 → false。两态都触达 243-256 体。
+    // modelPath + labels array + minConfidence: always false in non-ML builds; in ML builds,
+    // nonexistent path -> loadModel fails -> false. Both modes reach the 243-256 body.
     EXPECT_FALSE(call(mod, "aiSetupLocal", {ScriptValue::fromObject({
         {"modelPath", ScriptValue::fromString("/nonexistent/model.onnx")},
         {"labels", ScriptValue::fromArray({
             ScriptValue::fromString("a"), ScriptValue::fromString("b")})},
         {"minConfidence", ScriptValue::fromFloat(0.3f)},
     })}).asBool());
-    // labels 非数组（字符串）→ 跳过数组解析分支
+    // labels is not an array (string) -> skip the array parsing branch
     EXPECT_FALSE(call(mod, "aiSetupLocal", {ScriptValue::fromObject({
         {"modelPath", ScriptValue::fromString("/nonexistent/model.onnx")},
         {"labels", ScriptValue::fromString("not-array")},
@@ -123,8 +123,8 @@ TEST(VisionAiSetupCoverageTest, AiSetupStatusShape) {
     EXPECT_NE(getField(status, "lastError"), nullptr);
 }
 
-// 成功配置（纯存储不联网）→ 状态可读 → aiLocate/aiElements 对瞬时拒绝 provider
-// 走 not-found 错误面（127.0.0.1:1 拒绝，无挂起）。作为文件末用例，配置态留给后续。
+// Successful config (pure storage, no network) -> status readable -> aiLocate/aiElements take the
+// not-found error surface against an instantly rejecting provider (127.0.0.1:1, no hang). As the final case in the file, config state is left in place for later cases.
 TEST(VisionAiSetupCoverageTest, AiSetupSuccessThenLocateAndElementsRefused) {
     ModuleDescriptor mod = getModule("vision");
     ASSERT_FALSE(mod.name.empty());
@@ -137,7 +137,7 @@ TEST(VisionAiSetupCoverageTest, AiSetupSuccessThenLocateAndElementsRefused) {
     })}).asBool());
 
     const ScriptValue status = call(mod, "aiSetupStatus");
-    // 成功配置断言仅真实构建成立（stub 构建无 OpenCV 时 setup 为空操作，configured 保持 false）
+    // The success-config assertion only holds in real builds (stub builds without OpenCV make setup a no-op, leaving configured false).
 #ifdef WINGMAN_ENABLE_VISION
     EXPECT_TRUE(fieldBool(status, "configured"));
     EXPECT_FALSE(fieldBool(status, "localMode"));
@@ -146,14 +146,14 @@ TEST(VisionAiSetupCoverageTest, AiSetupSuccessThenLocateAndElementsRefused) {
     EXPECT_FALSE(fieldBool(status, "configured"));
 #endif
 
-    // aiLocate：provider 拒绝 → {found:false, error}（274-277）；stub 构建同样该形态
+    // aiLocate: provider rejects -> {found:false, error} (274-277); stub build has the same form
     const ScriptValue loc = call(mod, "aiLocate", {ScriptValue::fromString("target")});
     ASSERT_TRUE(loc.isObject());
     EXPECT_FALSE(fieldBool(loc, "found"));
     EXPECT_NE(getField(loc, "error"), nullptr);
 
-    // aiElements 两种合法形态：真实构建拒绝 provider → {found:false,error}（284-290）；
-    // stub 构建 lastError 空 → {found:false,elements:[]}（303-306）。按 error 键有无区分。
+    // aiElements two valid forms: real build provider rejects -> {found:false,error} (284-290);
+    // stub build lastError empty -> {found:false,elements:[]} (303-306). Distinguish by presence of the error key.
     const ScriptValue elems = call(mod, "aiElements", {ScriptValue::fromString("")});
     ASSERT_TRUE(elems.isObject());
     EXPECT_FALSE(fieldBool(elems, "found"));
@@ -164,7 +164,7 @@ TEST(VisionAiSetupCoverageTest, AiSetupSuccessThenLocateAndElementsRefused) {
         EXPECT_NE(getField(elems, "elements"), nullptr);
     }
 
-    // aiElements 带 region 参数（toRect 分支）
+    // aiElements with region argument (toRect branch)
     const ScriptValue region = ScriptValue::fromObject({
         {"x", ScriptValue::fromInt(0)}, {"y", ScriptValue::fromInt(0)},
         {"w", ScriptValue::fromInt(100)}, {"h", ScriptValue::fromInt(100)},
@@ -174,6 +174,6 @@ TEST(VisionAiSetupCoverageTest, AiSetupSuccessThenLocateAndElementsRefused) {
     ASSERT_TRUE(elems2.isObject());
     EXPECT_FALSE(fieldBool(elems2, "found"));
 
-    // 恢复全局配置初态（本文件末尾用例配置了单例，避免污染同进程后续用例）
+    // Restore the global config initial state (the final case of this file configured the singleton, avoiding pollution of later cases in the same process)
     VisionAi::reset();
 }

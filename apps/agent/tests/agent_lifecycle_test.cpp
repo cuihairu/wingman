@@ -1,6 +1,6 @@
 #include "agent_loopback_test_common.hpp"
 
-// ========== 生命周期 / applyRemoteConfig（全平台，无 socket 依赖） ==========
+// ========== lifecycle / applyRemoteConfig (all platforms, no socket dependency) ==========
 
 class AgentLifecycleTest : public ::testing::Test {
 protected:
@@ -10,8 +10,8 @@ protected:
     }
 
     void TearDown() override {
-        // Agent 析构会走 shutdown（含摘除远程 sink）；此处兜底防用例内
-        // 自建 Agent 泄漏影响后续用例
+        // Agent destruction goes through shutdown (including removing the remote sink); this fallback
+        // prevents a self-created Agent leaking into later cases
         EventBuffer::instance().setRemoteSink(nullptr);
         EventBuffer::instance().clear();
         std::error_code ec;
@@ -51,12 +51,12 @@ TEST_F(AgentLifecycleTest, InitializeRemoteOnlyCreatesRemoteClientOnly) {
 }
 
 TEST_F(AgentLifecycleTest, InitializeLocalIpcOnlyCreatesStandaloneOnly) {
-    // LocalIpc 需要 StandaloneMode 实例承载 RPC handler（agent.cpp:163 注释），
-    // 但能力组合仅 LocalIpc 时遗留 RunMode 没有对应值 → Unknown
+    // LocalIpc needs a StandaloneMode instance to host the RPC handler (agent.cpp:163 comment),
+    // but a LocalIpc-only capability set has no legacy RunMode value -> Unknown
     Agent agent;
     AgentConfig config = makeApiConfig(false, false);
     config.enableLocalIpc = true;
-    // 套件内不 start()，仅验证 initialize 的组件派生（端点绑定归回环组）
+    // No start() in this suite: only verify initialize's component derivation (endpoint binding is in the loopback group)
     ASSERT_TRUE(agent.initialize(config));
     EXPECT_EQ(agent.getMode(), RunMode::Unknown);
     EXPECT_EQ(agent.getRemoteClient(), nullptr);
@@ -72,7 +72,7 @@ TEST_F(AgentLifecycleTest, InitializeStandaloneOnlyYieldsStandaloneMode) {
 }
 
 TEST_F(AgentLifecycleTest, InitializeFromMissingPathWritesDefaultConfigFile) {
-    // 首跑路径：文件不存在 → 默认配置生效并落盘，下次启动可读回
+    // First-run path: missing file -> default config in effect and written to disk, readable on next launch
     Agent agent;
     const auto path = tempFile("first-run");
     ASSERT_TRUE(agent.initialize(path.string()));
@@ -106,12 +106,12 @@ TEST_F(AgentLifecycleTest, InitializeFromExistingPathLoadsFileConfig) {
 TEST_F(AgentLifecycleTest, ShutdownWithoutInitializeIsSafe) {
     Agent agent;
     agent.shutdown();
-    agent.shutdown(); // 幂等
+    agent.shutdown(); // Idempotent
     EXPECT_FALSE(agent.isRunning());
 }
 
 TEST_F(AgentLifecycleTest, StartStopWithoutComponentsSucceeds) {
-    // 无能力 agent：start 无组件可启仍返回 true，running 置位/复位
+    // Agent with no capabilities: start has nothing to launch but still returns true; running is set/reset
     Agent agent;
     ASSERT_TRUE(agent.initialize(makeApiConfig(false, false)));
     EXPECT_TRUE(agent.start());
@@ -133,8 +133,8 @@ TEST_F(AgentLifecycleTest, StartWithStandaloneCapabilityRunsStandalone) {
 }
 
 TEST_F(AgentLifecycleTest, StartWithUnreachableRemoteFailsStartButKeepsRunningContract) {
-    // 契约钉：start() 先置 running 再启组件；远程启动失败只影响返回值，
-    // agent 仍处于 running 态（GUI 可据此显示链路降级），stop 可正常回收
+    // Contract pin: start sets running before starting components; a remote start failure only affects the
+    // return value, the agent remains running (GUI can show link degradation), and stop still cleans up
     Agent agent;
     ASSERT_TRUE(agent.initialize(makeApiConfig(true, false)));
     EXPECT_FALSE(agent.start());
@@ -145,20 +145,20 @@ TEST_F(AgentLifecycleTest, StartWithUnreachableRemoteFailsStartButKeepsRunningCo
 }
 
 TEST_F(AgentLifecycleTest, ApplyRemoteConfigWithoutRemoteFails) {
-    Agent agent; // 未 initialize：无 remoteClient
+    Agent agent; // Not initialized: no remoteClient
     AgentConfig seed = makeApiConfig(false, false);
     EXPECT_EQ(agent.applyRemoteConfig(seed.remoteClient),
-        "远程出站未启用，无法应用远程配置");
+        "远程出站未启用，无法应用远程配置");  // i18n-keep
 
-    ASSERT_TRUE(agent.initialize(seed)); // LocalIpc-only 同样没有 remoteClient
+    ASSERT_TRUE(agent.initialize(seed)); // LocalIpc-only also has no remoteClient
     EXPECT_EQ(agent.applyRemoteConfig(seed.remoteClient),
-        "远程出站未启用，无法应用远程配置");
+        "远程出站未启用，无法应用远程配置");  // i18n-keep
 }
 
 TEST_F(AgentLifecycleTest, ApplyRemoteConfigPersistsViaConfigPath) {
     const auto path = tempFile("apply-file");
-    // 预写关闭 LocalIpc 的种子配置：initialize(path) 缺文件时会落默认配置
-    // （默认含 LocalIpc），后续 start() 会绑定真实 XDG 生产端点
+    // Seed config with LocalIpc explicitly off: initialize(path) writes defaults when the file is missing
+    // (defaults include LocalIpc), and a later start() would bind the real XDG production endpoint
     const AgentConfig seed = makeApiConfig(true, false);
     ASSERT_TRUE(seed.saveToFile(path.string()));
     Agent agent;
@@ -178,7 +178,7 @@ TEST_F(AgentLifecycleTest, ApplyRemoteConfigPersistsViaConfigPath) {
     EXPECT_EQ(agent.getConfig().remoteClient.serverPort, 4001);
     EXPECT_EQ(agent.getConfig().remoteClient.registerToken, "tok-1");
 
-    // 落盘持久化：重启后读回
+    // Persisted to disk: readable after restart
     const auto reloaded = AgentConfig::loadFromFile(path.string());
     EXPECT_EQ(reloaded.remoteClient.serverIp, "10.9.9.9");
     EXPECT_EQ(reloaded.remoteClient.serverPort, 4001);
@@ -186,7 +186,7 @@ TEST_F(AgentLifecycleTest, ApplyRemoteConfigPersistsViaConfigPath) {
 }
 
 TEST_F(AgentLifecycleTest, ApplyRemoteConfigWithoutConfigPathStillApplies) {
-    // 经 initialize(AgentConfig) 构造（configPath 为空）：只改内存不落盘
+    // Constructed via initialize(AgentConfig) (empty configPath): memory only, not written to disk
     Agent agent;
     ASSERT_TRUE(agent.initialize(makeApiConfig(true, false)));
 
@@ -200,30 +200,30 @@ TEST_F(AgentLifecycleTest, ApplyRemoteConfigWithoutConfigPathStillApplies) {
 
 TEST_F(AgentLifecycleTest, ApplyRemoteConfigReportsPersistenceFailure) {
     Agent agent;
-    const auto dir = tempFile("dir"); // 不存在目录下的子路径
+    const auto dir = tempFile("dir"); // A subpath under a nonexistent directory
     const auto path = dir / "nested" / "config.toml";
     ASSERT_TRUE(agent.initialize(path.string()));
 
     AgentConfig next;
     next.remoteClient.serverIp = "10.6.6.6";
     next.remoteClient.serverPort = 4003;
-    // 配置已应用到内存，但写回失败 → 明确的部分成功错误串
+    // Config applied in memory but write-back fails -> explicit partial-success error string
     EXPECT_EQ(agent.applyRemoteConfig(next.remoteClient),
-        "配置已应用（本次运行生效），但写入配置文件失败");
+        "配置已应用（本次运行生效），但写入配置文件失败");  // i18n-keep
     EXPECT_EQ(agent.getConfig().remoteClient.serverIp, "10.6.6.6");
     EXPECT_EQ(agent.getConfig().remoteClient.serverPort, 4003);
 }
 
 TEST_F(AgentLifecycleTest, ApplyRemoteConfigWhileRunningReportsDeferredReconnect) {
-    // 运行中换配置 + 新地址不可达（常态）：配置照常落盘，重连交给重启后重试。
-    // 不可达一律用 127.0.0.1 + 释放端口（立即 ECONNREFUSED）；不可路由 IP 的
-    // SYN 重试会让同步 connect 长时间挂起（已实测）
+    // Config changed while running + new address unreachable (normal): config is persisted as usual,
+    // reconnection is left to a retry after restart. Always use 127.0.0.1 + a released port for
+    // instant ECONNREFUSED; a non-routable IP's SYN retries can hang a synchronous connect for a long time (measured)
     const auto path = tempFile("apply-running");
     const AgentConfig seed = makeApiConfig(true, false);
     ASSERT_TRUE(seed.saveToFile(path.string()));
     Agent agent;
     ASSERT_TRUE(agent.initialize(path.string()));
-    EXPECT_FALSE(agent.start()); // 初始地址即不可达，但 running 契约保持
+    EXPECT_FALSE(agent.start()); // Initial address is already unreachable, but the running contract holds
     ASSERT_TRUE(agent.isRunning());
 
     AgentConfig next;
@@ -231,26 +231,26 @@ TEST_F(AgentLifecycleTest, ApplyRemoteConfigWhileRunningReportsDeferredReconnect
     const auto newPort = static_cast<int>(findFreePort());
     next.remoteClient.serverPort = newPort;
     EXPECT_EQ(agent.applyRemoteConfig(next.remoteClient),
-        "远程客户端已按新配置写入，但连接启动失败（将在重启后重试）");
+        "远程客户端已按新配置写入，但连接启动失败（将在重启后重试）");  // i18n-keep
     EXPECT_EQ(agent.getConfig().remoteClient.serverPort, newPort);
 
-    // 尽管连接未启动，配置已持久化
+    // Config persisted even though the connection did not start
     const auto reloaded = AgentConfig::loadFromFile(path.string());
     EXPECT_EQ(reloaded.remoteClient.serverPort, newPort);
     agent.stop();
 }
 
 TEST_F(AgentLifecycleTest, ApplyRemoteConfigWhileRunningReportsReconnectAndPersistFailure) {
-    // 双重失败：新地址不可达 + 配置文件路径不可写 → 最严重的错误串
+    // Double failure: unreachable new address + unwritable config file path -> most severe error string
     const auto dir = tempFile("dir2");
     const auto path = dir / "nested" / "config.toml";
     Agent agent;
-    ASSERT_TRUE(agent.initialize(path.string())); // 默认配置（远程开、LocalIpc 开）
-    // LocalIpc 能力下 start() 会绑定默认端点；显式关掉避免碰真实生产 socket
+    ASSERT_TRUE(agent.initialize(path.string())); // Default config (remote on, LocalIpc on)
+    // Under the LocalIpc capability start() binds the default endpoint; disable it explicitly to avoid touching the real production socket
     AgentConfig disabled = agent.getConfig();
-    // 默认端点 8888 在部分机器上被外部服务占用——connect 成功会让 start()
-    // 走成功分支，摸不到「初始地址不可达」前提。同上例口径：127.0.0.1 +
-    // 已释放端口构造注定不可达
+    // The default endpoint 8888 is occupied by an external service on some machines -- a successful connect would make start()
+    // take the success branch and miss the "initial address unreachable" prerequisite. Same approach as the previous case: 127.0.0.1 +
+    // a released port makes the destination unreachable by construction
     disabled.remoteClient.serverPort = static_cast<int>(findFreePort());
     disabled.enableLocalIpc = false;
     ASSERT_TRUE(agent.initialize(disabled));
@@ -262,8 +262,8 @@ TEST_F(AgentLifecycleTest, ApplyRemoteConfigWhileRunningReportsReconnectAndPersi
     const auto newPort = static_cast<int>(findFreePort());
     next.remoteClient.serverPort = newPort;
     EXPECT_EQ(agent.applyRemoteConfig(next.remoteClient),
-        "远程客户端连接启动失败，且写入配置文件失败");
-    EXPECT_EQ(agent.getConfig().remoteClient.serverPort, newPort); // 内存仍生效
+        "远程客户端连接启动失败，且写入配置文件失败");  // i18n-keep
+    EXPECT_EQ(agent.getConfig().remoteClient.serverPort, newPort); // Memory still in effect
     agent.stop();
 }
 
@@ -277,5 +277,5 @@ TEST_F(AgentLifecycleTest, ShutdownStopsComponentsAndClearsState) {
     EXPECT_FALSE(agent.isRunning());
     EXPECT_EQ(agent.getStandaloneMode(), nullptr);
     EXPECT_EQ(agent.getRemoteClient(), nullptr);
-    agent.shutdown(); // 幂等
+    agent.shutdown(); // Idempotent
 }

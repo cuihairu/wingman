@@ -303,7 +303,7 @@ TEST(UIAutomationTest, GlobalUiaFunction) {
     EXPECT_NO_THROW(uia());
 }
 
-// ========== Plan 6: 新增接口烟雾测试 ==========
+// ========== Plan 6: new API smoke tests ==========
 
 TEST(UIAutomationTest, FromWindowWithoutInitReturnsNull) {
     UIAutomation uia;
@@ -325,26 +325,26 @@ TEST(UIAutomationTest, WaitForNameWithoutInitReturnsNull) {
 
 TEST(UIAutomationTest, WaitForNameTimeoutDoesNotCrash) {
     UIAutomation uia;
-    // 短超时，验证轮询循环不崩溃
+    // Short timeouts to verify the polling loop does not crash
     EXPECT_NO_THROW(uia.waitForName("anything", 50));
 }
 
-// ========== Plan 6 Phase 3: 等待族（选择器 / ID / 角色）==========
+// ========== Plan 6 Phase 3: wait family (selector / ID / role) ==========
 
 TEST(UIAutomationTest, WaitFamilyWithoutInitReturnsNull) {
     UIAutomation uia;
     EXPECT_EQ(uia.waitFor(UIASelector{}.withName("x"), 50), nullptr);
     EXPECT_EQ(uia.waitForId("no-such-id", 50), nullptr);
     EXPECT_EQ(uia.waitForRole(UIARole::Button, 50), nullptr);
-    // 空选择器 / 空 ID 也不崩（轮询到超时）
+    // Empty selector / empty ID must not crash either (poll until timeout)
     EXPECT_NO_THROW(uia.waitFor(UIASelector{}, 30));
     EXPECT_EQ(uia.waitForId("", 30), nullptr);
 }
 
-// ========== Plan 6 Phase 2: 事件监听烟雾测试 ==========
+// ========== Plan 6 Phase 2: event listener smoke tests ==========
 
 TEST(UIAutomationMacEvents, AddListenerWithoutInitReturnsZero) {
-    wingman::UIAutomation uia;  // 独立实例，未 initialize
+    wingman::UIAutomation uia;  // Standalone instance, not initialized
     auto id = uia.addPropertyChangedListener(wingman::UIASelector{},
         [](std::shared_ptr<wingman::IUIAElement>){});
     EXPECT_EQ(id, 0u);
@@ -359,18 +359,18 @@ TEST(UIAutomationMacEvents, RemoveInvalidListenerReturnsFalse) {
     EXPECT_FALSE(uia.removeEventListener(0u));
 }
 
-// Plan 6 Phase 2: 真实 add→remove 回归（验证事件线程/observer 生命周期 + 无死锁）
-// 需辅助功能权限；无权限环境跳过。
+// Plan 6 Phase 2: real add->remove regression (event thread / observer lifetime, no deadlock)
+// Requires accessibility permission; skipped when unavailable.
 TEST(UIAutomationMacEvents, AddThenRemoveListenerDoesNotDeadlock) {
     wingman::UIAutomation uia;
     if (!uia.initialize()) {
-        GTEST_SKIP() << "需要辅助功能权限（Accessibility），跳过真实事件监听测试";
+        GTEST_SKIP() << "Accessibility permission required; skipping the real event listener test";
     }
-    // 空 selector → 监听前台应用结构变化
+    // Empty selector -> listen for foreground app structure changes
     auto id = uia.addStructureChangedListener(wingman::UIASelector{},
         [](std::shared_ptr<wingman::IUIAElement>){});
-    // 前台应用存在时应注册成功（id > 0）
+    // An existing foreground app should register successfully (id > 0)
     if (id > 0) {
-        EXPECT_TRUE(uia.removeEventListener(id));  // 移除不死锁（验证 I1 loop 同步）
+        EXPECT_TRUE(uia.removeEventListener(id));  // Removal must not deadlock (verifies I1 loop synchronization)
     }
 }

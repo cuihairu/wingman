@@ -9,10 +9,10 @@ using namespace wingman;
 using namespace wingman::rpc;
 using json = nlohmann::json;
 
-// trigger_handler.cpp 第九批覆盖率收口（2026-09-23）：rpc_test.cpp 的 ListTriggers
-// 只 list 过 ColorFound + Click 单一组合，triggerTypeToString/actionTypeToString
-// 的其余枚举 case 全部零覆盖。本文件通过 list 全枚举 condition/action 类型 +
-// 非法枚举值兜底分支，收齐两个序列化函数的全部 case 与 switch 后兜底 return。
+// trigger_handler.cpp batch-9 coverage closure (2026-09-23): ListTriggers in rpc_test.cpp only
+// listed the ColorFound + Click combination, leaving all other enum cases of
+// triggerTypeToString/actionTypeToString uncovered. This file lists all condition/action enum types
+// plus invalid enum fallbacks to cover every case and the post-switch fallback return of both serializers.
 
 namespace {
 
@@ -42,7 +42,7 @@ protected:
 
 } // anonymous namespace
 
-// 全部 11 种 condition 类型的字符串序列化（triggerTypeToString 各 case）
+// String serialization of all 11 condition types (each triggerTypeToString case)
 TEST_F(TriggerListSerializationTest, ListSerializesAllConditionTypes) {
 	const std::vector<std::string> types = {
 		"ColorFound", "ColorLost", "ImageFound", "ImageLost", "WindowOpened",
@@ -65,7 +65,7 @@ TEST_F(TriggerListSerializationTest, ListSerializesAllConditionTypes) {
 	}
 }
 
-// 全部 10 种 action 类型的字符串序列化（actionTypeToString 各 case）
+// String serialization of all 10 action types (each actionTypeToString case)
 TEST_F(TriggerListSerializationTest, ListSerializesAllActionTypes) {
 	const std::vector<std::string> actions = {
 		"RunScript", "Click", "KeyPress", "Type", "StopScript",
@@ -89,8 +89,8 @@ TEST_F(TriggerListSerializationTest, ListSerializesAllActionTypes) {
 	}
 }
 
-// 非法枚举值入库后序列化兜底：数值 999 经 static_cast 入库，list 时
-// switch 无匹配走各自兜底 return（"ColorFound" / "Log"），宽容不崩溃
+// Fallback when an invalid enum is stored: value 999 inserted via static_cast; with no switch match,
+// each serializer hits its fallback return ("ColorFound" / "Log"), tolerating rather than crashing
 TEST_F(TriggerListSerializationTest, ListFallsBackOnInvalidEnumValues) {
 	json params = {{"config", {
 		{"name", "bogus-enum"},

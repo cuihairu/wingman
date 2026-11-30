@@ -1,5 +1,5 @@
-// Unix domain socket 通道测试：依赖 POSIX socket API（sys/un.h、::getpid 等），
-// 仅在非 Windows 平台编译。CMake 侧同样按 NOT WIN32 排除，此处守卫为双保险。
+// Unix domain socket channel tests: depend on POSIX socket APIs (sys/un.h, ::getpid, etc.),
+// compiled only on non-Windows platforms. CMake likewise excludes them with NOT WIN32; this guard is a double check.
 #if !defined(_WIN32)
 
 #include <gtest/gtest.h>
@@ -65,7 +65,7 @@ private:
 
 } // namespace
 
-// ========== 构造与状态 ==========
+// ========== construction and state ==========
 
 TEST(UnixSocketChannelTest, ConstructServerMode) {
     UnixSocketChannel channel(true, "/tmp/test_server.sock");
@@ -110,7 +110,7 @@ TEST(UnixSocketChannelTest, ClientConnectOverridesEndpoint) {
     ASSERT_TRUE(server.connect(""));
 
     UnixSocketChannel client(false, "/tmp/somewhere_else.sock");
-    // 通过 endpoint 参数覆盖路径
+    // Override the path via the endpoint parameter
     EXPECT_TRUE(client.connect(path));
     EXPECT_EQ(client.getEndpoint(), path);
 
@@ -119,7 +119,7 @@ TEST(UnixSocketChannelTest, ClientConnectOverridesEndpoint) {
 }
 
 TEST(UnixSocketChannelTest, ServerBindFailureSetsError) {
-    // 绑定到一个位于不存在目录里的路径 -> bind 失败
+    // Bind to a path in a nonexistent directory -> bind fails
     UnixSocketChannel server(true, "/tmp/wingman_no_such_dir_12345/x.sock");
     EXPECT_FALSE(server.connect(""));
     EXPECT_EQ(server.getState(), IpcState::Error);
@@ -129,12 +129,12 @@ TEST(UnixSocketChannelTest, ServerConnectWhenAlreadyConnectedReturnsTrue) {
     std::string path = makeSocketPath();
     UnixSocketChannel server(true, path);
     ASSERT_TRUE(server.connect(""));
-    // 已连接时再次 connect 直接返回 true
+    // Reconnecting while connected simply returns true
     EXPECT_TRUE(server.connect(""));
     server.disconnect();
 }
 
-// ========== 双向通信 ==========
+// ========== bidirectional communication ==========
 
 class UnixSocketChannelTestEnv : public ::testing::Test {
 protected:
@@ -166,7 +166,7 @@ protected:
         std::thread serverThread([&] {
             serverOk = server->connect("");
         });
-        // 等服务器监听起来
+        // Wait for the server to start listening
         std::this_thread::sleep_for(50ms);
         if (!client->connect("")) {
             serverThread.join();
@@ -175,7 +175,7 @@ protected:
         serverThread.join();
         if (!serverOk.load()) return false;
 
-        server->startReceiving();  // 触发 accept
+        server->startReceiving();  // Trigger accept
         client->startReceiving();
         std::this_thread::sleep_for(100ms);
         return true;
@@ -261,7 +261,7 @@ TEST_F(UnixSocketChannelTestEnv, SequentialRequestIds) {
 TEST_F(UnixSocketChannelTestEnv, PayloadWithStringFallback) {
     ASSERT_TRUE(connectPair());
 
-    // 非 JSON payload 应原样序列化传输
+    // A non-JSON payload should be serialized verbatim
     client->sendRequest("raw", "not-a-json-payload");
     ASSERT_TRUE(serverCollector->waitFor(1));
     auto msg = serverCollector->at(0);
@@ -275,7 +275,7 @@ TEST_F(UnixSocketChannelTestEnv, DisconnectPropagatesToPeer) {
     client->disconnect();
     EXPECT_FALSE(client->isConnected());
 
-    // 服务端接收线程应感知到连接关闭并退出
+    // The server receiving thread should notice connection closure and exit
     std::this_thread::sleep_for(200ms);
     server->disconnect();
     EXPECT_FALSE(server->isConnected());
@@ -284,7 +284,7 @@ TEST_F(UnixSocketChannelTestEnv, DisconnectPropagatesToPeer) {
 TEST_F(UnixSocketChannelTestEnv, StartReceivingIdempotent) {
     ASSERT_TRUE(connectPair());
 
-    // 重复 startReceiving 不应启动第二个线程
+    // Repeated startReceiving must not start a second thread
     server->startReceiving();
     client->startReceiving();
     std::this_thread::sleep_for(50ms);
@@ -294,22 +294,22 @@ TEST_F(UnixSocketChannelTestEnv, StartReceivingIdempotent) {
 }
 
 TEST_F(UnixSocketChannelTestEnv, StopReceivingWithoutStartIsSafe) {
-    // 名副其实的「未 startReceiving 直接 stop」：仅建立连接，不启动接收线程。
-    // 接收线程阻塞在无超时的 recv() 上，对端存活时裸调 stopReceiving 会永久
-    // join 挂起——这正是 disconnect() 先 shutdown 再 stopReceiving 的原因，
-    // 因此本用例只验证无接收线程时 stop 是安全 no-op。
+    // Truly "stop without startReceiving": only establish a connection, do not start the receiving thread.
+    // The receiving thread blocks in recv() with no timeout; calling stopReceiving raw while the peer is
+    // alive would hang forever in join -- which is why disconnect() shuts down before stopReceiving.
+    // This case therefore only verifies that stop is a safe no-op with no receiving thread.
     std::atomic<bool> serverOk{false};
     std::thread serverThread([&] {
         serverOk = server->connect("");
     });
-    // 等服务器监听起来
+    // Wait for the server to start listening
     std::this_thread::sleep_for(50ms);
     ASSERT_TRUE(client->connect(""));
     serverThread.join();
     ASSERT_TRUE(serverOk.load());
 
     EXPECT_NO_THROW(client->stopReceiving());
-    // 断开后仍能安全析构
+    // Safe destruction even after disconnect
     client->disconnect();
     server->disconnect();
 }
@@ -321,12 +321,12 @@ TEST_F(UnixSocketChannelTestEnv, SocketFileRemovedOnServerDisconnect) {
     EXPECT_FALSE(std::filesystem::exists(path));
 }
 
-// ========== 第十批补测：错误回调 / 序列化边界 / 原始帧注入 / SIGPIPE ==========
+// ========== batch-10 coverage: error callback / serialization boundary / raw frame injection / SIGPIPE ==========
 
 namespace {
 
-// 绕过 IpcMessage 封装的裸 socket 客户端：直接发长度前缀帧，用于注入
-// 协议层无法构造的畸形输入（0 长度帧 / 非 JSON body）。
+// Raw socket client bypassing IpcMessage: sends length-prefixed frames directly to inject
+// malformed input the protocol layer cannot construct (zero-length frame / non-JSON body)
 class RawSocketClient {
 public:
     explicit RawSocketClient(const std::string& path) {
@@ -345,7 +345,7 @@ public:
     }
     bool valid() const { return fd_ >= 0; }
 
-    // 4 字节小端长度前缀 + body
+    // 4-byte little-endian length prefix + body
     void sendFrame(const std::string& body) const {
         uint32_t len = static_cast<uint32_t>(body.size());
         std::string frame(reinterpret_cast<const char*>(&len), sizeof(len));
@@ -365,7 +365,7 @@ private:
 } // namespace
 
 TEST_F(UnixSocketChannelTestEnv, ErrorCallbackFiresOnConnectFailure) {
-    // setErrorCallback 此前零调用方；连接失败 setState(Error) 时回调触发
+    // setErrorCallback had no callers before; it fires when a failed connect calls setState(Error)
     UnixSocketChannel dead(false, path + ".missing");
     std::atomic<bool> fired{false};
     std::string received;
@@ -380,7 +380,7 @@ TEST_F(UnixSocketChannelTestEnv, ErrorCallbackFiresOnConnectFailure) {
 }
 
 TEST_F(UnixSocketChannelTestEnv, EmptyPayloadSerializedAsObject) {
-    // serializeMessage 空 payload → j["payload"]=object 分支此前未触达
+    // serializeMessage empty payload -> j["payload"]=object branch previously unreached
     ASSERT_TRUE(connectPair());
     EXPECT_GT(client->sendRequest("empty.payload", ""), 0u);
     ASSERT_TRUE(serverCollector->waitFor(1));
@@ -388,11 +388,11 @@ TEST_F(UnixSocketChannelTestEnv, EmptyPayloadSerializedAsObject) {
 }
 
 TEST_F(UnixSocketChannelTestEnv, MalformedJsonYieldsErrorMessage) {
-    // 坏 JSON 帧 → deserializeMessage 异常分支 → Error 消息进回调
+    // Bad JSON frame -> deserializeMessage exception branch -> Error message into callback
     server->connect("");
     RawSocketClient raw(path);
     ASSERT_TRUE(raw.valid());
-    server->startReceiving();  // accept 裸客户端
+    server->startReceiving();  // Accept the raw client
     std::this_thread::sleep_for(100ms);
 
     raw.sendFrame("{{{not-json-at-all");
@@ -401,7 +401,7 @@ TEST_F(UnixSocketChannelTestEnv, MalformedJsonYieldsErrorMessage) {
 }
 
 TEST_F(UnixSocketChannelTestEnv, ZeroLengthFrameDropsConnection) {
-    // 0 长度帧 → receiveLoop 长度校验 break → 通道转 Disconnected
+    // Zero-length frame -> receiveLoop length check breaks -> channel goes Disconnected
     server->connect("");
     RawSocketClient raw(path);
     ASSERT_TRUE(raw.valid());
@@ -417,15 +417,15 @@ TEST_F(UnixSocketChannelTestEnv, ZeroLengthFrameDropsConnection) {
 }
 
 TEST_F(UnixSocketChannelTestEnv, SendAfterPeerDisconnectFailsGracefully) {
-    // SIGPIPE 修复回归：对端断开后 send 必须返回 false 并置 Error
-    // （MSG_NOSIGNAL / SO_NOSIGPIPE 屏蔽），而不是默认 SIGPIPE 终止整个
-    // 测试进程。全程不启动接收线程：接收线程阻塞在无超时 recv() 上，对端
-    // 存活时裸调 stopReceiving 会永久挂起（既有 StopReceivingWithoutStartIsSafe
-    // 用例注释），此处 server disconnect 内部先 shutdown 再 stop，接收线程
-    // 经 EOF 干净退出；client 无接收线程故不会把状态抢先改成 Disconnected。
+    // SIGPIPE fix regression: after peer disconnect, send must return false and set Error
+    // (MSG_NOSIGNAL / SO_NOSIGPIPE masked) rather than default SIGPIPE killing the whole
+    // test process. No receiving thread is started here: a thread blocked in recv() with no timeout
+    // would hang forever if stopReceiving were called raw while the peer is alive (see the existing
+    // StopReceivingWithoutStartIsSafe case comment); here server disconnect shuts down before stop so
+    // the thread exits cleanly on EOF, and the client has no receiving thread to preempt the state with Disconnected.
     ASSERT_TRUE(server->connect(""));
     ASSERT_TRUE(client->connect(""));
-    server->startReceiving();  // 仅 accept，client 侧保持 Connected
+    server->startReceiving();  // Accept only; keep the client Connected
     std::this_thread::sleep_for(100ms);
     ASSERT_TRUE(client->isConnected());
 
@@ -438,15 +438,15 @@ TEST_F(UnixSocketChannelTestEnv, SendAfterPeerDisconnectFailsGracefully) {
     EXPECT_EQ(client->getState(), IpcState::Error);
 }
 
-// ========== fd 耗尽故障注入（RLIMIT_NOFILE 压限 + 占满） ==========
-// 覆盖 createServer / connectToServer 两条 socket() 失败防御腿——
-// 与 Bind 失败（既有 ServerBindFailureSetsError）互补。注入纪律同
-// clipboard_fault_coverage_test：前提探测不成立（socket 仍可建）一律
-// GTEST_SKIP，不误报为代码失败；FdTableFiller RAII 恢复限额。
+// ========== fd exhaustion injection (RLIMIT_NOFILE clamp + fill) ==========
+// Covers both socket() failure defense legs in createServer / connectToServer --
+// complementary to Bind failure (existing ServerBindFailureSetsError). Injection discipline matches
+// clipboard_fault_coverage_test: if the prerequisite probe fails (socket still creatable), always
+// GTEST_SKIP instead of a false failure; FdTableFiller RAII restores the limit.
 
 TEST(UnixSocketChannelFdExhaustionTest, ServerSocketCreationFailureFailsGracefully) {
     wingman::testutils::FdTableFiller filler;
-    if (!filler.socketStillFails()) GTEST_SKIP() << "fd 注入前提不成立（socket 仍可创建）";
+    if (!filler.socketStillFails()) GTEST_SKIP() << "fd injection prerequisite failed (socket still creatable)";
 
     const std::string path = makeSocketPath();
     UnixSocketChannel server(true, path);
@@ -460,9 +460,9 @@ TEST(UnixSocketChannelFdExhaustionTest, ServerSocketCreationFailureFailsGraceful
 
 TEST(UnixSocketChannelFdExhaustionTest, ClientSocketCreationFailureFailsGracefully) {
     wingman::testutils::FdTableFiller filler;
-    if (!filler.socketStillFails()) GTEST_SKIP() << "fd 注入前提不成立（socket 仍可创建）";
+    if (!filler.socketStillFails()) GTEST_SKIP() << "fd injection prerequisite failed (socket still creatable)";
 
-    // connectToServer 的第一条语句就是 socket()——无需真实 server 在听
+    // connectToServer's first statement is socket() -- no real server needs to be listening
     const std::string path = makeSocketPath();
     UnixSocketChannel client(false, path);
 
@@ -471,11 +471,11 @@ TEST(UnixSocketChannelFdExhaustionTest, ClientSocketCreationFailureFailsGraceful
 }
 
 TEST_F(UnixSocketChannelTestEnv, RestartReceivingAfterPeerLossDoesNotReacceptOrHang) {
-    // 接收线程重启路径：会话已接受（serverAccepted_ 置位）后重启接收，
-    // acceptServerClient 走「已接受直接返回」早退而不重新 accept——
-    // listenFd 在首次 accept 后已关闭，重新 accept 会撞无效 fd；且旧会话
-    // 已随对端断开消亡，重启线程应立即退出而非挂死（阻塞 recv 无超时，
-    // 只有 state 已非 Connected 时退出才是安全形状）。
+    // Receiving-thread restart path: after a session is accepted (serverAccepted_ set), restart receiving;
+    // acceptServerClient takes the "already accepted, return" early exit instead of accepting again --
+    // listenFd was closed after the first accept, so re-accept would hit an invalid fd; the old session
+    // is gone with the peer disconnect, so the restarted thread should exit rather than hang (recv has
+    // no timeout, so exiting only when state is no longer Connected is the safe shape).
     ASSERT_TRUE(connectPair());
 
     IpcMessage msg;
@@ -484,17 +484,17 @@ TEST_F(UnixSocketChannelTestEnv, RestartReceivingAfterPeerLossDoesNotReacceptOrH
     ASSERT_TRUE(client->send(msg));
     ASSERT_TRUE(serverCollector->waitFor(1));
 
-    // 对端断开 → server 接收线程经 EOF 干净退出并把状态置 Disconnected
+    // Peer disconnect -> server receiving thread exits cleanly on EOF and sets Disconnected
     client->disconnect();
     for (int i = 0; i < 40 && server->isConnected(); ++i) {
         std::this_thread::sleep_for(50ms);
     }
     ASSERT_FALSE(server->isConnected());
 
-    server->stopReceiving();  // join 已退出的线程，立即返回
-    server->startReceiving(); // 重启 → acceptServerClient 早退 + 循环立即结束
+    server->stopReceiving();  // Join the already-exited thread, returns immediately
+    server->startReceiving(); // Restart -> acceptServerClient early exit + loop ends immediately
     std::this_thread::sleep_for(150ms);
-    server->stopReceiving();  // 若重启线程未退出，这里会挂死 → 用例失败
+    server->stopReceiving();  // If the restarted thread does not exit, this hangs -> test failure
 
     EXPECT_FALSE(server->isConnected());
 }

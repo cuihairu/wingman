@@ -1,17 +1,17 @@
-// AgentConfig 单测：能力/模式派生 + TOML 解析节域 + 文件加载/保存往返。
+// AgentConfig unit tests: capability/mode derivation + TOML parsing sections + file load/save round trip.
 //
-// 覆盖率缺口背景（gcovr：agent_config.cpp 45%、78 行未覆盖）：此前仅有
-// cli_test.cpp 的一个 loadFromString 用例，getCapabilities/getRunMode/
-// loadFromFile/saveToFile 整段为零覆盖，而它们是 agent.cpp 的真实生产路径
-// （Agent::initialize 派生 RunMode、applyRemoteConfig 写回配置文件）。
+// Coverage-gap background (gcovr: agent_config.cpp 45%, 78 uncovered lines): previously only one
+// loadFromString case in cli_test.cpp existed; getCapabilities/getRunMode/loadFromFile/saveToFile
+// were entirely uncovered, yet they are real production paths in agent.cpp
+// (Agent::initialize derives RunMode, applyRemoteConfig writes back the config file).
 //
-// 缺陷回归钉：saveToFile 原实现不写 [performance] 节，而 loadFromString
-// 支持该节——用户手调的性能配置会在 runtime 首次配置写回
-// （Agent::applyRemoteConfig → saveToFile）时被静默抹掉。
+// Regression pin: saveToFile originally omitted the [performance] section while loadFromString
+// supports it -- user-tuned performance settings were silently erased when the runtime first
+// wrote back its config (Agent::applyRemoteConfig -> saveToFile).
 //
-// 平台说明：纯 std::filesystem/fstream，Windows CI 全量参与（无 loopback
-// 跳过、无真机观察项）。解析器的行为断言一律钉「当前实现的真实契约」，
-// 不写理想化用例：未知键/节忽略、类型不匹配忽略、未配对引号不剥。
+// Platform note: pure std::filesystem/fstream, full participation in Windows CI (no loopback
+// skips, no live-machine observations). Parser behavior assertions pin the current implementation's real contract,
+// not idealized cases: unknown keys/sections ignored, type mismatches ignored, unmatched quotes not stripped.
 
 #include "wingman/runtime/config.hpp"
 
@@ -40,9 +40,9 @@ using wingman::runtime::RunMode;
 
 class AgentConfigTest : public ::testing::Test {
 protected:
-    // 每用例独立的临时文件路径（pid 掺名防 ctest -j 跨进程撞名——每用例
-    // 独立进程的序号从同一值起，确定性文件名会让并发进程读写串数据；
-    // 进程内序号避免同套件并发撞名；temp_directory_path 平台语义一致）。
+    // Per-case temp file path (pid in name to avoid cross-process collisions under ctest -j -- each case
+    // is a separate process with the same sequence number, so deterministic names would let concurrent
+    // processes read/write each other's data; in-process sequence avoids same-suite collisions;
     std::filesystem::path tempFile(const std::string& tag) {
         const auto base = std::filesystem::temp_directory_path();
         const auto path = base / ("wm-agent-config-" + tag + "-" +
@@ -68,7 +68,7 @@ protected:
     std::vector<std::filesystem::path> files_;
 };
 
-// ========== 能力与模式派生（agent.cpp 的真实分支依据） ==========
+// ========== capability and mode derivation (real branch basis in agent.cpp) ==========
 
 TEST_F(AgentConfigTest, DefaultsAreRemotePlusLocalIpcYieldingHybrid) {
     const AgentConfig config;
@@ -94,7 +94,7 @@ TEST_F(AgentConfigTest, StandaloneOnlyDerivesStandaloneMode) {
 }
 
 TEST_F(AgentConfigTest, LocalIpcOnlyIsUnknownMode) {
-    // 仅 LocalIpc 是 GUI 受控 runtime 的合法能力组合，遗留 RunMode 没有对应值
+    // Only LocalIpc is a valid capability combination for a GUI-controlled runtime; the legacy RunMode has no matching value
     AgentConfig config;
     config.enableRemote = false;
     EXPECT_EQ(config.getRunMode(), RunMode::Unknown);
@@ -110,13 +110,13 @@ TEST_F(AgentConfigTest, NothingEnabledIsUnknownMode) {
 }
 
 TEST_F(AgentConfigTest, HybridTakesPrecedenceOverStandalone) {
-    // getRunMode 的派生顺序：Hybrid（远端+本地IPC）优先于 Standalone 判定
+    // getRunMode derivation order: Hybrid (remote + local IPC) takes priority over Standalone
     AgentConfig config;
     config.enableStandaloneScript = true;
     EXPECT_EQ(config.getRunMode(), RunMode::Hybrid);
 }
 
-// ========== loadFromString：节域与类型分支 ==========
+// ========== loadFromString: section and type branches ==========
 
 TEST_F(AgentConfigTest, EmptyStringYieldsAllDefaults) {
     const auto config = AgentConfig::loadFromString("");
@@ -255,7 +255,7 @@ TEST_F(AgentConfigTest, StandaloneSectionParsesScriptDir) {
 }
 
 TEST_F(AgentConfigTest, InlineCommentInsideQuotesIsPreserved) {
-    // stripInlineComment 只在引号外切 '#'；引号内的 '#' 是值的一部分
+    // stripInlineComment cuts '#' only outside quotes; '#' inside a value is part of it
     const auto config = AgentConfig::loadFromString(R"(
         [remote]
         register_token = "tok#value"
@@ -270,12 +270,12 @@ TEST_F(AgentConfigTest, UnquoteOnlyStripsPairedQuotes) {
         file = agent-unquoted.log
     )");
     EXPECT_EQ(config.logging.level, "debug");
-    // 值本身不带引号：原样保留（不报错）
+    // Values without quotes: kept verbatim (no error)
     EXPECT_EQ(config.logging.file, "agent-unquoted.log");
 }
 
 TEST_F(AgentConfigTest, UnknownKeysAndSectionsAreIgnored) {
-    // 当前解析器契约：未识别的节/键静默忽略（不报错、不落任何字段）
+    // Current parser contract: unrecognized sections/keys are silently ignored (no error, no field set)
     const auto config = AgentConfig::loadFromString(R"(
         [unknown_section]
         mystery_key = 42
@@ -288,8 +288,8 @@ TEST_F(AgentConfigTest, UnknownKeysAndSectionsAreIgnored) {
 }
 
 TEST_F(AgentConfigTest, WrongTypeValueKeepsDefault) {
-    // 类型不匹配（int 键给了非数字串）走字符串分支，而该分支没有此键名
-    // → 静默忽略并保留默认值。这是当前实现的契约（容错而非报错）。
+    // Type mismatch (non-numeric string for an int key) takes the string branch, which has no such key
+    // -> silently ignored and default retained. This is the implemented contract (tolerant, not erroring).
     const auto config = AgentConfig::loadFromString(R"(
         [remote]
         server_port = not-a-number
@@ -298,8 +298,8 @@ TEST_F(AgentConfigTest, WrongTypeValueKeepsDefault) {
 }
 
 TEST_F(AgentConfigTest, OutOfRangeIntegerThrows) {
-    // std::stoi 对超范围数字串抛 std::out_of_range 且解析器不捕获——
-    // 生产侧 Agent::initialize 的 catch 兜底为默认配置，此处钉解析层契约
+    // std::stoi throws std::out_of_range for out-of-range numeric strings and the parser does not catch it;
+    // production Agent::initialize falls back to default config in its catch, pinning the parser-layer contract here
     EXPECT_THROW(
         AgentConfig::loadFromString("[remote]\nserver_port = 99999999999999999999"),
         std::exception);
@@ -320,7 +320,7 @@ TEST_F(AgentConfigTest, LoadFromNonexistentFileThrowsWithPathInMessage) {
 
 TEST_F(AgentConfigTest, SaveToUnwritableDirectoryReturnsFalse) {
     AgentConfig config;
-    const auto dir = tempFile("dir"); // 一个不存在的目录下的子路径
+    const auto dir = tempFile("dir"); // A subpath under a nonexistent directory
     EXPECT_FALSE(config.saveToFile((dir / "nested" / "config.toml").string()));
 }
 
@@ -376,8 +376,8 @@ TEST_F(AgentConfigTest, SaveThenLoadRoundTripsAllPersistedSections) {
 }
 
 TEST_F(AgentConfigTest, SaveToFilePersistsPerformanceSection) {
-    // 缺陷回归钉：saveToFile 曾漏写 [performance]，用户手调值在 runtime
-    // 配置写回（Agent::applyRemoteConfig）时被静默抹掉
+    // Regression pin: saveToFile once omitted [performance], silently erasing user-tuned values on the
+    // runtime config write-back (Agent::applyRemoteConfig)
     AgentConfig config;
     config.performance.screenshotCacheSize = 48;
     config.performance.matchThreadPoolSize = 6;
@@ -399,8 +399,8 @@ TEST_F(AgentConfigTest, SaveToFilePersistsPerformanceSection) {
 }
 
 TEST_F(AgentConfigTest, SaveToFilePersistsUpdateSection) {
-    // 与 [performance] 同类缺陷回归钉：saveToFile 漏写 [update] 会让用户
-    // 配置的更新链路在 runtime 首次配置写回时被静默抹掉
+    // Same class of regression pin as [performance]: saveToFile omitting [update] would silently erase user
+    // configured update settings on the runtime's first config write-back
     AgentConfig config;
     config.update.enabled = true;
     config.update.baseUrl = "http://192.168.1.10:9527";
@@ -428,7 +428,7 @@ TEST_F(AgentConfigTest, SaveToFilePersistsUpdateSection) {
 }
 
 TEST_F(AgentConfigTest, DefaultConfigSavesAndReloadsIdentical) {
-    // Agent::initialize 首跑路径：文件不存在 → 写默认配置 → 下次启动读回
+    // Agent::initialize first-run path: missing file -> write default config -> read back next launch
     const AgentConfig defaults;
     const auto path = tempFile("default");
     ASSERT_TRUE(defaults.saveToFile(path.string()));
@@ -449,9 +449,9 @@ TEST_F(AgentConfigTest, DefaultConfigSavesAndReloadsIdentical) {
 // ========== Save/Load with performance section symmetry ==========
 
 TEST_F(AgentConfigTest, SaveToFileWritesPerformanceSectionAlways) {
-    // 确保 saveToFile 始终写入 [performance] 节——该契约由测试钉定，
-    // 防止 regress：若 loadFromString 支持 [performance] 但 saveToFile
-    // 突然停止写回，用户手调的性能配置会在 runtime 首次写回时被静默抹掉。
+    // Ensure saveToFile always writes the [performance] section; this contract is pinned by tests to
+    // prevent regression: if loadFromString supports [performance] but saveToFile stops writing it,
+    // user-tuned performance settings would be silently erased on the runtime's first write-back.
     AgentConfig config;
     config.performance.screenshotCacheSize = 48;
     config.performance.matchThreadPoolSize = 6;
@@ -463,14 +463,14 @@ TEST_F(AgentConfigTest, SaveToFileWritesPerformanceSectionAlways) {
     std::ifstream in(path);
     const std::string content((std::istreambuf_iterator<char>(in)),
         std::istreambuf_iterator<char>());
-    // [performance] 必须出现在保存的文件中
+    // [performance] must be present in the saved file
     EXPECT_NE(content.find("[performance]"), std::string::npos)
         << "saved config must contain [performance] section:\n" << content;
 }
 
 TEST_F(AgentConfigTest, LoadFromFileWithPerformanceSection) {
-    // loadFromFile 通过 loadFromString 处理，若配置文件包含 [performance]
-    // 节，其三个整型键应被正确解析并回填。
+    // loadFromFile goes through loadFromString; if the config file contains a [performance] section,
+    // its three integer keys should be parsed and restored correctly.
     AgentConfig config;
     config.performance.screenshotCacheSize = 32;
     config.performance.matchThreadPoolSize = 8;
@@ -486,8 +486,8 @@ TEST_F(AgentConfigTest, LoadFromFileWithPerformanceSection) {
 }
 
 TEST_F(AgentConfigTest, SaveRoundtripWithAllSectionsIncludingPerformance) {
-    // 真实生产链路：Agent::initialize → loadFromFile → applyRemoteConfig → saveToFile
-    // 全部分区包括 [performance] 都应保持对称。
+    // Real production chain: Agent::initialize -> loadFromFile -> applyRemoteConfig -> saveToFile
+    // All sections, including [performance], must remain symmetric.
     AgentConfig config;
     config.enableRemote = false;
     config.enableLocalIpc = true;
@@ -529,8 +529,8 @@ TEST_F(AgentConfigTest, SaveRoundtripWithAllSectionsIncludingPerformance) {
     EXPECT_EQ(loaded.logging.console, config.logging.console);
     EXPECT_EQ(loaded.logging.level, config.logging.level);
     EXPECT_EQ(loaded.logging.file, config.logging.file);
-    // performance 键名：saveToFile 写 screenshot_cache_size / match_thread_pool_size / memory_limit_mb
-    // loadFromString 读 screenshot_cache_size / match_thread_pool_size / memory_limit_mb
+    // performance keys: saveToFile writes screenshot_cache_size / match_thread_pool_size / memory_limit_mb
+    // loadFromString reads screenshot_cache_size / match_thread_pool_size / memory_limit_mb
     EXPECT_EQ(loaded.performance.screenshotCacheSize, config.performance.screenshotCacheSize);
     EXPECT_EQ(loaded.performance.matchThreadPoolSize, config.performance.matchThreadPoolSize);
     EXPECT_EQ(loaded.performance.memoryLimitMb, config.performance.memoryLimitMb);

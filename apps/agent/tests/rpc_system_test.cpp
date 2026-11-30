@@ -1,6 +1,6 @@
 #include "rpc_ipc_test_common.hpp"
 
-// ========== system.*（providers 注入与批量操作分支） ==========
+// ========== system.* (provider injection and bulk-operation branches) ==========
 
 class SystemProvidersHandlerTest : public ::testing::Test {
 protected:
@@ -64,7 +64,7 @@ TEST(EventLogSinkTest, ForwardsInfoWarnErrorAndFiltersDebug) {
     logger->error("wm-rpcipc-error-passed");
     logger.reset();
 
-    // token 扫描断言（进程内可能存在其他异步生产者，不做事件总量断言）
+    // Token-scan assertions (other async producers may exist in-process, so do not assert total event count)
     bool sawInfo = false, sawWarn = false, sawError = false, sawDebug = false;
     for (const auto& event : drainEventBuffer()) {
         if (event.method != "log.line") {
@@ -76,12 +76,12 @@ TEST(EventLogSinkTest, ForwardsInfoWarnErrorAndFiltersDebug) {
         if (message == "wm-rpcipc-info-42") {
             sawInfo = (level == "info");
         } else if (message == "wm-rpcipc-warn-passed") {
-            // spdlog 的 warn 级别名在不同小版本间为 warning/warn
+            // spdlog's warn level name varies between minor versions: warning/warn
             sawWarn = (level == "warning" || level == "warn");
         } else if (message == "wm-rpcipc-error-passed") {
             sawError = (level == "error");
         } else if (message == "wm-rpcipc-debug-filtered") {
-            sawDebug = true; // debug 低于 info 必须被过滤
+            sawDebug = true; // debug below info must be filtered out
         }
     }
     EXPECT_TRUE(sawInfo);
@@ -130,7 +130,7 @@ TEST(EventLogSinkTest, ConstructorArgRaisesFilterFloor) {
         if (message == "wm-rpcipc-error-passed") {
             sawError = true;
         } else if (message == "wm-rpcipc-warn-filtered") {
-            sawWarn = true; // err 下限之上 warn 必须被过滤
+            sawWarn = true; // warn is below the err floor and must be filtered out
         }
     }
     EXPECT_TRUE(sawError);

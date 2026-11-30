@@ -38,7 +38,7 @@ ModuleDescriptor::FunctionEntry findFn(const ModuleDescriptor& mod, const std::s
 	return {};
 }
 
-// 临时模板文件助手：登记面校验路径存在，测试用真实落盘文件
+// Temporary template file helper: registry validation checks path existence; tests use real files on disk
 struct TempImageFile {
 	std::string path;
 
@@ -56,7 +56,7 @@ struct TempImageFile {
 
 } // namespace
 
-// ========== 具名模板批量管理 ==========
+// ========== Named template batch management ==========
 
 TEST(VisionModuleTest, TemplateRegistryLifecycle) {
 	auto mod = createVisionModule();
@@ -73,7 +73,7 @@ TEST(VisionModuleTest, TemplateRegistryLifecycle) {
 	const std::string uniqueA = "life_a_" + std::to_string(::getpid());
 	const std::string uniqueB = "life_b_" + std::to_string(::getpid());
 
-	// 登记成功；重名拒绝（显式 remove 后再登记）
+	// Registration succeeds; duplicate name rejected (register again after explicit remove)
 	ASSERT_TRUE(add({ScriptValue::fromString(uniqueA), ScriptValue::fromString(fileA.path)}).asBool());
 	ASSERT_FALSE(add({ScriptValue::fromString(uniqueA), ScriptValue::fromString(fileA.path)}).asBool());
 	ASSERT_TRUE(add({ScriptValue::fromString(uniqueB), ScriptValue::fromString(fileB.path)}).asBool());
@@ -82,13 +82,13 @@ TEST(VisionModuleTest, TemplateRegistryLifecycle) {
 	ASSERT_TRUE(has({ScriptValue::fromString(uniqueB)}).asBool());
 	ASSERT_FALSE(has({ScriptValue::fromString("nope")}).asBool());
 
-	// 移除后再登记可成功；移除未知名 false
+	// Re-register after removal succeeds; removing an unknown name returns false
 	ASSERT_TRUE(remove({ScriptValue::fromString(uniqueA)}).asBool());
 	ASSERT_FALSE(remove({ScriptValue::fromString(uniqueA)}).asBool());
 	ASSERT_FALSE(has({ScriptValue::fromString(uniqueA)}).asBool());
 	ASSERT_TRUE(add({ScriptValue::fromString(uniqueA), ScriptValue::fromString(fileA.path)}).asBool());
 
-	// list 全量含已登记项（其余用例的登记也可能在场，只断言包含与形状）
+	// list includes all registered items (other cases may also have entries; assert only presence and shape)
 	ScriptValue all = list({});
 	ASSERT_TRUE(all.isArray());
 	bool foundA = false, foundB = false;
@@ -107,7 +107,7 @@ TEST(VisionModuleTest, TemplateRegistryLifecycle) {
 	EXPECT_TRUE(foundA);
 	EXPECT_TRUE(foundB);
 
-	// 清场（不污染其他用例的批量输出）
+	// Clean up (do not pollute other cases' batch output)
 	ASSERT_TRUE(remove({ScriptValue::fromString(uniqueA)}).asBool());
 	ASSERT_TRUE(remove({ScriptValue::fromString(uniqueB)}).asBool());
 }
@@ -119,7 +119,7 @@ TEST(VisionModuleTest, TemplateAddRejectsMissingFile) {
 	ASSERT_FALSE(add.name.empty());
 	ASSERT_FALSE(has.name.empty());
 
-	// 坏路径在登记期拒绝（防拖到识别期才暴露）；参数不足拒绝
+	// Bad paths rejected at registration (fail early rather than at recognition); insufficient args rejected
 	const std::string ghost = "ghost_" + std::to_string(::getpid());
 	ASSERT_FALSE(add({ScriptValue::fromString(ghost),
 		ScriptValue::fromString("/nonexistent/dir/wingman_tpl_missing.png")}).asBool());
@@ -128,8 +128,8 @@ TEST(VisionModuleTest, TemplateAddRejectsMissingFile) {
 	ASSERT_FALSE(add({}).asBool());
 }
 
-// 批量识别：空登记 → 空数组；names 过滤跳过未知名；输出名序确定且条目
-// 携带 name/found 键（found 值依截屏内容，不在此断言）
+// Batch recognition: empty registry -> empty array; names filter skips unknown names; output name order is
+// deterministic and entries carry name/found keys (found value depends on screen content, not asserted here)
 TEST(VisionModuleTest, TemplateFindAllShapeAndFiltering) {
 	auto mod = createVisionModule();
 	auto add = findFn(mod, "templateAdd");
@@ -137,7 +137,7 @@ TEST(VisionModuleTest, TemplateFindAllShapeAndFiltering) {
 	ASSERT_FALSE(add.name.empty());
 	ASSERT_FALSE(findAll.name.empty());
 
-	// 空注册表：批量返回空数组
+	// Empty registry: batch returns an empty array
 	ScriptValue empty = findAll({ScriptValue::fromArray({})});
 	ASSERT_TRUE(empty.isArray());
 	ASSERT_EQ(empty.size(), 0u);
@@ -145,7 +145,7 @@ TEST(VisionModuleTest, TemplateFindAllShapeAndFiltering) {
 	TempImageFile fileA("fa"), fileB("fb");
 	const std::string nameA = "batch_a_" + std::to_string(::getpid());
 	const std::string nameB = "batch_b_" + std::to_string(::getpid());
-	// 逆序登记，断言输出名序（B 在 A 前）
+	// Register in reverse order; assert output name order (B before A)
 	ASSERT_TRUE(add({ScriptValue::fromString(nameB), ScriptValue::fromString(fileB.path)}).asBool());
 	ASSERT_TRUE(add({ScriptValue::fromString(nameA), ScriptValue::fromString(fileA.path)}).asBool());
 
@@ -157,11 +157,11 @@ TEST(VisionModuleTest, TemplateFindAllShapeAndFiltering) {
 	const ScriptValue* second = all.at(1).get("name");
 	ASSERT_TRUE(first && first->isString());
 	ASSERT_TRUE(second && second->isString());
-	EXPECT_LT(first->asString(), second->asString());  // 名序确定
+	EXPECT_LT(first->asString(), second->asString());  // Deterministic name order
 	EXPECT_TRUE(all.at(0).get("found") && all.at(0).get("found")->isBool());
 	EXPECT_TRUE(all.at(1).get("found") && all.at(1).get("found")->isBool());
 
-	// names 过滤：未知名跳过，只回已登记项
+	// names filter: unknown names skipped, only registered items returned
 	ScriptValue filtered = findAll({ScriptValue::fromArray({
 		ScriptValue::fromString(nameA),
 		ScriptValue::fromString("ghost_unknown")
@@ -173,7 +173,7 @@ TEST(VisionModuleTest, TemplateFindAllShapeAndFiltering) {
 	EXPECT_EQ(only->asString(), nameA);
 	EXPECT_TRUE(filtered.at(0).get("found")->isBool());
 
-	// 清场
+	// Clean up
 	auto remove = findFn(mod, "templateRemove");
 	ASSERT_TRUE(remove({ScriptValue::fromString(nameA)}).asBool());
 	ASSERT_TRUE(remove({ScriptValue::fromString(nameB)}).asBool());

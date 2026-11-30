@@ -1,8 +1,8 @@
 #include "rpc_ipc_test_common.hpp"
 
 
-// LocalIpcServer 回环用的极简客户端：connect 成功后再启动接收线程
-// （通道的 receiveLoop 以 isConnected 为循环条件，先收后连会立即退出）。
+// Minimal client for the LocalIpcServer loopback: start the receiving thread only after a successful connect
+// (the channel's receiveLoop loops on isConnected, so receiving before connecting exits immediately).
 class TestIpcClient {
 public:
     explicit TestIpcClient(const std::string& endpoint) : endpoint_(endpoint) {
@@ -73,7 +73,7 @@ private:
     std::deque<wingman::ipc::IpcMessage> responses_;
 };
 
-// ========== LocalIpcServer 回环（Unix：Linux/macOS） ==========
+// ========== LocalIpcServer loopback (Unix: Linux/macOS) ==========
 
 #ifndef _WIN32
 
@@ -87,7 +87,7 @@ protected:
     }
 
     void TearDown() override {
-        client_.reset(); // 先客户端后服务端：模拟 GUI 先行退出的顺序
+        client_.reset(); // client before server: simulate the GUI exiting first
         server_.reset();
         standalone_.reset();
         std::error_code ec;
@@ -98,7 +98,7 @@ protected:
         server_ = std::make_unique<wingman::runtime::LocalIpcServer>(
             *standalone_, endpoint_, nullptr);
 
-        // access/providers 的 std::function 只捕获 this，成员生命周期覆盖整测
+        // The access/providers std::functions capture only this; member lifetimes cover the whole test
         wingman::rpc::RemoteConfigAccess access;
         access.get = [this] { return remoteConfig_; };
         access.apply = [this](const json& request) -> std::string {
@@ -135,7 +135,7 @@ protected:
         }
     }
 
-    // 轮询等待出现指定 state 的 connection.ipc_client 事件
+    // Poll until a connection.ipc_client event with the given state appears
     bool waitForIpcConnectionEvent(const std::string& state) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{3};
         while (std::chrono::steady_clock::now() < deadline) {
@@ -159,10 +159,10 @@ protected:
 
 TEST_F(LocalIpcServerLoopbackTest, StartStopLifecycleIsIdempotent) {
     startServer();
-    EXPECT_TRUE(server_->start()); // 已运行时立即返回 true
+    EXPECT_TRUE(server_->start()); // returns true immediately when already running
     client_.reset();
     server_->stop();
-    EXPECT_NO_THROW(server_->stop()); // 二次 stop 幂等
+    EXPECT_NO_THROW(server_->stop()); // a second stop is idempotent
 }
 
 TEST_F(LocalIpcServerLoopbackTest, RoundTripSystemGetVersion) {
@@ -276,7 +276,7 @@ TEST_F(LocalIpcServerLoopbackTest, ConfigRoundTripThroughLoopback) {
     EXPECT_EQ(applied->at("data").at("result").at("serverIp").get<std::string>(),
         "9.9.9.9");
 
-    // 二次 dispatch 必须重新调用 get（handler 持有的是 access 拷贝而非配置快照）
+    // A second dispatch must call get again (the handler holds a copy of access, not a config snapshot)
     const auto refetched = rpc("config.getRemote");
     ASSERT_TRUE(refetched.has_value());
     EXPECT_EQ(refetched->at("data").at("result").at("serverIp").get<std::string>(),
@@ -311,7 +311,7 @@ TEST_F(LocalIpcServerLoopbackTest, ClientDisconnectTriggersEventAndReconnect) {
     client_->disconnect();
     EXPECT_TRUE(waitForIpcConnectionEvent("disconnected"));
 
-    connectClient(); // 服务端重听后第二个客户端可用
+    connectClient(); // a second client can connect after the server re-listens
     const auto second = rpc("system.getVersion");
     ASSERT_TRUE(second.has_value());
     EXPECT_TRUE(second->at("data").at("success").get<bool>());
@@ -324,7 +324,7 @@ TEST_F(LocalIpcServerLoopbackTest, StopWhileClientConnectedJoinsCleanly) {
     const auto response = rpc("system.getVersion");
     ASSERT_TRUE(response.has_value());
 
-    server_->stop(); // 客户端仍在线：服务端必须能收尾 join 而不悬挂
+    server_->stop(); // client still online: server must join cleanly without hanging
     client_->disconnect();
 }
 

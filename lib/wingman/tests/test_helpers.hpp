@@ -8,11 +8,11 @@
 
 namespace fs = std::filesystem;
 
-// 脚本层 config 模块的单例在首次构造时读取 WINGMAN_CONFIG_DIR（见
-// config_module.cpp）。这里在静态初始化阶段把它指到进程专属临时目录，
-// 保证任何测试用例通过模块共享单例读写配置时，都不会写穿仓库真实的
-// config/config.json。内联变量在每个包含它的 TU 各初始化一次，setenv
-// 幂等，重复设置无副作用。
+// The script-layer config module singleton reads WINGMAN_CONFIG_DIR on first construction (see
+// config_module.cpp). Redirect it to a process-specific temp dir during static initialization so
+// no test writing through the shared singleton can touch the real repo config/config.json.
+// The inline variable initializes once per including TU; setenv is idempotent, so repeats are harmless.
+
 namespace wingman::testing {
 inline const std::string kTestConfigDir = [] {
 	auto dir = (fs::temp_directory_path() /

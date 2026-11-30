@@ -32,7 +32,7 @@ TEST(TaskModuleTest, PauseRunningTaskHoldsCompletionUntilResume) {
 	ASSERT_TRUE(taskId.isString());
 	ASSERT_TRUE(spinUntil([&] { return started.load(); }));
 
-	// 捕获 task.paused / task.resumed 生命周期事件
+	// Capture task.paused / task.resumed lifecycle events
 	std::atomic<int> pausedEvents{0};
 	std::atomic<int> resumedEvents{0};
 	auto pausedSub = wingman::EventHub::instance().subscribe("task.paused",
@@ -40,33 +40,33 @@ TEST(TaskModuleTest, PauseRunningTaskHoldsCompletionUntilResume) {
 	auto resumedSub = wingman::EventHub::instance().subscribe("task.resumed",
 		[&](const wingman::EventMessage&) { resumedEvents++; });
 
-	// 暂停 running 任务
+	// Pause a running task
 	auto pauseResult = pause({taskId});
 	EXPECT_TRUE(pauseResult.isBool());
 	EXPECT_TRUE(pauseResult.asBool());
 	EXPECT_EQ(status({taskId}).asString(), "paused");
 
-	// 放行 work：结果被扣住不落账
+	// Release work: the result is withheld and not committed
 	release = true;
 	ASSERT_TRUE(spinUntil([&] { return workDone.load(); }));
 	std::this_thread::sleep_for(std::chrono::milliseconds(100));
 	EXPECT_EQ(status({taskId}).asString(), "paused");
 	EXPECT_TRUE(resultFn({taskId}).isNull());
 
-	// 暂停期间等待者放弃：返回 false 且不改写任务状态
+	// Waiter gives up while paused: return false without changing the task state
 	auto gaveUp = wait({taskId, ScriptValue::fromInt(50)});
 	EXPECT_TRUE(gaveUp.isBool());
 	EXPECT_FALSE(gaveUp.asBool());
 	EXPECT_EQ(status({taskId}).asString(), "paused");
 
-	// 恢复后放行扣住的结果
+	// Release the withheld result after resume
 	auto resumeResult = resume({taskId});
 	EXPECT_TRUE(resumeResult.isBool());
 	EXPECT_TRUE(resumeResult.asBool());
 
-	// 落账 succeeded 可能被 async worker 注册表清理抢先（既有清理语义，
-	// 同 CancelRunningTask 防御，not-found 兜底为 "failed"）；本用例 work 不
-	// 抛异常，真实失败不可能出现，两种观测均为通过；核心扣留行为已在上方钉死
+	// Committing "succeeded" may lose a race to async worker registry cleanup (existing cleanup semantics,
+	// same guard as CancelRunningTask: not-found falls back to "failed"); this test's work does not
+	// throw, so a real failure is impossible and either observation passes; the withholding behavior is pinned above
 	auto finalStatus = waitForTaskStatus(status, taskId, "succeeded");
 	EXPECT_TRUE(finalStatus == "succeeded" || finalStatus == "failed");
 	if (finalStatus == "succeeded") {
@@ -74,7 +74,7 @@ TEST(TaskModuleTest, PauseRunningTaskHoldsCompletionUntilResume) {
 		EXPECT_TRUE(held.isString() && held.asString() == "held");
 	}
 
-	// 终态上 pause/resume 均拒绝
+	// pause/resume are rejected in terminal states
 	EXPECT_FALSE(pause({taskId}).asBool());
 	EXPECT_FALSE(resume({taskId}).asBool());
 
@@ -91,7 +91,7 @@ TEST(TaskModuleTest, PauseResumeInvalidTargetsReturnFalse) {
 	auto pause = findTaskFunction(mod, "pause");
 	auto resume = findTaskFunction(mod, "resume");
 
-	// 不存在的 ID / 缺参 / 非字符串参数一律 false
+	// Missing ID / missing args / non-string args all return false
 	EXPECT_FALSE(pause({ScriptValue::fromString("nonexistent")}).asBool());
 	EXPECT_FALSE(resume({ScriptValue::fromString("nonexistent")}).asBool());
 	EXPECT_FALSE(pause({}).asBool());
@@ -100,7 +100,7 @@ TEST(TaskModuleTest, PauseResumeInvalidTargetsReturnFalse) {
 	EXPECT_FALSE(resume({ScriptValue::fromInt(42)}).asBool());
 	EXPECT_FALSE(pause({ScriptValue::fromString("")}).asBool());
 
-	// 终态（同步任务提交即完成）上 pause/resume 拒绝
+	// pause/resume are rejected in terminal state (sync tasks complete on submit)
 	auto taskId = submit({
 		ScriptValue::fromCallable([](const std::vector<ScriptValue>&) -> ScriptValue {
 			return ScriptValue::fromString("done");
@@ -140,13 +140,13 @@ TEST(TaskModuleTest, CancelPausedTaskDiscardsHeldResult) {
 	ASSERT_TRUE(spinUntil([&] { return started.load(); }));
 	ASSERT_TRUE(pause({taskId}).asBool());
 
-	// work 完成但结果被扣住
+	// work completes but the result is withheld
 	release = true;
 	ASSERT_TRUE(spinUntil([&] { return workDone.load(); }));
 	std::this_thread::sleep_for(std::chrono::milliseconds(100));
 	EXPECT_EQ(status({taskId}).asString(), "paused");
 
-	// 暂停中可直接取消，唤醒驻留点并丢弃扣住的结果
+	// A paused task can be cancelled directly, waking the wait point and discarding the withheld result
 	auto cancelResult = cancel({taskId});
 	EXPECT_TRUE(cancelResult.isBool());
 	EXPECT_TRUE(cancelResult.asBool());
@@ -166,7 +166,7 @@ TEST(TaskModuleTest, PauseSuspendsTimeoutClock) {
 	std::atomic<bool> started{false};
 	std::atomic<bool> release{false};
 
-	// timeoutMs=300：若暂停不停走超时时钟，600ms 后任务必已 timeout
+	// timeoutMs=300: if pause did not stop the timeout clock, the task must time out after 600ms
 	auto taskId = submit({
 		ScriptValue::fromCallable([&](const std::vector<ScriptValue>&) -> ScriptValue {
 			started = true;
@@ -185,7 +185,7 @@ TEST(TaskModuleTest, PauseSuspendsTimeoutClock) {
 	std::this_thread::sleep_for(std::chrono::milliseconds(600));
 	EXPECT_EQ(status({taskId}).asString(), "paused");
 
-	// 恢复后时钟从挂起点继续：work 仍未完成，300ms 后触发超时
+	// After resume the clock continues from the pause point: work is still pending, so it times out after 300ms
 	EXPECT_TRUE(resume({taskId}).asBool());
 	EXPECT_EQ(waitForTaskStatus(status, taskId, "timeout"), "timeout");
 
@@ -202,7 +202,7 @@ TEST(TaskModuleTest, PauseBetweenRetriesDelaysNextAttempt) {
 
 	std::atomic<int> attempts{0};
 
-	// 第一次尝试抛异常触发重试；backoffMs=300 给 pause 留出落点窗口
+	// The first attempt throws to trigger a retry; backoffMs=300 leaves a window for pause
 	auto taskId = submit({
 		ScriptValue::fromCallable([&](const std::vector<ScriptValue>&) -> ScriptValue {
 			if (attempts.fetch_add(1) == 0) {
@@ -222,16 +222,16 @@ TEST(TaskModuleTest, PauseBetweenRetriesDelaysNextAttempt) {
 	ASSERT_TRUE(pause({taskId}).asBool());
 	EXPECT_EQ(status({taskId}).asString(), "paused");
 
-	// 暂停期间 backoff 结束也不进入第二次尝试
+	// Backoff ending during pause must not enter the second attempt
 	std::this_thread::sleep_for(std::chrono::milliseconds(400));
 	EXPECT_EQ(attempts.load(), 1);
 	EXPECT_EQ(status({taskId}).asString(), "paused");
 
-	// 恢复放行重试检查点
+	// Release the retry checkpoint after resume
 	EXPECT_TRUE(resume({taskId}).asBool());
 	EXPECT_TRUE(spinUntil([&] { return attempts.load() == 2; }));
 
-	// async worker 收尾可能已清理注册表，终态断言容忍清理
+	// The async worker cleanup may have removed the registry entry; terminal assertions tolerate that
 	auto finalStatus = waitForTaskStatus(status, taskId, "succeeded");
 	EXPECT_TRUE(finalStatus == "succeeded" || finalStatus == "failed");
 }

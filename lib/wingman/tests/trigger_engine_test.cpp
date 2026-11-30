@@ -8,8 +8,8 @@ using namespace wingman;
 
 namespace {
 
-// 进程内恒定、跨进程唯一（random_device）：固定路径在 ctest --parallel 下
-// 会被并行进程抢先 remove_all（TearDown 报 No such file or directory）
+// Constant within a process but unique across processes (random_device): a fixed path would be
+// removed concurrently by another process under ctest --parallel (TearDown reports No such file or directory)
 const std::filesystem::path& triggerTestDir() {
     static const auto dir = std::filesystem::temp_directory_path() /
         ("wingman_trigger_test_" + std::to_string(std::random_device{}()));

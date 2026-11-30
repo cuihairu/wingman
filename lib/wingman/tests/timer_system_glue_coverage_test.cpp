@@ -19,12 +19,12 @@ using namespace wingman;
 using namespace wingman::script;
 using namespace wingman::script::modules;
 
-// 第九批覆盖率收口（2026-09-23）：timer_module_test.cpp 覆盖了 after/every/
-// cancel 老入口，本文件补齐 setTimeout/setInterval/clearTimeout/clearInterval
-// 等价入口与 cancel 正路径；system 胶水补 getCpuUsage/getDiskInfo 带参/
-// getDisplayInfo 的 xrandr 解析链（PATH 注入 fake xrandr，真实 popen 链路）；
-// human 胶水补 setConfig 通用入口的 move_speed/typing_variance 分支
-// （现有测试只走 setMoveSpeed/setTypingVariance 专用函数）。
+// Batch-9 coverage closure (2026-09-23): timer_module_test.cpp covered the old after/every/
+// cancel entry points; this file covers the setTimeout/setInterval/clearTimeout/clearInterval
+// equivalents and the cancel success path; system glue adds getCpuUsage/getDiskInfo with args and
+// getDisplayInfo's xrandr parsing chain (PATH-injected fake xrandr, real popen chain);
+// human glue adds the generic setConfig entry's move_speed/typing_variance branches
+// (existing tests only use the dedicated setMoveSpeed/setTypingVariance functions).
 
 namespace {
 
@@ -59,7 +59,7 @@ bool waitFor(const std::function<bool()>& cond, int timeoutMs) {
 
 } // anonymous namespace
 
-// ========== timer 胶水补齐 ==========
+// ========== timer glue coverage ==========
 
 TEST(TimerGlueRoundtripTest, SetTimeoutFiresCallbackOnce) {
 	auto mod = getModule("timer");
@@ -80,8 +80,8 @@ TEST(TimerGlueRoundtripTest, SetTimeoutRejectsBadArgs) {
 	auto mod = getModule("timer");
 	ASSERT_FALSE(mod.name.empty());
 
-	EXPECT_EQ(call(mod, "setTimeout", {}).asInt(), 0);                          // 缺参
-	EXPECT_EQ(call(mod, "setTimeout", {ScriptValue::fromInt(10)}).asInt(), 0);  // 缺回调
+	EXPECT_EQ(call(mod, "setTimeout", {}).asInt(), 0);                          // Missing args
+	EXPECT_EQ(call(mod, "setTimeout", {ScriptValue::fromInt(10)}).asInt(), 0);  // Missing callback
 	EXPECT_EQ(call(mod, "setTimeout", {ScriptValue::fromInt(10),
 		ScriptValue::fromString("not-callable")}).asInt(), 0);
 	EXPECT_EQ(call(mod, "setInterval", {ScriptValue::fromString("x"),
@@ -102,7 +102,7 @@ TEST(TimerGlueRoundtripTest, SetIntervalFiresRepeatedlyUntilCancel) {
 
 	EXPECT_TRUE(waitFor([&] { return fired.load() >= 2; }, 2000));
 
-	// cancel 正路径：周期定时器取消返回 true，此后不再增长
+	// Cancel success path: canceling a periodic timer returns true and it stops growing
 	EXPECT_TRUE(call(mod, "cancel", {id}).asBool());
 	std::this_thread::sleep_for(std::chrono::milliseconds(120));
 	int stopped = fired.load();
@@ -122,21 +122,21 @@ TEST(TimerGlueRoundtripTest, ClearAliasesStopTimers) {
 
 	EXPECT_TRUE(call(mod, "clearTimeout", {timeoutId}).asBool());
 	EXPECT_TRUE(call(mod, "clearInterval", {intervalId}).asBool());
-	// 别名函数缺参 false / 未知 id false
+	// Alias functions return false for missing args / unknown id
 	EXPECT_FALSE(call(mod, "clearTimeout", {}).asBool());
 	EXPECT_FALSE(call(mod, "clearInterval", {}).asBool());
 	EXPECT_FALSE(call(mod, "cancel", {}).asBool());
 	EXPECT_FALSE(call(mod, "cancel", {ScriptValue::fromInt(98765432)}).asBool());
 }
 
-// ========== system 胶水补齐 ==========
+// ========== system glue coverage ==========
 
 TEST(SystemGlueRoundtripTest, GetCpuUsageSaneAfterWarmup) {
 	auto mod = getModule("system");
 	ASSERT_FALSE(mod.name.empty());
 
 	auto first = call(mod, "getCpuUsage");
-	EXPECT_TRUE(first.isInt()); // 首调返回 0（首次采样基线）
+	EXPECT_TRUE(first.isInt()); // First call returns 0 (first-sampling baseline)
 	std::this_thread::sleep_for(std::chrono::milliseconds(60));
 	auto second = call(mod, "getCpuUsage");
 	EXPECT_GE(second.asInt(), 0);
@@ -154,8 +154,8 @@ TEST(SystemGlueRoundtripTest, GetDiskInfoWithPathReturnsSingleObject) {
 	EXPECT_GT(total->asInt(), 0);
 }
 
-// xrandr 解析链：getCommandOutput 经 popen("xrandr ...") 继承 PATH，注入 fake
-// 脚本即可驱动 platform 层解析循环（connected/disconnected/primary/分辨率）
+// xrandr parsing chain: getCommandOutput inherits PATH via popen("xrandr ..."); injecting a fake
+// script drives the platform-layer parsing loop (connected/disconnected/primary/resolution)
 #if defined(__linux__)
 TEST(SystemGlueRoundtripTest, GetDisplayInfoParsesFakeXrandrOutput) {
 	namespace fs = std::filesystem;
@@ -179,10 +179,10 @@ TEST(SystemGlueRoundtripTest, GetDisplayInfoParsesFakeXrandrOutput) {
 	auto mod = getModule("system");
 	auto result = call(mod, "getDisplayInfo");
 
-	::setenv("PATH", saved.c_str(), 1); // 无论断言结果如何先还原 PATH
+	::setenv("PATH", saved.c_str(), 1); // Restore PATH regardless of assertion outcome
 
 	ASSERT_TRUE(result.isArray());
-	ASSERT_EQ(result.size(), 1u); // disconnected 行被跳过
+	ASSERT_EQ(result.size(), 1u); // Disconnected lines are skipped
 	const auto& d = result.at(0);
 	EXPECT_EQ(d.get("name")->asString(), "XVFB-1");
 	EXPECT_EQ(d.get("index")->asInt(), 0);
@@ -193,8 +193,8 @@ TEST(SystemGlueRoundtripTest, GetDisplayInfoParsesFakeXrandrOutput) {
 	fs::remove_all(fakeDir);
 }
 
-// getNetworkAdapters 全遍历（ifa_addr == nullptr 的 continue 分支在本机
-// 环回/链路层条目上自然发生）
+// getNetworkAdapters full traversal (ifa_addr == nullptr continue branch occurs naturally on
+// local loopback/link-layer entries)
 TEST(SystemGlueRoundtripTest, GetNetworkAdaptersEnumerates) {
 	auto mod = getModule("system");
 	auto result = call(mod, "getNetworkAdapters");
@@ -202,7 +202,7 @@ TEST(SystemGlueRoundtripTest, GetNetworkAdaptersEnumerates) {
 }
 #endif // __linux__
 
-// ========== human setConfig 通用入口补齐 ==========
+// ========== generic human setConfig entry coverage ==========
 
 namespace {
 struct HumanConfigGuard {
@@ -229,7 +229,7 @@ TEST(HumanSetConfigKeysTest, SetConfigMoveSpeedAndTypingVariance) {
 	ASSERT_NE(cfg.get("typing_variance"), nullptr);
 	EXPECT_NEAR(cfg.get("typing_variance")->asFloat(), 0.4, 1e-9);
 
-	// 未知 key 静默忽略、缺参不崩溃
+	// Unknown keys are silently ignored; missing args do not crash
 	EXPECT_TRUE(call(mod, "setConfig", {ScriptValue::fromString("unknown_key"),
 		ScriptValue::fromInt(1)}).isNull());
 	EXPECT_TRUE(call(mod, "setConfig", {}).isNull());

@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 #include "wingman/vision.hpp"
-#include "wingman/screen.hpp"  // Bitmap（合成模板/回读断言）
+#include "wingman/screen.hpp"  // Bitmap (composite template / readback assertions)
 #include <atomic>
 #include <cstdio>
 #include <fstream>
@@ -71,20 +71,20 @@ TEST(VisionTest, GetDominantColor) {
 
 // ========== Image Matching Tests ==========
 //
-// 正向命中路径由 platform_x11_test 的 ScreenFindImageLocatesDrawnPattern 覆盖
-// （Xvfb 根窗口画唯一图案后模板匹配找回坐标——那里能保证屏幕内容非均匀：
-// TM_CCOEFF_NORMED 对零方差模板结果未定义，黑屏直抓模板不可用）。本文件
-// 跨平台（无 Xlib 依赖），断言「不命中」的优雅路径：不存在的模板路径与
-// 合成模板（不存在于屏幕）在 vision 构建下走真 imread/matchTemplate，
-// 无 vision 的 stub 构建下返回 not found——两模式断言一致。
+// The positive hit path is covered by platform_x11_test's ScreenFindImageLocatesDrawnPattern
+// (draw a unique pattern on the Xvfb root, then match it back to coordinates; that guarantees a
+// non-uniform screen: TM_CCOEFF_NORMED is undefined for zero-variance templates, so a black-screen
+// capture cannot serve as a template). This file is cross-platform (no Xlib dependency) and asserts
+// the graceful "not found" path: a nonexistent template path and a synthetic template (absent from
+// the screen) run through real imread/matchTemplate in vision builds and return not found in stub builds; both modes share the assertions.
 
 static int nextTemplateId() {
     static std::atomic<int> counter{0};
     return counter.fetch_add(1);
 }
 
-// 构造非均匀位图存为模板文件（vision 构建 saveImage 真写 PNG；stub 构建
-// 恒 false → 返回空串，调用方 GTEST_SKIP——负向路径用例对 stub 无意义）
+// Create a non-uniform bitmap and save it as a template (vision build writes a real PNG via saveImage;
+// stub build always returns false -> empty string, caller GTEST_SKIPs -- negative path is meaningless in stub)
 static std::string makeSyntheticTemplate(int width, int height) {
     Bitmap bmp(width, height);
     for (int y = 0; y < height; ++y) {
@@ -103,10 +103,10 @@ static std::string makeSyntheticTemplate(int width, int height) {
 }
 
 TEST(VisionTest, FindImage) {
-    // 模板路径不存在：imread 失败 → 优雅 not found（vision/stub 一致）
+    // Nonexistent template path: imread fails -> graceful not found (same in vision/stub)
     EXPECT_FALSE(Vision::findImage("/nonexistent/wingman-vision-tpl.png", 0.8).found);
 
-    // 合成模板不存在于屏幕：真匹配执行后必须不命中
+    // Synthetic template absent from screen: real matching must not find it
     const std::string templatePath = makeSyntheticTemplate(32, 24);
     if (templatePath.empty()) {
         GTEST_SKIP() << "vision unavailable (stub build) — findImage not wired";
@@ -141,7 +141,7 @@ TEST(VisionTest, FindAllImages) {
 }
 
 TEST(VisionTest, WaitForImage) {
-    // 短超时 + 不存在模板：必须及时返回 false（等待路径不挂死）
+    // Short timeout + nonexistent template: must return false promptly (wait path must not hang)
     EXPECT_FALSE(Vision::waitForImage("/nonexistent/wingman-vision-tpl.png", 100, 0.8));
 }
 
@@ -180,8 +180,8 @@ TEST(VisionTest, CaptureRegion) {
 }
 
 TEST(VisionTest, SaveImage) {
-    // saveImage 是纯文件操作（不抓屏，原「only available on Windows」skip
-    // 理由不成立）：构造非均匀位图写出后 fromFile 回读逐像素断言
+    // saveImage is a pure file operation (no screen capture, so the old "only available on Windows" skip
+    // reason no longer applies): write a non-uniform bitmap and read it back pixel by pixel from file
     Bitmap bmp(8, 6);
     bmp.setPixel(0, 0, Color(255, 0, 0));
     bmp.setPixel(7, 5, Color(0, 255, 0));

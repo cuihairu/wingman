@@ -1,6 +1,6 @@
-// UpdatePoller 状态机单测：全量注入假传输，不触网。
-// 覆盖轮询比较口径、候选变更只上报一次、失败不清候选、下载幂等与防重入、
-// url 解析与落盘名净化。
+// UpdatePoller state-machine unit tests: fully injected fake transport, no network access.
+// Covers comparison rules, candidate reported only once, failures not clearing candidates, download
+// idempotence and re-entry prevention, URL parsing and downloaded-name sanitization.
 
 #include "wingman/update_poller.hpp"
 
@@ -79,7 +79,7 @@ TEST(UpdatePollerFileName, RejectsTraversal) {
 }
 
 TEST(UpdatePollerFileName, FallsBackWhenUrlSegmentIsNumericId) {
-    // 服务端下载 url 末段是发布 ID 数字，不带扩展名，不可用。
+    // The server download URL ends in a numeric release ID with no extension; unusable.
     const auto m = makeManifest("1.2.3", "/api/v1/update/download/12", "0123", "");
     EXPECT_EQ(wingman::artifactFileName(m, m.version), "wingman-1.2.3");
 }
@@ -89,7 +89,7 @@ TEST(UpdatePollerFileName, EmptyEverywhereUsesVersionFallback) {
     EXPECT_EQ(wingman::artifactFileName(m, m.version), "wingman-1.2.3");
 }
 
-// ========== pollOnce 状态机 ==========
+// ========== pollOnce state machine ==========
 
 TEST(UpdatePoller, DisabledWithoutBaseUrl) {
     const auto cfg = makeConfig("", "1.0.0", "/tmp/u");
@@ -119,7 +119,7 @@ TEST(UpdatePoller, PollNewerVersionBecomesAvailableOnce) {
     EXPECT_GT(s.lastCheckMs, 0);
     EXPECT_TRUE(s.lastError.empty());
 
-    // 同一候选再轮询不上报，避免每周期重复发事件。
+    // Polling the same candidate again must not report it, avoiding event spam each cycle.
     EXPECT_FALSE(p.pollOnce());
     EXPECT_TRUE(p.status().available);
 }
@@ -184,7 +184,7 @@ TEST(UpdatePoller, NewerVersionAfterDownloadReOpensCandidate) {
     EXPECT_TRUE(p.status().downloaded);
     EXPECT_FALSE(p.status().available);
 
-    // 服务端又发布了更新版本 → 候选重新打开并只上报一次。
+    // Server publishes a newer version -> candidate reopens and is reported once again.
     remote = makeManifest("1.2.0");
     EXPECT_TRUE(p.pollOnce());
     EXPECT_TRUE(p.status().available);
@@ -227,7 +227,7 @@ TEST(UpdatePoller, DownloadResolvesUrlAndRecordsVerifiedPath) {
     EXPECT_EQ(s.downloadPath, "/tmp/u/wingman-1.1.1-setup.exe");
     EXPECT_TRUE(s.lastError.empty());
 
-    // 幂等：重复下载不重新拉取。
+    // Idempotence: repeated download does not refetch.
     EXPECT_TRUE(p.downloadCandidate());
     EXPECT_EQ(seenUrl, "http://srv:9527/api/v1/update/download/9");
 }
@@ -292,7 +292,7 @@ TEST(UpdatePoller, DownloadRefusesConcurrentRun) {
     ASSERT_TRUE(p.pollOnce());
 
     auto worker = std::async(std::launch::async, [&p] { return p.downloadCandidate(); });
-    // 等下载线程进入 transferring 阶段（锁已释放）。
+    // Wait until the download thread enters the transferring phase (lock released).
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     EXPECT_FALSE(p.downloadCandidate());
     EXPECT_EQ(p.status().lastError, "download already in progress");
@@ -361,9 +361,9 @@ TEST(UpdatePoller, ResetClearsState) {
     EXPECT_TRUE(s.lastError.empty());
 }
 
-// ========== worker 线程 ==========
+// ========== worker thread ==========
 
-// 谓词等待，超时返回 false（避免状态机异常时用例挂死）。
+// Wait on a predicate and return false on timeout (avoid hanging if the state machine misbehaves).
 template <typename Pred>
 bool waitFor(Pred pred) {
     for (int i = 0; i < 200; ++i) {
@@ -388,18 +388,18 @@ TEST(UpdatePoller, StartThenStopReturnsImmediatelyAndNeverPolls) {
 
     ASSERT_TRUE(p.start());
     EXPECT_TRUE(p.isRunning());
-    EXPECT_FALSE(p.start());  // 重复 start 无效
+    EXPECT_FALSE(p.start());  // Repeated start is a no-op
 
-    // stop() 必须在唤醒立即返回，不能等满整个轮询周期。
+    // stop() must wake and return immediately, without waiting for the whole poll interval.
     const auto t0 = std::chrono::steady_clock::now();
     p.stop();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - t0).count();
     EXPECT_LT(elapsed, 1000);
     EXPECT_FALSE(p.isRunning());
-    EXPECT_EQ(p.status().lastCheckMs, 0);  // 一轮都没跑
+    EXPECT_EQ(p.status().lastCheckMs, 0);  // Not a single round ran
 
-    // stop 后可再次 start。
+    // start is allowed again after stop.
     ASSERT_TRUE(p.start());
     p.stop();
     EXPECT_FALSE(p.isRunning());
@@ -409,7 +409,7 @@ TEST(UpdatePoller, RequestCheckWakesWorkerWithoutWaitingForInterval) {
     int calls = 0;
     wingman::UpdateManifest remote = makeManifest("1.1.0");
     wingman::UpdatePollConfig cfg = makeConfig("http://srv", "1.0.0", "/tmp/u");
-    cfg.pollIntervalSeconds = 60;  // 周期很长，验证靠唤醒而非等周期
+    cfg.pollIntervalSeconds = 60;  // Long interval: verifies wakeup rather than waiting for the period
     cfg.checkFn = [&](const std::string&, const std::string&, const std::string&,
                       const std::string&, wingman::UpdateManifest& out) {
         ++calls;
@@ -482,17 +482,17 @@ TEST(UpdatePoller, StateCallbackFiresOncePerDistinctState) {
     ASSERT_TRUE(waitFor([&p] { return p.status().available; }));
     EXPECT_EQ(reports, 1);
 
-    // 同一候选重复检查不上报。
+    // Rechecking the same candidate reports nothing again.
     p.requestCheck();
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     EXPECT_EQ(reports, 1);
 
-    // 下载完成 → 状态再次变化 → 第二次上报。
+    // Download completes -> state changes again -> second report.
     p.requestDownload();
     ASSERT_TRUE(waitFor([&p] { return p.status().downloaded; }));
     EXPECT_EQ(reports, 2);
 
-    // 服务端发布更新版本 → 第三次上报。
+    // Server publishes a newer version -> third report.
     remote = makeManifest("1.2.0");
     p.requestCheck();
     ASSERT_TRUE(waitFor([&p] { return p.status().candidate.version == "1.2.0"; }));

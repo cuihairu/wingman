@@ -1,14 +1,14 @@
-// ResourceLoader 实例接口补测（覆盖率轮 2026-09-30）。
+// ResourceLoader instance interface coverage (coverage round 2026-09-30).
 //
-// 既有 resource_pack_test.cpp 只直测静态字节级入口（loadScriptFromBytes /
-// Packer 往返），实例面（构造探测 / 错误回调 / 资源信息 / loadScript）零驱动。
-// 测试二进制不是 Packer 产物，不含 PACK_PE_RESOURCE_ID 资源，Linux 与
-// Windows CI 上探测结果一致为「无嵌入脚本」，可全平台断言同一路径。
+// Existing resource_pack_test.cpp only tests the static byte-level entry points (loadScriptFromBytes /
+// Packer round-trip); the instance surface (construction probe / error callback / resource info / loadScript) was untested.
+// The test binary is not a Packer product and has no PACK_PE_RESOURCE_ID resource, so probing reports
+// "no embedded script" consistently on Linux and Windows CI; the same path can be asserted on all platforms.
 //
-// Linux 上的既定口径（resource_loader.cpp 的 #ifdef 分派）：
-// - detectResource()/readResourceData() 非 Windows 分支恒 false/{}
-//   → loadScript 必走「No embedded script found」早退，PE 读取腿不可达；
-// - getExecutablePath() 非 Windows 走 /proc/self/exe。
+// Established Linux behavior (the #ifdef dispatch in resource_loader.cpp):
+// - detectResource()/readResourceData() always return false/{} in the non-Windows branch
+//   -> loadScript always takes the "No embedded script found" early exit; the PE read leg is unreachable;
+// - getExecutablePath() uses /proc/self/exe on non-Windows.
 #include <gtest/gtest.h>
 
 #include "wingman/runtime/resource_loader.hpp"
@@ -22,7 +22,7 @@ namespace {
 
 TEST(ResourceLoaderInterfaceTest, ConstructionDetectsNoEmbeddedScriptInTestBinary) {
     ResourceLoader loader;
-    // 测试二进制未嵌入脚本资源（Packer 产物才有），探测必须落「不存在」
+    // The test binary has no embedded script resource (only Packer products do), so probing must report "not found"
     EXPECT_FALSE(loader.hasEmbeddedScript());
 }
 
@@ -40,7 +40,7 @@ TEST(ResourceLoaderInterfaceTest, ResourceInfoDefaultsWhenNothingEmbedded) {
 TEST(ResourceLoaderInterfaceTest, GetExecutablePathResolvesToExistingFile) {
     const std::string path = ResourceLoader::getExecutablePath();
     ASSERT_FALSE(path.empty());
-    // 构造期缓存的是同一条解析（/proc/self/exe / GetModuleFileNameW）
+    // Construction caches the same resolution (/proc/self/exe / GetModuleFileNameW)
     EXPECT_TRUE(std::filesystem::exists(path)) << "path: " << path;
 }
 
@@ -59,7 +59,7 @@ TEST(ResourceLoaderInterfaceTest, LoadScriptWithoutEmbeddedScriptReportsViaCallb
 
 TEST(ResourceLoaderInterfaceTest, LoadScriptWithoutCallbackFailsSilently) {
     ResourceLoader loader;
-    // 未装回调的失败路径不得崩溃，仍返回 nullopt
+    // The failure path without a callback must not crash and still returns nullopt
     const auto script = loader.loadScript();
     EXPECT_FALSE(script.has_value());
 }
@@ -72,7 +72,7 @@ TEST(ResourceLoaderInterfaceTest, ErrorCallbackIsReplaceable) {
     loader.setErrorCallback([&second](const std::string& message) { second = message; });
 
     EXPECT_FALSE(loader.loadScript("").has_value());
-    EXPECT_TRUE(first.empty()) << "旧回调应被替换，不再接收";
+    EXPECT_TRUE(first.empty()) << "old callback should have been replaced and no longer receives messages";
     EXPECT_EQ(second, "No embedded script found");
 }
 
@@ -84,7 +84,7 @@ TEST(ResourceLoaderInterfaceTest, RepeatedLoadScriptKeepsFailingConsistently) {
     EXPECT_FALSE(loader.loadScript("a").has_value());
     EXPECT_FALSE(loader.loadScript("b").has_value());
     EXPECT_EQ(calls, 2);
-    // 探测结果不随加载尝试漂移
+    // Probing results must not drift after load attempts
     EXPECT_FALSE(loader.hasEmbeddedScript());
 }
 

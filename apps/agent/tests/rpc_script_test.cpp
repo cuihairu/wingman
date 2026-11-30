@@ -1,12 +1,12 @@
 #include "rpc_ipc_test_common.hpp"
 
-// ========== script.*（真实 StandaloneMode + 真实 Lua） ==========
+// ========== script.* (real StandaloneMode + real Lua) ==========
 
 class ScriptHandlerTest : public ::testing::Test {
 protected:
     void SetUp() override {
         clearEventBuffer();
-        // 幂等：static 注册器只在首次调用时把 Lua 引擎注册进 Factory
+        // Idempotent: the static registrar registers the Lua engine into the Factory on first call only
         wingman::lua::registerLuaEngine();
         config_.scriptDir = tempPath("scripts");
         standalone_ = std::make_unique<StandaloneMode>(config_);
@@ -49,8 +49,8 @@ TEST_F(ScriptHandlerTest, ListReflectsLoadedScript) {
     ASSERT_EQ(scripts.size(), 1u);
     EXPECT_EQ(scripts[0]["id"].get<std::string>(), id);
     EXPECT_EQ(scripts[0]["path"].get<std::string>(), path);
-    // 产品语义：ScriptManager 加载后的初始状态为 unloaded，runtime 层映射为
-    // "stopped"（script_handler 的 scriptStateToString）
+    // Product semantics: a freshly loaded ScriptManager entry is unloaded, mapped to
+    // "stopped" at the runtime layer (script_handler's scriptStateToString)
     EXPECT_EQ(scripts[0]["state"].get<std::string>(), "stopped");
     EXPECT_FALSE(scripts[0]["isRunning"].get<bool>());
     EXPECT_TRUE(scripts[0].contains("loadedAt"));
@@ -70,10 +70,10 @@ TEST_F(ScriptHandlerTest, StartWithNonexistentFileFails) {
 }
 
 TEST_F(ScriptHandlerTest, StartBlocksThenStopReportsNotRunning) {
-    // 产品契约：ScriptManager 为同步执行模型，script.start 阻塞至脚本执行
-    // 完成才返回。顺序 RPC 因此永远无法命中 running 窗口——对已完成脚本
-    // stop 返回失败信封是确定性契约（「GUI 停止运行中脚本」在该模型下不可
-    // 达，属真机观察范畴，见 todo.md）。
+    // Product contract: ScriptManager uses a synchronous execution model; script.start blocks until the script
+    // finishes. Sequential RPC can therefore never hit the running window - a failure envelope from stop on a
+    // completed script is deterministic ("GUI stops a running script" is unreachable in this model, in scope for
+    // real-machine observation; see todo.md).
     const auto path = writeScript("life.lua", "return 7\n");
     const auto started = dispatchCall(
         dispatcher_, "script.start", json{{"path", path}});
@@ -131,8 +131,8 @@ TEST_F(ScriptHandlerTest, PauseAndResumeUnknownScriptFail) {
 }
 
 TEST_F(ScriptHandlerTest, PauseLoadedButNotRunningScriptFails) {
-    // 运行中脚本的协作暂停属真机观察范畴；此处锁定确定性路径：
-    // loaded（未运行）脚本 pause 必须 false 而非伪成功
+    // Cooperative pause of a running script is in scope for real-machine observation; here we pin the deterministic
+    // path: pausing a loaded (not running) script must return false rather than a fake success
     const auto path = writeScript("idle.lua", "return 3\n");
     const auto id = standalone_->loadScript(path);
     ASSERT_FALSE(id.empty());
@@ -181,9 +181,9 @@ TEST_F(ScriptHandlerTest, UnloadLoadedScriptSucceeds) {
     EXPECT_TRUE(listed["data"]["result"]["scripts"].empty());
 }
 
-// 缺陷回归守卫（本轮修复）：仅 LocalIpc 能力的 runtime 不会 start()
-// StandaloneMode，GUI 仍可经 script.start 加载脚本；析构时 stop() 原实现的
-// running_ 早退会跳过清理，把脚本连同引擎永久留在进程级全局 ScriptManager。
+// Regression guard for a fixed defect: a runtime with LocalIpc capability only never calls start() on
+// StandaloneMode, but the GUI can still load scripts via script.start; on destruction, the old stop() early exit on
+// running_ skipped cleanup, leaving the script and engine in the process-global ScriptManager permanently.
 TEST_F(ScriptHandlerTest, DestructorReleasesNeverStartedLoadedScripts) {
     const auto path = writeScript("leak.lua", "return 6\n");
     std::string id;
@@ -192,6 +192,6 @@ TEST_F(ScriptHandlerTest, DestructorReleasesNeverStartedLoadedScripts) {
         id = transient.loadScript(path);
         ASSERT_FALSE(id.empty());
         ASSERT_NE(wingman::runtime::getScriptManager().getScriptInfo(id), nullptr);
-    } // 析构：未 start() 也必须清理登记
+    } // destruction must clear registration even without start()
     EXPECT_EQ(wingman::runtime::getScriptManager().getScriptInfo(id), nullptr);
 }

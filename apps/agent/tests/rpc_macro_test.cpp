@@ -72,7 +72,7 @@ TEST_F(MacroHandlerTest, SaveLoadRoundTripPreservesEventCount) {
 
     const auto loaded = dispatchCall(dispatcher_, "macro.load", json{{"path", macroPath}});
     ASSERT_TRUE(loaded["data"]["success"].get<bool>()) << loaded.dump();
-    // 带 success 键的 handler 返回体不包 result 层，直接作为 data
+    // Handlers that return a "success" key put fields directly in data, with no result wrapper
     EXPECT_EQ(loaded["data"]["eventCount"].get<std::size_t>(), 2u);
 
     const auto status = dispatchCall(dispatcher_, "macro.status");
@@ -99,8 +99,8 @@ TEST_F(MacroHandlerTest, PlayWithNonPositiveRepeatClampsToOne) {
                     ["data"]["success"]
                     .get<bool>());
 
-    // repeat<=0 原语义为「循环 0 次」，钳到 1 后保持有回放语义；无副作用事件
-    //（type=Delay）保证该用例瞬时完成
+    // repeat<=0 originally meant "loop zero times"; clamping to 1 preserves playback semantics; side-effect-free
+    // events (type=Delay) keep this case instantaneous
     const auto response = dispatchCall(
         dispatcher_, "macro.play", json{{"speed", 100}, {"repeat", 0}});
     EXPECT_TRUE(response["data"]["success"].get<bool>());
@@ -109,8 +109,8 @@ TEST_F(MacroHandlerTest, PlayWithNonPositiveRepeatClampsToOne) {
     fs::remove(macroPath, ec);
 }
 
-// 缺陷回归守卫（本轮修复）：speed=0 直达 playback 的整数除法触发 SIGFPE，
-// 进程级崩溃；修复在 RPC 边界钳制 speed>=1。
+// Regression guard for a fixed defect: speed=0 reaching playback caused integer division by zero (SIGFPE),
+// crashing the process; the fix clamps speed>=1 at the RPC boundary.
 TEST_F(MacroHandlerTest, PlayWithZeroSpeedIsClampedInsteadOfCrashing) {
     const auto macroPath = writeTwoTickMacro(tempPath("zerofpe-macro"));
     ASSERT_TRUE(dispatchCall(dispatcher_, "macro.load", json{{"path", macroPath}})
@@ -125,9 +125,9 @@ TEST_F(MacroHandlerTest, PlayWithZeroSpeedIsClampedInsteadOfCrashing) {
     fs::remove(macroPath, ec);
 }
 
-// 缺陷回归守卫（本轮修复）：负 speed 使 playback 内 (delay*100)/speed 得负值，
-// 赋给 unsigned long 下溢为巨量毫秒 → sleepMs 挂死 runtime。钳制后 speed=1，
-// 相邻 timestamp 仅产生 100ms 延迟；修复前该用例会挂死直至测试超时。
+// Regression guard for a fixed defect: negative speed made (delay*100)/speed negative in playback;
+// assigning to unsigned long underflowed to a huge millisecond value -> sleepMs hung the runtime. After clamping,
+// speed=1 and adjacent timestamps produce only 100ms delay; before the fix this case hung until test timeout.
 TEST_F(MacroHandlerTest, PlayWithNegativeSpeedIsClampedInsteadOfHanging) {
     const auto macroPath = writeTwoTickMacro(tempPath("negspeed-macro"));
     ASSERT_TRUE(dispatchCall(dispatcher_, "macro.load", json{{"path", macroPath}})
@@ -143,8 +143,8 @@ TEST_F(MacroHandlerTest, PlayWithNegativeSpeedIsClampedInsteadOfHanging) {
 }
 
 #if defined(__linux__)
-// 平台钩子录制（X11/XRecord）依赖显示环境：断言信封与状态一致性，
-// 不断言 recording 必为 true（无 X 环境优雅失败）
+// Platform hook recording (X11/XRecord) depends on the display environment: assert envelope/state consistency,
+// not that recording must be true (graceful failure without X)
 TEST_F(MacroHandlerTest, StartStopEnvelopesAreConsistent) {
     const auto started = dispatchCall(dispatcher_, "macro.start");
     EXPECT_TRUE(started["data"]["success"].get<bool>());

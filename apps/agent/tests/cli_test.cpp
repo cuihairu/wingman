@@ -53,7 +53,7 @@ TEST(RuntimeCliTest, HelpCommandReturnsSuccess) {
     EXPECT_EQ(wingman::runtime::dispatchCommand({"help"}), 0);
 }
 
-// 一键安装脚本经 wingman-agent --version 验证安装（三种拼写等价）
+// One-click installer verifies installation via wingman-agent --version (three equivalent spellings)
 TEST(RuntimeCliTest, VersionCommandReturnsSuccess) {
     EXPECT_EQ(wingman::runtime::dispatchCommand({"--version"}), 0);
     EXPECT_EQ(wingman::runtime::dispatchCommand({"-V"}), 0);
@@ -114,10 +114,10 @@ TEST(RuntimeCommandTest, ScriptCommandFailsWhenFileIsMissing) {
     EXPECT_EQ(wingman::runtime::commands::scriptCommand("/definitely/missing.lua", {}), 1);
 }
 
-// ========== script 命令执行面（成功/运行时错误/不可编译） ==========
-// 既有用例只测过「文件不存在」一条腿；命令主体（引擎装配、loadScript、
-// runScript、卸载收尾）零驱动。Lua 引擎经 registerLuaEngine() 惰性注册，
-// 与 rpc_ipc_test 的接线方式一致。
+// ========== script command execution (success / runtime error / uncompilable) ==========
+// Existing tests only covered the missing-file leg; the command body (engine wiring, loadScript,
+// runScript, unload teardown) was untested. The Lua engine is lazily registered via registerLuaEngine(),
+// wired the same way as rpc_ipc_test.
 
 namespace {
 
@@ -129,8 +129,8 @@ std::filesystem::path writeTempScript(const std::string& name, const std::string
     return path;
 }
 
-// 重定向 std::cout 到内存流：scriptCommand 把脚本 print 接到 std::cout，
-// 断言输出确实到达终端而非被 ScriptManager 静默丢弃。
+// Redirect std::cout to an in-memory stream: scriptCommand pipes script print to std::cout,
+// so the assertions confirm output reaches the terminal instead of being silently discarded by ScriptManager.
 class ScopedCoutRedirect {
 public:
     ScopedCoutRedirect()
@@ -156,7 +156,7 @@ TEST(RuntimeCommandTest, ScriptCommandRunsLuaScriptToCompletion) {
 }
 
 TEST(RuntimeCommandTest, ScriptCommandPrintsScriptOutputToTerminal) {
-    // CLI 执行路径无 EventBuffer：不接 output 回调时 print 被静默丢弃
+    // CLI execution path has no EventBuffer: without an output callback, print is silently discarded
     wingman::lua::registerLuaEngine();
     const auto script = writeTempScript("cli_print.lua", "print('cli-stdout')\n");
 
@@ -166,16 +166,16 @@ TEST(RuntimeCommandTest, ScriptCommandPrintsScriptOutputToTerminal) {
 }
 
 TEST(RuntimeCommandTest, ScriptCommandPassesArgumentsAsScriptEnv) {
-    // 位置参数进 config.env["arg1"..]（脚本经 env 读取；这里只锁「带参执行
-    // 不破坏成功路径」——env 的读取面属脚本引擎语义，不在本命令职责内）
+    // Positional args go into config.env["arg1"..] (read by the script via env; here we only pin that
+    // executing with args does not break the success path - env reads belong to the script engine, not this command)
     wingman::lua::registerLuaEngine();
     const auto script = writeTempScript("cli_args.lua", "print('cli-args')\n");
     EXPECT_EQ(wingman::runtime::commands::scriptCommand(script.string(), {"alpha", "beta"}), 0);
 }
 
 TEST(RuntimeCommandTest, ScriptCommandRejectsUnreadableScriptSource) {
-    // 存在但不可作为脚本加载的路径（目录）：exists 通过、loadScript 失败——
-    // 与语法错误不同（引擎把编译推迟到运行，语法错走 runScript 失败腿）
+    // A path that exists but cannot load as a script (a directory): exists passes, loadScript fails -
+    // unlike a syntax error (the engine defers compilation to run, so syntax errors take the runScript failure leg)
     wingman::lua::registerLuaEngine();
     const auto dir = makeTempDir();
     EXPECT_EQ(wingman::runtime::commands::scriptCommand(dir.string(), {}), 1);
@@ -189,7 +189,7 @@ TEST(RuntimeCommandTest, ScriptCommandReportsRuntimeError) {
 
 TEST(RuntimeCommandTest, ScriptCommandRejectsUncompilableScript) {
     wingman::lua::registerLuaEngine();
-    // 语法错误在 loadScript 阶段即失败（runScript 不应被触达）
+    // Syntax errors fail at loadScript (runScript should not be reached)
     const auto script = writeTempScript("cli_syntax.lua", "local local\n");
     EXPECT_EQ(wingman::runtime::commands::scriptCommand(script.string(), {}), 1);
 }
@@ -218,10 +218,10 @@ TEST(RuntimeCommandTest, BuildCommandFailsWhenRuntimeStubIsMissing) {
 }
 
 TEST(RuntimeCommandTest, BuildCommandWithStubFailsGracefullyOnNonPEHost) {
-    // resolveStubPath 只要求候选路径存在（CWD 首选 "wingman-agent"）；
-    // 找到 stub 后走完整打包管线：Linux 上资源嵌入明确不支持（ELF 容器
-    // 未实现），build() 优雅失败 → "Build failed" 退出码 1（不抛异常）。
-    // 既有用例只测过「脚本缺失」「stub 缺失」两条前置拒绝腿。
+    // resolveStubPath only requires the candidate path to exist ("wingman-agent" preferred in CWD);
+    // once a stub is found the full packing pipeline runs: on Linux resource embedding is unsupported (ELF container
+    // not implemented), so build() fails gracefully with "Build failed" and exit code 1 (no exception).
+    // Existing tests only covered the preconditions of missing script and missing stub.
     const auto tempDir = makeTempDir();
     WorkingDirectoryGuard guard(tempDir);
 
@@ -236,8 +236,8 @@ TEST(RuntimeCommandTest, BuildCommandWithStubFailsGracefullyOnNonPEHost) {
 
     wingman::runtime::commands::BuildOptions options;
     options.scriptPath = scriptPath.string();
-    options.outputPath = (tempDir / "out" / "app.bin").string();  // 带父目录 → create_directories
-    options.iconPath = (tempDir / "icon.ico").string();          // 非空 → 图标日志行
+    options.outputPath = (tempDir / "out" / "app.bin").string();  // with parent dir -> exercises create_directories
+    options.iconPath = (tempDir / "icon.ico").string();          // non-empty -> icon log line
 
     EXPECT_EQ(wingman::runtime::commands::buildCommand(options), 1);
 }
@@ -248,14 +248,14 @@ TEST(RuntimeCommandTest, BuildOptionsDefaultToUnencryptedResources) {
 
     EXPECT_FALSE(commandOptions.encrypt);
     EXPECT_FALSE(packerOptions.encrypt);
-    // 默认无口令 —— 加密是显式选择，且没有口令时打包会被拒绝
+    // No password by default - encryption is explicit, and packing without a password is rejected
     EXPECT_TRUE(commandOptions.password.empty());
     EXPECT_TRUE(packerOptions.password.empty());
 }
 
-// 加密资源一度在 Packer::build() 里被整体拒绝（「loader 还不支持」）。
-// loader 现已支持口令派生密钥，那组语义随之作废：下面两条改写为
-// 「有口令放行、无口令硬拒」，字节级往返与错口令见 resource_pack_test.cpp。
+// Encrypted resources used to be rejected outright by Packer::build() ("loader does not support them yet").
+// The loader now supports password-derived keys, so that behavior is obsolete: the two cases below are updated to
+// "accept with password, hard-reject without one"; byte-level round-trip and wrong-password cases are in resource_pack_test.cpp.
 
 TEST(RuntimeCommandTest, PackerRejectsEncryptionWithoutPassword) {
     const auto tempDir = makeTempDir();
@@ -282,7 +282,7 @@ TEST(RuntimeCommandTest, PackerRejectsEncryptionWithoutPassword) {
     wingman::runtime::Packer packer(options);
     const auto result = packer.build();
 
-    // 没有口令的加密产物永久打不开，故拒绝要发生在复制 stub 之前
+    // An encrypted pack without a password can never be opened, so rejection must happen before copying the stub
     EXPECT_FALSE(result.success);
     EXPECT_NE(result.message.find("requires a password"), std::string::npos);
     EXPECT_FALSE(std::filesystem::exists(outputPath));
@@ -313,8 +313,8 @@ TEST(RuntimeCommandTest, PackerAcceptsEncryptedResourcesWhenGivenAPassword) {
     wingman::runtime::Packer packer(options);
     const auto result = packer.build();
 
-    // 加密不再构成拒绝理由：剩下的唯一平台边界是 PE 资源写入本身
-    // （BeginUpdateResource/UpdateResource 无对应物），与非加密用例的边界一致。
+    // Encryption is no longer a rejection reason: the only remaining platform boundary is PE resource writing itself
+    // (no counterpart to BeginUpdateResource/UpdateResource), the same boundary as the unencrypted case.
 #ifdef _WIN32
     EXPECT_TRUE(result.success);
     EXPECT_TRUE(std::filesystem::exists(outputPath));
@@ -384,10 +384,10 @@ TEST(RuntimeConfigTest, ParsesQuotedStringsAndInlineComments) {
     EXPECT_EQ(config.standalone.scriptDir, "scripts/local # not a comment");
 }
 
-// ========== ResourceLoader: Lua 字节码检测 ==========
+// ========== ResourceLoader: Lua bytecode detection ==========
 
 TEST(ResourceLoaderTest, LooksLikeLuaBytecodeDetectsLua54Chunk) {
-    // Lua 5.4 undump 签名：ESC 'L' 'u' 'a' + 版本字节 0x54 + 格式版本 0x00
+    // Lua 5.4 undump signature: ESC 'L' 'u' 'a' + version byte 0x54 + format version 0x00
     const std::vector<uint8_t> data = {0x1B, 'L', 'u', 'a', 0x54, 0x00, 0x19, 0x93};
     EXPECT_TRUE(wingman::runtime::ResourceLoader::looksLikeLuaBytecode(data));
 }
@@ -398,7 +398,7 @@ TEST(ResourceLoaderTest, LooksLikeLuaBytecodeDetectsLuaJitChunk) {
 }
 
 TEST(ResourceLoaderTest, LooksLikeLuaBytecodeDetectsOlderLuaVersions) {
-    // Lua 5.1/5.2/5.3 版本字节不同，但前缀签名一致
+    // Lua 5.1/5.2/5.3 have different version bytes but share the same prefix signature
     for (const uint8_t version : {0x51, 0x52, 0x53}) {
         const std::vector<uint8_t> data = {0x1B, 'L', 'u', 'a', version};
         EXPECT_TRUE(wingman::runtime::ResourceLoader::looksLikeLuaBytecode(data));
@@ -420,7 +420,7 @@ TEST(ResourceLoaderTest, LooksLikeLuaBytecodeRejectsShortAndEmptyPayloads) {
 }
 
 TEST(ResourceLoaderTest, LooksLikeLuaBytecodeRejectsLuaWithoutEscape) {
-    // 明文恰好包含 "Lua" 但缺 ESC 前缀
+    // Plain text containing "Lua" but missing the ESC prefix
     const std::vector<uint8_t> data = {'L', 'u', 'a', 0x54};
     EXPECT_FALSE(wingman::runtime::ResourceLoader::looksLikeLuaBytecode(data));
 }

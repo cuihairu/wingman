@@ -1,18 +1,19 @@
-// StandaloneMode（standalone_mode.cpp）覆盖率缺口补测。
-// 基线：78%（51 行未覆盖）——此前覆盖几乎全部来自 agent_loopback_test 的间接
-// 驱动，本文件对单机模式的编排面直接补测：start 幂等/建目录失败、autoStart
-// 装配（含输出回调空串跳过）、脚本登记与状态映射（loaded/error/completed
-// 现状钉）、unknown-id 防御、pause/resume/stopAll 对闲置脚本的计数契约、
-// manager 已侧卸载后的 stop/unload 降级腿、getConfig。
+// StandaloneMode (standalone_mode.cpp) coverage-gap tests.
+// Baseline: 78% (51 lines uncovered) - coverage came almost entirely from indirect
+// drives in agent_loopback_test; this file directly tests the single-machine-mode orchestration surface: start
+// idempotency / directory creation failure, autoStart wiring (including empty-string
+// output callback skip), script registration and state mapping (loaded/error/completed
+// current-state pins), unknown-id defense, pause/resume/stopAll count contracts for idle scripts,
+// stop/unload fallback legs after the manager-side entry is gone, getConfig.
 //
-// 2026-10-01 ScriptManager 状态机修复后补入全链回归钉：running 此前从不可达
-// （唯一赋值点在 resumeScript，resume 前置 paused、pause 前置 running——死锁
-// 环），pause/resume 成功腿、批量操作非零计数、running/paused 状态映射与对应
-// state_changed 推送全部不可达；stop 成功腿仅 starting 窗口并发 stop 可达且
-// 伴生 engine->shutdown() 与执行线程的数据竞争（不触发）。修复后：执行线程
-// 起动即迁 running，stop 为协作停止（stopRequested，终态 loaded）——全链与
-// 批量计数增量由本文件 FullChain/Bulk 两条用例钉住（根因与修复见 CHANGELOG
-// 本轮条目）。
+// After the 2026-10-01 ScriptManager state-machine fix, full-chain regression pins were added: running was
+// previously unreachable (the only assignment site is resumeScript, resume requires paused, pause requires
+// running - a deadlock cycle), so pause/resume success legs, non-zero bulk counts, running/paused state mappings
+// and their state_changed pushes were all unreachable; the stop-success leg was only reachable via concurrent stop
+// during the starting window, with an accompanying data race between engine->shutdown() and the execution
+// thread (never triggered). After the fix: the execution thread moves to running on start, and stop is
+// cooperative (stopRequested, terminal state loaded) - the full chain and bulk count increments are pinned
+// here by the FullChain/Bulk cases (root cause and fix see the CHANGELOG entry this round).
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
@@ -40,13 +41,13 @@ using wingman::runtime::StandaloneModeConfig;
 
 namespace {
 
-// 每用例独立临时目录；EventBuffer 为进程级单例，动作前先 drain 清残留，
-// 动作后再 drain 断言（按 method + payload.id 过滤本用例的事件）。
+// Each case gets its own temp directory; EventBuffer is a process-level singleton - drain before actions to clear
+// residue, then drain after to assert (filter this case's events by method + payload.id).
 class StandaloneModeCoverageTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        // Lua 引擎经 registerLuaEngine() 惰性注册（函数内 static 登记器），
-        // 与 rpc_ipc_test 同款接线；幂等，重复调用无副作用
+        // Lua engine lazily registered via registerLuaEngine() (static registrar inside the function),
+        // same wiring as rpc_ipc_test; idempotent, repeated calls have no side effects
         wingman::lua::registerLuaEngine();
         static std::atomic<uint64_t> seq{0};
         const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -81,8 +82,8 @@ protected:
         return found;
     }
 
-    // 轮询等待脚本进入期望的运行态（manager 等待循环以 50ms 为周期收尾，
-    // 超时上界只作失败时限）
+    // Poll until the script reaches the expected runtime state (the manager wait loop wraps up on a 50ms
+    // period; the timeout upper bound is only a failure deadline)
     static bool waitForRuntimeState(const StandaloneMode& mode, const std::string& id,
                                     ScriptState expected, int timeoutMs = 5000) {
         const auto deadline =
@@ -101,14 +102,14 @@ protected:
 
 } // namespace
 
-// ========== start()：幂等 / 建目录失败 / autoStart 装配 ==========
+// ========== start(): idempotency / directory creation failure / autoStart wiring ==========
 
 TEST_F(StandaloneModeCoverageTest, StartTwiceReturnsTrue) {
     StandaloneModeConfig config;
     config.scriptDir = dir_.string();
     StandaloneMode mode(config);
     ASSERT_TRUE(mode.start());
-    EXPECT_TRUE(mode.start());  // 已在运行：warn 后幂等 true
+    EXPECT_TRUE(mode.start());  // already running: idempotent true after a warning
     mode.stop();
 }
 
@@ -116,14 +117,14 @@ TEST_F(StandaloneModeCoverageTest, StartFailsWhenScriptDirOccupiedByRegularFile)
     const auto blocker = dir_ / "blocker";
     { std::ofstream f(blocker); }
     StandaloneModeConfig config;
-    config.scriptDir = blocker.string();  // 路径被普通文件占据 → create_directories 抛异常
+    config.scriptDir = blocker.string();  // path occupied by a regular file -> create_directories throws
     StandaloneMode mode(config);
     EXPECT_FALSE(mode.start());
 }
 
 TEST_F(StandaloneModeCoverageTest, AutoStartLoadsAndRunsQuickScript) {
-    // 空 print() 经引擎输出回调送出空串（lua_script_engine_test 已钉），
-    // StandaloneMode 的输出回调必须跳过空串、只转发非空输出。
+    // Empty print() sends an empty string via the engine output callback (pinned in lua_script_engine_test),
+    // so StandaloneMode's output callback must skip empty strings and forward only non-empty output.
     const auto script = writeScript("quick.lua",
                                     "print('hello standalone')\nprint()\n");
     StandaloneModeConfig config;
@@ -139,11 +140,11 @@ TEST_F(StandaloneModeCoverageTest, AutoStartLoadsAndRunsQuickScript) {
     EXPECT_EQ(info.path, script.string());
 
     const auto outputs = drainedEvents("script.output", info.id);
-    ASSERT_EQ(outputs.size(), 1u) << "空串输出必须被跳过，非空输出恰好一条";
+    ASSERT_EQ(outputs.size(), 1u) << "empty output must be skipped, exactly one non-empty output";
     EXPECT_EQ(outputs[0].value("output", ""), "hello standalone");
 
-    // startScript 阻塞至脚本完成：completed 在 toRuntimeState 无映射 →
-    // 现状钉 Unknown（arguably 应为 Stopped，登记为观察项不改动）
+    // startScript blocks until the script completes: completed has no toRuntimeState mapping ->
+    // current-state pin Unknown (arguably should be Stopped, logged as an observation item, not changed)
     EXPECT_EQ(mode.getScript(info.id).state, ScriptState::Unknown);
     mode.stop();
 }
@@ -161,8 +162,8 @@ TEST_F(StandaloneModeCoverageTest, AutoStartSkipsMissingScript) {
 // ========== loadScript / unloadScript / startScript ==========
 
 TEST_F(StandaloneModeCoverageTest, LoadScriptReportsStoppedUntilReload) {
-    // 现状钉：manager.loadScript 登记条目但不置 loaded 态（ScriptInfo 默认
-    // unloaded）→ 映射 Stopped；loaded 态仅在 reloadScript 后出现
+    // Current-state pin: manager.loadScript registers the entry but does not set the loaded state (ScriptInfo defaults
+    // to unloaded) -> maps to Stopped; the loaded state appears only after reloadScript
     const auto script = writeScript("idle.lua", "x = 1\n");
     StandaloneModeConfig config;
     config.scriptDir = dir_.string();
@@ -173,10 +174,10 @@ TEST_F(StandaloneModeCoverageTest, LoadScriptReportsStoppedUntilReload) {
     auto info = mode.getScript(id);
     EXPECT_EQ(info.id, id);
     EXPECT_EQ(info.path, script.string());
-    EXPECT_EQ(info.state, ScriptState::Stopped);  // unloaded → Stopped（现状钉）
+    EXPECT_EQ(info.state, ScriptState::Stopped);  // unloaded -> Stopped (current-state pin)
     EXPECT_TRUE(info.error.empty());
 
-    ASSERT_TRUE(getScriptManager().reloadScript(id));  // reload 置 loaded
+    ASSERT_TRUE(getScriptManager().reloadScript(id));  // reload sets loaded
     info = mode.getScript(id);
     EXPECT_EQ(info.state, ScriptState::Loaded);  // loaded → Loaded
     mode.stop();
@@ -187,16 +188,16 @@ TEST_F(StandaloneModeCoverageTest, FailedScriptReportsErrorStateAndEvent) {
     StandaloneModeConfig config;
     config.scriptDir = dir_.string();
     StandaloneMode mode(config);
-    ASSERT_TRUE(mode.start());  // 注册 error 事件回调（GUI 感知失败态的链路）
+    ASSERT_TRUE(mode.start());  // registers the error event callback (the GUI perceives failure states)
     const auto id = mode.loadScript(script.string());
     ASSERT_FALSE(id.empty());
 
-    EXPECT_FALSE(mode.startScript(id));  // 执行失败：started=false，不推送 running
+    EXPECT_FALSE(mode.startScript(id));  // execution failed: started=false, no running push
     const auto info = mode.getScript(id);
     EXPECT_EQ(info.state, ScriptState::Error);
     EXPECT_NE(info.error.find("boom-stmt"), std::string::npos);
 
-    // 脚本级 error 经 start() 注册的事件回调推送（GUI 感知失败态的链路）
+    // Script-level errors are pushed through the callback registered via start() (the GUI perceives failure states)
     const auto events = drainedEvents("script.state_changed", id);
     ASSERT_EQ(events.size(), 1u);
     EXPECT_EQ(events[0].value("state", ""), "error");
@@ -212,8 +213,8 @@ TEST_F(StandaloneModeCoverageTest, StartScriptUnknownIdReturnsFalse) {
 }
 
 TEST_F(StandaloneModeCoverageTest, UnloadScriptFailsWhenManagerEntryAlreadyGone) {
-    // 登记 map 与进程级 ScriptManager 可能失同步（此处直接卸掉 manager 条目
-    // 模拟）：stopScript/unloadScript 双双落空 → 返回 false
+    // The registration map can drift out of sync with the process-level ScriptManager (directly unload the manager entry here
+    // to simulate it): stopScript/unloadScript both miss -> return false
     const auto script = writeScript("gone.lua", "x = 1\n");
     StandaloneModeConfig config;
     config.scriptDir = dir_.string();
@@ -222,13 +223,13 @@ TEST_F(StandaloneModeCoverageTest, UnloadScriptFailsWhenManagerEntryAlreadyGone)
     ASSERT_FALSE(id.empty());
     ASSERT_TRUE(getScriptManager().unloadScript(id));
 
-    // 登记 map 命中但 manager 条目已失：getScript 回落默认 ScriptInfo
+    // The registration map hits but the manager entry is already gone: getScript falls back to the default ScriptInfo
     EXPECT_EQ(mode.getScript(id).state, ScriptState::Unknown);
 
     EXPECT_FALSE(mode.unloadScript(id));
 }
 
-// ========== 批量操作对闲置脚本的契约：计数为 0 ==========
+// ========== bulk operations on idle scripts: count contract 0 ==========
 
 TEST_F(StandaloneModeCoverageTest, BulkOperationsCountZeroForIdleScripts) {
     StandaloneModeConfig config;
@@ -238,28 +239,29 @@ TEST_F(StandaloneModeCoverageTest, BulkOperationsCountZeroForIdleScripts) {
     ASSERT_FALSE(mode.loadScript(writeScript("b.lua", "x = 2\n").string()).empty());
     ASSERT_EQ(mode.listScripts().size(), 2u);
 
-    // 闲置（loaded）脚本 pause/resume/stop 均失败 → 计数 0（对照用例：
-    // 运行中脚本的批量计数增量见 BulkOperationsCountRunningScripts）
+    // Idle (loaded) scripts fail pause/resume/stop -> count 0 (for the counterpart case, see
+    // BulkOperationsCountRunningScripts for bulk count increments on running scripts)
     EXPECT_EQ(mode.pauseAllScripts(), 0u);
     EXPECT_EQ(mode.resumeAllScripts(), 0u);
     EXPECT_EQ(mode.stopAllScripts(), 0u);
     mode.stop();
 }
 
-// ========== 状态机全链（2026-10-01 死锁环修复回归钉）==========
+// ========== state machine full chain (2026-10-01 deadlock-cycle fix regression pin) ===========
 
 TEST_F(StandaloneModeCoverageTest, FullChainRunningPauseResumeStopReachable) {
-    // 全链 start→running→pause→paused→resume→running→stop 此前不可达
-    // （running 从不赋值——死锁环，见文件头登记）；修复后经 StandaloneMode
-    // 编排面逐态驱动，running/paused 状态映射（toRuntimeState）与对应
-    // state_changed 推送一并钉住。脚本用 wingman.timer.sleep 驻留（沙箱下
-    // wingman 全局表可用），被停后执行线程睡完剩余时长自然退出。
+    // The full chain start->running->pause->paused->resume->running->stop was previously unreachable
+    // (running was never assigned - deadlock cycle, see the header note); after the fix it is driven state by state
+    // through StandaloneMode's orchestration surface, pinning the running/paused state mappings (toRuntimeState)
+    // and their state_changed pushes too. The script stays resident via wingman.timer.sleep (the wingman global table
+    // is available under the sandbox); after being stopped, the execution thread sleeps out its remaining time and
+    // exits on its own.
     const auto script = writeScript("chain.lua",
                                     "for i = 1, 150 do wingman.timer.sleep(20) end\n");
     StandaloneModeConfig config;
     config.scriptDir = dir_.string();
     StandaloneMode mode(config);
-    ASSERT_TRUE(mode.start());  // 注册 manager error 事件回调
+    ASSERT_TRUE(mode.start());  // registers the manager error event callback
     const auto id = mode.loadScript(script.string());
     ASSERT_FALSE(id.empty());
 
@@ -275,10 +277,10 @@ TEST_F(StandaloneModeCoverageTest, FullChainRunningPauseResumeStopReachable) {
     ASSERT_TRUE(waitForRuntimeState(mode, id, ScriptState::Loaded, 2000));
 
     runner.join();
-    EXPECT_FALSE(runResult.load());  // 被停止的运行不报成功（也不推 running）
+    EXPECT_FALSE(runResult.load());  // a stopped run reports no success (and no running push)
 
-    // 事件序列：paused → running(resume) → stopped；startScript 因被停止
-    // 返回 false 不推 running
+    // Event sequence: paused -> running(resume) -> stopped; startScript returns false and pushes no running
+    // because it was stopped
     const auto events = drainedEvents("script.state_changed", id);
     ASSERT_EQ(events.size(), 3u);
     EXPECT_EQ(events[0].value("state", ""), "paused");
@@ -288,8 +290,8 @@ TEST_F(StandaloneModeCoverageTest, FullChainRunningPauseResumeStopReachable) {
 }
 
 TEST_F(StandaloneModeCoverageTest, BulkOperationsCountRunningScripts) {
-    // 批量计数增量回归钉：此前 pauseAll/resumeAll/stopAll 的非零计数不可达
-    // （running 不可达），任何脚本永远闲置计数 0。
+    // Bulk count increment regression pin: previously pauseAll/resumeAll/stopAll non-zero counts were
+    // unreachable (running was unreachable), so every script always had an idle count of 0.
     StandaloneModeConfig config;
     config.scriptDir = dir_.string();
     StandaloneMode mode(config);
@@ -326,7 +328,7 @@ TEST_F(StandaloneModeCoverageTest, BulkOperationsCountRunningScripts) {
     mode.stop();
 }
 
-// ========== stop()：清理降级腿 ==========
+// ========== stop(): cleanup fallback legs ==========
 
 TEST_F(StandaloneModeCoverageTest, StopToleratesScriptVanishedFromManager) {
     const auto script = writeScript("vanish.lua", "x = 1\n");
@@ -337,11 +339,11 @@ TEST_F(StandaloneModeCoverageTest, StopToleratesScriptVanishedFromManager) {
     ASSERT_FALSE(id.empty());
     ASSERT_TRUE(getScriptManager().unloadScript(id));
 
-    mode.stop();  // stopScript/unloadScript 双失败只打日志，不抛不崩
+    mode.stop();  // dual failure of stopScript/unloadScript only logs, no throw or crash
     EXPECT_TRUE(mode.listScripts().empty());
 }
 
-// ========== 查询防御 / 配置镜像 ==========
+// ========== query defense / config mirror ==========
 
 TEST_F(StandaloneModeCoverageTest, GetScriptUnknownIdReturnsDefaultInfo) {
     StandaloneModeConfig config;

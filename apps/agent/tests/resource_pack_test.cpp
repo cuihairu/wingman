@@ -6,7 +6,7 @@
 #include "wingman/runtime/resource_pack.hpp"
 
 #include <algorithm>
-#include <cstddef>  // offsetof（按字段偏移构造被篡改的头部）
+#include <cstddef>  // offsetof (build tampered headers by field offset)
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
@@ -30,12 +30,12 @@ bool isAllZero(const uint8_t* data, size_t len) {
     return std::all_of(data, data + len, [](uint8_t b) { return b == 0; });
 }
 
-/// 头部各字段在资源字节流里的位置（reserved 段起点 = 头部末尾往前 64 字节）
+/// Field offsets in the resource byte stream (reserved starts 64 bytes before the end of the header)
 size_t reservedOffset() {
     return sizeof(PACK_HEADER) - sizeof(PACK_HEADER::reserved);
 }
 
-/// 取加载失败的原因文本（loadScriptFromBytes 的错误回调）
+/// Capture the failure reason text (error callback for loadScriptFromBytes)
 struct ErrorSink {
     std::string message;
     ResourceLoader::ErrorCallback callback() {
@@ -43,8 +43,8 @@ struct ErrorSink {
     }
 };
 
-/// 手工拼一份 PACK_HEADER + 负载，用于构造 packer 不会产出的输入
-/// （历史版本、未知版本、被改写的头部字段）
+/// Manually build a PACK_HEADER + payload to construct inputs the packer never emits
+/// (legacy versions, unknown versions, rewritten header fields)
 std::vector<uint8_t> makeRawPack(uint32_t version,
                                  uint32_t flags,
                                  const std::vector<uint8_t>& payload,
@@ -75,13 +75,13 @@ PACK_HEADER readHeaderOf(const std::vector<uint8_t>& resource) {
     return header;
 }
 
-/// 负载切片（跳过头部）
+/// Slice the payload (skip the header)
 std::vector<uint8_t> payloadOf(const std::vector<uint8_t>& resource) {
     return std::vector<uint8_t>(resource.begin() + static_cast<long>(sizeof(PACK_HEADER)), resource.end());
 }
 
-/// 压缩器的匹配模型是「同一字节连出现 ≥4 次」（见 packer.cpp compressPayload 里
-/// data[i - j] 这个不随 count 前进的常量左下标），故只有含长重复字节段的数据才压得动。
+/// The compressor matches runs of the same byte >=4 times (see the constant left index data[i - j]
+/// in packer.cpp's compressPayload, which does not advance with count), so only data with long repeated runs compresses.
 std::string textWithByteRuns() {
     std::string text;
     text.reserve(60000);
@@ -94,10 +94,10 @@ std::string textWithByteRuns() {
 const std::string kScript = "print('hello wingman')\n";
 const std::string kPassword = "correct horse battery staple";
 
-// ========== 格式布局 ==========
+// ========== format layout ==========
 
 TEST(ResourcePackFormatTest, HeaderLayoutIsLocked) {
-    // 尺寸是写读两侧共享的落盘契约：加字段/改对齐都必须是有意的版本升级
+    // Size is an on-disk contract shared by writer and reader: adding fields or changing alignment must be an intentional version bump
     EXPECT_EQ(sizeof(PACK_HEADER), 160u);
     EXPECT_EQ(PACK_CRYPTO_USED_BYTES, 32u);
     EXPECT_LE(PACK_CRYPTO_USED_BYTES, sizeof(PACK_HEADER::reserved));
@@ -125,9 +125,9 @@ TEST(ResourcePackFormatTest, CryptoParamsRoundTripThroughReserved) {
     setPackMagic(header);
     setPackCryptoParams(header, written);
 
-    // 迭代次数按小端 4 字节存放在 salt/IV 之后
+    // Iteration count is stored as little-endian 4 bytes after salt/IV
     EXPECT_EQ(readLe32(header.reserved + PACK_CRYPTO_ITERATIONS_OFFSET), 123456u);
-    // 未使用的尾字节必须清零（将来的新字段要从零追加，旧读侧才能忽略）
+    // Unused trailing bytes must stay zero (future fields are appended from zero so old readers can ignore them)
     EXPECT_TRUE(isAllZero(header.reserved + PACK_CRYPTO_USED_BYTES,
                           sizeof(header.reserved) - PACK_CRYPTO_USED_BYTES));
 
@@ -144,15 +144,15 @@ TEST(ResourcePackFormatTest, ReadRejectsBogusIterationCounts) {
     setPackMagic(header);
     PackCryptoParams params;
 
-    // 0 会让 PBKDF2 直接失败
+    // 0 makes PBKDF2 fail outright
     writeLe32(header.reserved + PACK_CRYPTO_ITERATIONS_OFFSET, 0);
     EXPECT_FALSE(readPackCryptoParams(header, params));
 
-    // 超上界等于让加载方替打包方烧 CPU
+    // Above the upper bound would force the loader to burn CPU on the packer's behalf
     writeLe32(header.reserved + PACK_CRYPTO_ITERATIONS_OFFSET, PACK_MAX_KDF_ITERATIONS + 1);
     EXPECT_FALSE(readPackCryptoParams(header, params));
 
-    // 边界值本身可接受
+    // The boundary value itself is acceptable
     writeLe32(header.reserved + PACK_CRYPTO_ITERATIONS_OFFSET, PACK_MAX_KDF_ITERATIONS);
     ASSERT_TRUE(readPackCryptoParams(header, params));
     EXPECT_EQ(params.iterations, PACK_MAX_KDF_ITERATIONS);
@@ -168,10 +168,10 @@ TEST(ResourcePackFormatTest, Le32IsLittleEndian) {
     EXPECT_EQ(readLe32(bytes), 0x12345678u);
 }
 
-// ========== 密钥派生 ==========
+// ========== key derivation ==========
 
 TEST(ResourcePackKeyTest, Sha256BytesMatchesKnownVector) {
-    // 与 crypt::sha256 的 hex 口径对齐：这里要的是原始 32 字节
+    // Matches crypt::sha256's hex vector; here we need the raw 32 bytes
     const auto digest = sha256Bytes(bytesOf("abc"));
     ASSERT_EQ(digest.size(), 32u);
     EXPECT_EQ(digest, hexToBytes("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
@@ -199,8 +199,8 @@ TEST(ResourcePackKeyTest, DerivedKeyChangesWithPasswordSaltOrIterations) {
 }
 
 TEST(ResourcePackKeyTest, EmptyPasswordIsRejected) {
-    // 读侧 loadScript() 的口令形参默认是 ""：不在派生这层拦住，
-    // 「忘了传口令」就会退化成一次以空口令派生密钥的正常解密尝试
+    // The reader's loadScript() password parameter defaults to "": without a guard here at derivation time,
+    // "forgot to pass a password" degrades into a normal decryption attempt using an empty-password-derived key
     const PackCryptoParams params = makePackCryptoParams();
     EXPECT_THROW(derivePackKey("", params), std::runtime_error);
 }
@@ -209,7 +209,7 @@ TEST(ResourcePackKeyTest, GeneratedParamsAreFreshAndSane) {
     const auto a = makePackCryptoParams();
     const auto b = makePackCryptoParams();
     EXPECT_EQ(a.iterations, PACK_DEFAULT_KDF_ITERATIONS);
-    // 同口令两次打包必须产出不同的 salt/IV
+    // Two packs with the same password must produce different salt/IV
     EXPECT_NE(std::memcmp(a.salt, b.salt, PACK_CRYPTO_SALT_LEN), 0);
     EXPECT_NE(std::memcmp(a.iv, b.iv, PACK_CRYPTO_IV_LEN), 0);
 }
@@ -226,13 +226,13 @@ TEST(ResourcePackKeyTest, FingerprintMatchesOnlyTheRightKey) {
     EXPECT_TRUE(packKeyFingerprintMatches(header, key));
     EXPECT_FALSE(packKeyFingerprintMatches(header, derivePackKey("wrong", params)));
 
-    // 全零指纹（未加密/历史包）不做判定，交给 GCM 标签
+    // An all-zero fingerprint (unencrypted/legacy pack) is not judged here; leave it to the GCM tag
     PACK_HEADER noFingerprint = {};
     setPackMagic(noFingerprint);
     EXPECT_TRUE(packKeyFingerprintMatches(noFingerprint, key));
 }
 
-// ========== 写侧：buildResourceBytes ==========
+// ========== writer side: buildResourceBytes ==========
 
 TEST(ResourcePackBuildTest, PlainPackCarriesNoV2OnlyState) {
     const auto resource = Packer::buildResourceBytes(bytesOf(kScript), false, true, "");
@@ -241,14 +241,14 @@ TEST(ResourcePackBuildTest, PlainPackCarriesNoV2OnlyState) {
     EXPECT_TRUE(hasPackMagic(header));
     EXPECT_EQ(header.version, PACK_FORMAT_VERSION);
     EXPECT_EQ(header.flags & PACK_FLAG_ENCRYPTED, 0u);
-    // 未加密包不写任何加密参数：reserved 全零 + 无密钥指纹。
-    // 旧读侧（不认得 v2、不解释 reserved）因此仍能加载新写的未加密包 —— 向后兼容的根据。
+    // Unencrypted packs write no crypto params: reserved all zero + no key fingerprint.
+    // Old readers (which do not know v2 and ignore reserved) can therefore still load newly written unencrypted packs - the basis for backward compatibility.
     EXPECT_TRUE(isAllZero(header.keyHash, sizeof(header.keyHash)))
-        << "未加密包不得留下密钥指纹";
+        << "unencrypted pack must not leave a key fingerprint";
     EXPECT_TRUE(isAllZero(header.reserved, sizeof(header.reserved)));
     EXPECT_EQ(header.originalSize, kScript.size());
     EXPECT_EQ(header.compressedSize, payloadOf(resource).size());
-    // dataHash 定义在原始明文上（不是压缩/加密后的字节）
+    // dataHash is over the original plaintext (not the compressed/encrypted bytes)
     EXPECT_EQ(std::vector<uint8_t>(header.dataHash, header.dataHash + sizeof(header.dataHash)),
               sha256Bytes(bytesOf(kScript)));
 }
@@ -264,13 +264,13 @@ TEST(ResourcePackBuildTest, EncryptedPackPublishesParamsButNeverTheKey) {
     ASSERT_TRUE(readPackCryptoParams(header, params));
     EXPECT_EQ(params.iterations, PACK_DEFAULT_KDF_ITERATIONS);
 
-    // keyHash 是 sha256(key)：既不是密钥本身，也不是口令
+    // keyHash is sha256(key): neither the key itself nor the password
     const auto key = derivePackKey(kPassword, params);
     const std::vector<uint8_t> storedKeyHash(header.keyHash, header.keyHash + sizeof(header.keyHash));
     EXPECT_EQ(storedKeyHash, packKeyFingerprint(key));
     EXPECT_NE(storedKeyHash, key);
 
-    // 明文与口令都不许出现在产物里
+    // Neither plaintext nor password may appear in the output
     const std::string asText = textOf(resource);
     EXPECT_EQ(asText.find(kScript), std::string::npos);
     EXPECT_EQ(asText.find(kPassword), std::string::npos);
@@ -283,24 +283,24 @@ TEST(ResourcePackBuildTest, EncryptionRequiresAPassword) {
 TEST(ResourcePackBuildTest, SameInputTwiceProducesDifferentBytes) {
     const auto a = Packer::buildResourceBytes(bytesOf(kScript), true, true, kPassword);
     const auto b = Packer::buildResourceBytes(bytesOf(kScript), true, true, kPassword);
-    EXPECT_NE(a, b) << "随机 salt/IV 失效的话，同口令同明文会产出可辨识的固定密文";
+    EXPECT_NE(a, b) << "if random salt/IV broke, the same password and plaintext would yield recognizable fixed ciphertext";
 }
 
 TEST(ResourcePackBuildTest, CompressionFlagOnlySetWhenItPays) {
-    // 不可压缩的数据：置了 COMPRESSED 会让读侧去解一段没压过的字节
+    // Incompressible data: setting COMPRESSED would make the reader decompress bytes that were never compressed
     const std::vector<uint8_t> incompressible = wingman::crypt::randomBytes(4096);
     const auto header = readHeaderOf(Packer::buildResourceBytes(incompressible, false, true, ""));
     EXPECT_EQ(header.flags & PACK_FLAG_COMPRESSED, 0u);
     EXPECT_EQ(header.compressedSize, incompressible.size());
 
-    // 可压缩数据则应真的压小并置位
+    // Compressible data should actually shrink and set the flag
     const std::string repetitive(4096, 'A');
     const auto packedHeader = readHeaderOf(Packer::buildResourceBytes(bytesOf(repetitive), false, true, ""));
     EXPECT_NE(packedHeader.flags & PACK_FLAG_COMPRESSED, 0u);
     EXPECT_LT(packedHeader.compressedSize, repetitive.size());
 }
 
-// ========== 往返：打包 → 加载 ==========
+// ========== round-trip: pack -> load ==========
 
 class ResourcePackRoundTripTest : public ::testing::TestWithParam<bool> {};
 
@@ -326,7 +326,7 @@ TEST_P(ResourcePackRoundTripTest, LargeIncompressiblePayloadRoundTrips) {
 
     const auto resource =
         Packer::buildResourceBytes(payload, encrypt, true, encrypt ? kPassword : "");
-    // 压不动 → 不带 COMPRESSED 标志，但读取路径仍要一致
+    // Incompressible -> no COMPRESSED flag, but the load path must still work
     EXPECT_EQ(readHeaderOf(resource).flags & PACK_FLAG_COMPRESSED, 0u);
 
     const auto loaded =
@@ -343,7 +343,7 @@ TEST_P(ResourcePackRoundTripTest, LargeCompressiblePayloadRoundTrips) {
     const auto resource =
         Packer::buildResourceBytes(bytesOf(big), encrypt, true, encrypt ? kPassword : "");
     const auto header = readHeaderOf(resource);
-    // 两个标志同时置位：变换顺序是 compress → encrypt，故加密包也真能压小
+    // Both flags set at once: transforms run compress -> encrypt, so encrypted packs can shrink too
     ASSERT_NE(header.flags & PACK_FLAG_COMPRESSED, 0u);
     ASSERT_EQ(header.flags & PACK_FLAG_ENCRYPTED, encrypt ? PACK_FLAG_ENCRYPTED : 0u);
     ASSERT_LT(header.compressedSize, big.size());
@@ -356,8 +356,8 @@ TEST_P(ResourcePackRoundTripTest, LargeCompressiblePayloadRoundTrips) {
 }
 
 TEST_P(ResourcePackRoundTripTest, PayloadWithoutByteRunsStaysUncompressedAndStillRoundTrips) {
-    // 锁住一个容易误判的事实：普通脚本源码（无 ≥4 字节的同一字节连串）压不动，
-    // 于是 COMPRESSED 标志不置位、负载原样存放——「压缩失败」不是加载失败的原因。
+    // Pin an easily misread fact: ordinary script source (no runs of >=4 identical bytes) does not compress,
+    // so the COMPRESSED flag stays clear and the payload is stored verbatim - "compression failed" is not a load failure cause.
     const bool encrypt = GetParam();
     std::string source;
     for (int i = 0; i < 2000; ++i) {
@@ -378,7 +378,7 @@ TEST_P(ResourcePackRoundTripTest, PayloadWithoutByteRunsStaysUncompressedAndStil
 }
 
 TEST_P(ResourcePackRoundTripTest, EmptyPayloadRoundTrips) {
-    // 空脚本不是合法产物（build() 拒绝），但格式本身要能表达：空明文 ≠ 加载失败
+    // Empty scripts are not valid products (build() rejects them), but the format itself must express them: empty plaintext != load failure
     const bool encrypt = GetParam();
     ErrorSink errors;
     const auto resource = Packer::buildResourceBytes({}, encrypt, true, encrypt ? kPassword : "");
@@ -409,7 +409,7 @@ INSTANTIATE_TEST_SUITE_P(Modes, ResourcePackRoundTripTest, ::testing::Bool(),
                              return info.param ? "Encrypted" : "Plain";
                          });
 
-// ========== 负路径：口令与篡改 ==========
+// ========== negative paths: passwords and tampering ==========
 
 TEST(ResourcePackFailureTest, WrongPasswordIsRejected) {
     ErrorSink errors;
@@ -417,7 +417,7 @@ TEST(ResourcePackFailureTest, WrongPasswordIsRejected) {
 
     const auto loaded = ResourceLoader::loadScriptFromBytes(resource, "totally-wrong", errors.callback());
     EXPECT_FALSE(loaded.has_value());
-    // 口令指纹在解密前就拒（GCM 标签随后也会拒；这里要的是那条能区分「口令错」的信息）
+    // The password fingerprint rejects before decryption (the GCM tag would also reject; here we want the message that distinguishes "wrong password")
     EXPECT_NE(errors.message.find("Incorrect password"), std::string::npos) << errors.message;
 }
 
@@ -433,7 +433,7 @@ TEST(ResourcePackFailureTest, MissingPasswordIsRejected) {
 TEST(ResourcePackFailureTest, TamperedCiphertextFailsAuthentication) {
     ErrorSink errors;
     auto resource = Packer::buildResourceBytes(bytesOf(kScript), true, true, kPassword);
-    resource.back() ^= 0xFF;  // GCM 标签随负载存放在末尾
+    resource.back() ^= 0xFF;  // the GCM tag is stored at the end alongside the payload
 
     const auto loaded = ResourceLoader::loadScriptFromBytes(resource, kPassword, errors.callback());
     EXPECT_FALSE(loaded.has_value());
@@ -447,8 +447,8 @@ TEST(ResourcePackFailureTest, TamperedSaltReadsAsWrongPassword) {
 
     const auto loaded = ResourceLoader::loadScriptFromBytes(resource, kPassword, errors.callback());
     EXPECT_FALSE(loaded.has_value());
-    // salt 变了 → 派生出另一把密钥 → 指纹先拒。省掉一次无用 AES 运算，
-    // 更重要的是别把「头部被改」报成「数据损坏」让人去查磁盘。
+    // A changed salt -> a different derived key -> the fingerprint rejects first. This saves a useless AES
+    // operation and, more importantly, avoids reporting a tampered header as "data corruption" and sending the user to check the disk.
     EXPECT_NE(errors.message.find("Incorrect password"), std::string::npos) << errors.message;
 }
 
@@ -459,14 +459,14 @@ TEST(ResourcePackFailureTest, TamperedIvFailsAuthentication) {
 
     const auto loaded = ResourceLoader::loadScriptFromBytes(resource, kPassword, errors.callback());
     EXPECT_FALSE(loaded.has_value());
-    // IV 不参与派生，密钥指纹仍然匹配 → 由 GCM 标签兜住（认证加密连 IV 一起认证）
+    // IV does not participate in derivation, so the key fingerprint still matches -> the GCM tag catches it (authenticated encryption authenticates the IV too)
     EXPECT_NE(errors.message.find("authentication failed"), std::string::npos) << errors.message;
 }
 
 TEST(ResourcePackFailureTest, TamperedIterationsRejected) {
     ErrorSink errors;
     auto resource = Packer::buildResourceBytes(bytesOf(kScript), true, true, kPassword);
-    // 迭代次数（reserved[28,32)）改成越界值：头部没坏，但拒绝按它派生
+    // Set the iteration count (reserved[28,32)) to an out-of-range value: the header is intact but derivation must refuse it
     writeLe32(resource.data() + reservedOffset() + PACK_CRYPTO_ITERATIONS_OFFSET,
               PACK_MAX_KDF_ITERATIONS + 1);
 
@@ -486,8 +486,8 @@ TEST(ResourcePackFailureTest, TruncatedPayloadRejected) {
 }
 
 TEST(ResourcePackFailureTest, PlainPackTamperingCaughtByDataHash) {
-    // 未加密包没有 GCM 标签可依赖，完整性全靠 dataHash ——
-    // 这条在 Linux 上是真检查：旧实现的校验在非 Windows 分支恒返回 true
+    // Unencrypted packs have no GCM tag to rely on; integrity rests entirely on dataHash -
+    // this is a real check on Linux: the old implementation's verification always returned true in the non-Windows branch
     ErrorSink errors;
     auto resource = Packer::buildResourceBytes(bytesOf(kScript), false, false, "");
     resource[sizeof(PACK_HEADER)] ^= 0xFF;
@@ -498,11 +498,11 @@ TEST(ResourcePackFailureTest, PlainPackTamperingCaughtByDataHash) {
 }
 
 TEST(ResourcePackFailureTest, HeaderClaimingCompressionIsRejected) {
-    // 头部不在 GCM 认证范围内，v1 未加密包也没有标签可依赖：
-    // 改写 flags 谎称压缩，最终由「解出来的字节对不上 originalSize/dataHash」兜住。
+    // The header is outside the GCM authentication scope and v1 unencrypted packs have no tag to rely on:
+    // rewriting flags to claim compression is ultimately caught by "decoded bytes mismatch originalSize/dataHash".
     ErrorSink errors;
     auto resource = Packer::buildResourceBytes(bytesOf(kScript), false, false, "");
-    resource[offsetof(PACK_HEADER, flags)] ^= PACK_FLAG_COMPRESSED;  // 未加密包的 flags 本是 0
+    resource[offsetof(PACK_HEADER, flags)] ^= PACK_FLAG_COMPRESSED;  // an unencrypted pack's flags were 0
 
     const auto loaded = ResourceLoader::loadScriptFromBytes(resource, "", errors.callback());
     ASSERT_FALSE(loaded.has_value());
@@ -512,8 +512,8 @@ TEST(ResourcePackFailureTest, HeaderClaimingCompressionIsRejected) {
 }
 
 TEST(ResourcePackFailureTest, HeaderHidingCompressionIsRejected) {
-    // 头部不在 GCM 认证范围内：把加密包的 COMPRESSED 位清掉，解密会「成功」，
-    // 但拿到的是压缩字节 —— 由 originalSize / dataHash 两层拦下。
+    // The header is outside the GCM authentication scope: clearing an encrypted pack's COMPRESSED bit makes decryption
+    // "succeed", but yields compressed bytes - caught by the originalSize / dataHash checks.
     ErrorSink errors;
     const std::string big = textWithByteRuns();
     auto resource = Packer::buildResourceBytes(bytesOf(big), true, true, kPassword);
@@ -528,8 +528,9 @@ TEST(ResourcePackFailureTest, HeaderHidingCompressionIsRejected) {
 }
 
 TEST(ResourcePackFailureTest, ForgedKeyFingerprintStillFailsGcm) {
-    // 口令指纹只是解密前的快速判定，不是安全边界：改写 keyHash 让它等于「攻击者那把密钥」
-    // 的指纹，配合该密钥派生出的口令即可通过预检——但密文仍解不开（GCM 标签是权威）。
+    // The password fingerprint is only a fast pre-decryption check, not a security boundary: rewrite keyHash to the
+    // fingerprint of "the attacker's key" and the corresponding password passes the precheck - but the ciphertext still
+    // cannot be decrypted (the GCM tag is authoritative).
     const std::string decoyPassword = "attacker-chosen-password";
     ErrorSink errors;
     auto resource = Packer::buildResourceBytes(bytesOf(kScript), true, true, kPassword);
@@ -543,7 +544,7 @@ TEST(ResourcePackFailureTest, ForgedKeyFingerprintStillFailsGcm) {
     const auto loaded = ResourceLoader::loadScriptFromBytes(resource, decoyPassword, errors.callback());
     EXPECT_FALSE(loaded.has_value());
     EXPECT_EQ(errors.message.find("Incorrect password"), std::string::npos)
-        << "预检已被自洽指纹绕过，失败原因应是认证失败：" << errors.message;
+        << "precheck bypassed by a self-consistent fingerprint; failure should be authentication: " << errors.message;
     EXPECT_NE(errors.message.find("authentication failed"), std::string::npos) << errors.message;
 }
 
@@ -560,8 +561,8 @@ TEST(ResourcePackFailureTest, BadMagicAndShortInputRejected) {
 }
 
 TEST(ResourcePackFailureTest, LegacyV1EncryptedPackIsRejectedOutright) {
-    // v1 的随机密钥只留下 sha256(key)，构造上不可恢复；当年 build() 也拒绝 encrypt，
-    // 所以合法产物里不存在这种包 —— 遇到就是损坏或伪造，不做任何「猜密钥」的回退。
+    // v1's random key leaves only sha256(key) and is unrecoverable by construction; build() also rejected encrypt back then,
+    // so no legitimate product contains such a pack - encountering one means corruption or forgery; no "guess the key" fallback.
     ErrorSink errors;
     const auto resource = makeRawPack(PACK_FORMAT_VERSION_LEGACY, PACK_FLAG_ENCRYPTED, bytesOf(kScript),
                                       sha256Bytes(bytesOf(kScript)));
@@ -582,7 +583,7 @@ TEST(ResourcePackFailureTest, UnknownVersionRejected) {
 }
 
 TEST(ResourcePackFailureTest, V1PlainPackStillLoads) {
-    // 向后兼容的另一半：历史 v1 未加密包（无加密参数、无指纹）现在仍要能加载
+    // The other half of backward compatibility: legacy v1 unencrypted packs (no crypto params, no fingerprint) must still load
     ErrorSink errors;
     const auto resource = makeRawPack(PACK_FORMAT_VERSION_LEGACY, 0, bytesOf(kScript),
                                       sha256Bytes(bytesOf(kScript)));

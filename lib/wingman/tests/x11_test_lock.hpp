@@ -1,14 +1,14 @@
 #pragma once
 
-// X11 窗口测试的跨进程串行化守卫。
+// Cross-process serialization guard for X11 window tests.
 //
-// 窗口枚举依赖根窗口的 EWMH 属性（_NET_CLIENT_LIST / _NET_ACTIVE_WINDOW），
-// 它们是 X server 全局状态：ctest -j 并行跑窗口用例时，各测试进程各自写同一
-// 根属性会互相覆盖（枚举结果/前台窗口断言被插队）。焦点等 server 级状态同理。
+// Window enumeration depends on root-window EWMH properties (_NET_CLIENT_LIST / _NET_ACTIVE_WINDOW),
+// which are global X server state: under ctest -j, test processes writing the same root properties
+// overwrite each other (enumeration results / foreground window assertions get interleaved). Focus and
 //
-// 用 flock 锁文件把「触碰 X server 全局窗口状态」的测试段在所有测试进程间
-// 串行化（与 clipboard_lock_guard.hpp 同一模式，锁面不同——剪贴板锁 selection
-// 所有权，本守卫锁根属性/焦点）。Windows 下无此测试面，为空实现。
+// other server-level state behaves the same way. Use a flock lock file to serialize the sections that
+// touch global X server window state across all test processes (same pattern as clipboard_lock_guard.hpp,
+// different lock surface: clipboard locks selection ownership, this guard locks root properties/focus). No-op on Windows, where this surface does not exist.
 
 #if defined(_WIN32)
 
@@ -26,7 +26,7 @@ public:
     X11ServerLockGuard() {
         fd_ = ::open("/tmp/wingman_test_x11_window.lock", O_RDONLY | O_CREAT, 0666);
         if (fd_ == -1) {
-            return;  // 锁文件不可用时退化为无锁（不因测试基建放大失败）
+            return;  // If the lock file is unavailable, fall back to no lock (do not magnify failures via test infrastructure)
         }
         while (::flock(fd_, LOCK_EX) != 0) {
             if (errno != EINTR) {
