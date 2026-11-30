@@ -41,7 +41,7 @@ TEST(StreamTypeTest, DefaultParamsEvent) {
 }
 
 TEST(StreamTypeTest, DefaultParamsUnknownTypeReturnsZeroed) {
-    // switch 未覆盖的枚举值落入末尾的 return {}（全部字段零初始化）
+    // An enum value not covered by the switch falls through to the final return {} (all fields zero-initialized)
     auto p = StreamParams::getDefault(static_cast<StreamType>(99));
     EXPECT_EQ(p.type, StreamType::CONTROL);  // 0
     EXPECT_FALSE(p.tcpNoDelay);

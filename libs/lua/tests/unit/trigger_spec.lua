@@ -1,7 +1,7 @@
--- trigger 模块单元测试
+-- trigger module unit tests
 
-describe("trigger 模块", function()
-    it("应该能创建触发器配置", function()
+describe("trigger module", function()
+    it("should be able to create a trigger config", function()
         local config = {
             name = "test_trigger",
             enabled = true,
@@ -23,7 +23,7 @@ describe("trigger 模块", function()
         assert.is_equal("test_trigger", config.name)
     end)
 
-    it("应该能定义不同类型的触发条件", function()
+    it("should be able to define different trigger condition types", function()
         local types = {
             "ColorFound", "ColorLost", "ImageFound", "ImageLost",
             "WindowOpened", "WindowClosed", "ProcessStarted", "ProcessStopped",
@@ -46,7 +46,7 @@ describe("trigger 模块", function()
         end
     end)
 
-    it("应该能定义不同类型的触发动作", function()
+    it("should be able to define different trigger action types", function()
         local actionTypes = {
             "RunScript", "Click", "KeyPress", "Type",
             "StopScript", "PauseScript", "ShowMessage", "PlaySound", "Log"
@@ -64,7 +64,7 @@ describe("trigger 模块", function()
         end
     end)
 
-    it("应该能创建脚本执行动作", function()
+    it("should be able to create a script execution action", function()
         local action = {
             type = "RunScript",
             value = "print('Hello from trigger')",
@@ -74,7 +74,7 @@ describe("trigger 模块", function()
         assert.is_equal("print('Hello from trigger')", action.value)
     end)
 
-    it("应该能创建日志动作", function()
+    it("should be able to create a log action", function()
         local action = {
             type = "Log",
             value = "Trigger fired at " .. os.time(),
@@ -84,13 +84,13 @@ describe("trigger 模块", function()
         assert.is_true(action.value:find("Trigger fired") ~= nil)
     end)
 
-    it("应该能创建热键触发条件", function()
+    it("should be able to create a hotkey trigger condition", function()
         local config = {
             name = "hotkey_trigger",
             enabled = true,
             condition = {
                 type = "HotkeyPressed",
-                value = "VK_F1", -- 虚拟键码
+                value = "VK_F1", -- virtual key code
                 interval = 50
             },
             actions = {
@@ -101,13 +101,13 @@ describe("trigger 模块", function()
         assert.is_equal("HotkeyPressed", config.condition.type)
     end)
 
-    it("应该能创建时间触发条件", function()
+    it("should be able to create a time trigger condition", function()
         local config = {
             name = "timer_trigger",
             enabled = true,
             condition = {
                 type = "TimeElapsed",
-                value = tostring(GetTickCount() + 5000), -- 5秒后
+                value = tostring(GetTickCount() + 5000), -- 5 seconds later
                 interval = 100
             },
             actions = {

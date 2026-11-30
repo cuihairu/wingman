@@ -1,12 +1,14 @@
 /**
  * Wingman Python Binding Tests
- * camelCase -> snake_case 名字转换单元测试
+ * camelCase -> snake_case name conversion unit tests
  *
- * 这里只测 wingman::python::camelToSnake 纯函数，不需要初始化 CPython 解释器，
- * 因此可以在任意构建目标（含 CI 上的无 Python 运行时节点）上独立运行。
+ * This only tests the pure wingman::python::camelToSnake function and does not need
+ * an initialized CPython interpreter, so it can run independently on any build target
+ * (including CI nodes without a Python runtime).
  *
- * 该符号定义在 libs/python/src/python_script_engine.cpp 的 wingman::python 命名空间内，
- * 不在公共头文件中导出，因此这里通过 extern 声明引用。
+ * The symbol is defined in the wingman::python namespace of
+ * libs/python/src/python_script_engine.cpp and is not exported in a public header,
+ * so it is referenced here via an extern declaration.
  */
 
 #include <gtest/gtest.h>
@@ -14,15 +16,15 @@
 
 namespace wingman {
 namespace python {
-// 纯函数，定义见 python_script_engine.cpp。
-// 不放入公共头文件以避免污染绑定层公开 API。
+// Pure function, defined in python_script_engine.cpp.
+// Not placed in a public header to avoid polluting the binding layer's public API.
 std::string camelToSnake(const std::string& camel);
 } // namespace python
 } // namespace wingman
 
 using wingman::python::camelToSnake;
 
-// ========== 任务给定的标准用例 ==========
+// ========== Standard cases from the task spec ==========
 
 TEST(CamelToSnakeTest, GetForeground) {
 	EXPECT_EQ(camelToSnake("getForeground"), "get_foreground");
@@ -56,7 +58,7 @@ TEST(CamelToSnakeTest, SetHotReload) {
 	EXPECT_EQ(camelToSnake("setHotReload"), "set_hot_reload");
 }
 
-// ========== 连续大写（首字母缩写词）补充用例 ==========
+// ========== Additional consecutive-uppercase (acronym) cases ==========
 
 TEST(CamelToSnakeTest, ConsecutiveUppercaseHTTP) {
 	EXPECT_EQ(camelToSnake("getHTTP"), "get_http");
@@ -70,7 +72,7 @@ TEST(CamelToSnakeTest, TrailingAcronym) {
 	EXPECT_EQ(camelToSnake("fetchURL"), "fetch_url");
 }
 
-// ========== 边界用例 ==========
+// ========== Edge cases ==========
 
 TEST(CamelToSnakeTest, EmptyString) {
 	EXPECT_EQ(camelToSnake(""), "");

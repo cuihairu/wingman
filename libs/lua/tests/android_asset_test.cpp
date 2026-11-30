@@ -1,10 +1,11 @@
-// asset.sync 端侧落盘（A3 后续增量）：lib/wingman 的 RpcDispatcher +
-// registerAssetHandlers 经 wingman::androidagent cherry-pick 目标与 NDK
-// 同源编译（libs/androidagent/CMakeLists.txt 清单）。本文件在桌面侧
-// 引用这两个符号并驱动一次完整落盘，防止 cherry-pick 清单回退——
-// 清单被裁时此处直接编译/链接失败，而非等 nightly NDK 构建才暴露。
-// 行为矩阵（名称白名单/上限/原子写）的权威用例在
-// lib/wingman/tests/rpc_test.cpp 的 AssetRpcTest，此处不重复。
+// asset.sync device-side persistence (A3 follow-up increment): lib/wingman's
+// RpcDispatcher + registerAssetHandlers are cherry-picked into wingman::androidagent
+// and compiled from the same source for NDK (see libs/androidagent/CMakeLists.txt list).
+// This file references both symbols on the desktop and drives one full persistence
+// run to guard against cherry-pick list regressions: if the list is trimmed, this
+// test fails at compile/link time instead of only in the nightly NDK build.
+// The authoritative behavior matrix (name allowlist / limits / atomic writes) lives
+// in AssetRpcTest of lib/wingman/tests/rpc_test.cpp and is not duplicated here.
 #include <gtest/gtest.h>
 
 #include "wingman/crypt.hpp"
@@ -31,8 +32,8 @@ protected:
         registerAssetHandlers(dispatcher, assetsDir);
     }
 
-    // 与 AndroidAgent 通道同形的请求构造：method=asset.sync + params
-    //（apps/android/cpp/agent 经 dispatchViaRpcDispatcher 转发到这里）
+    // Request construction in the same shape as the AndroidAgent channel: method=asset.sync + params
+    // (apps/android/cpp/agent forwards here via dispatchViaRpcDispatcher)
     json sync(const json& params) {
         json req = {{"method", "asset.sync"}, {"id", "1"}, {"params", params}};
         return json::parse(dispatcher.dispatch(req.dump()));
@@ -69,7 +70,7 @@ TEST_F(AndroidAssetChannelTest, SyncRejectsInvalidName) {
     });
     EXPECT_FALSE(response["data"]["success"].get<bool>());
     EXPECT_EQ(response["data"]["error"].get<std::string>(), "invalid asset name");
-    // 拒绝路径不产生任何落盘
+    // The rejected path must not write anything to disk
     EXPECT_FALSE(std::filesystem::exists(assetsDir));
 }
 

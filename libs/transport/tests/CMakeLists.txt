@@ -3,10 +3,10 @@
 if(BUILD_TRANSPORT_TESTS)
     enable_testing()
 
-    # 查找 GoogleTest（vcpkg 提供的 CONFIG 模式）
+    # Locate GoogleTest (CONFIG mode provided by vcpkg)
     find_package(GTest CONFIG REQUIRED)
 
-    # 主测试可执行文件
+    # Main test executable
     add_executable(transport_tests
         transport_test.cpp
         simple_protocol_test.cpp
@@ -28,7 +28,7 @@ if(BUILD_TRANSPORT_TESTS)
         GTest::gtest_main
     )
 
-    # 注册测试
+    # Register tests
     include(GoogleTest)
     gtest_discover_tests(transport_tests DISCOVERY_MODE PRE_TEST)
 

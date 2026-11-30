@@ -1,9 +1,9 @@
 #include "agentcore_test_common.hpp"
 
-// ========== RemoteClient（loopback TcpServer） ==========
+// ========== RemoteClient (loopback TcpServer) ==========
 
 TEST_F(RemoteClientTest, StartAgainstUnreachablePortStartsBackgroundReconnect) {
-    // 占住端口再释放：保证「连接被拒」而非未路由等待
+    // Occupy the port then release it: ensures "connection refused" rather than waiting for unroutable address
     {
         asio::io_context io;
         asio::ip::tcp::acceptor a(io);
@@ -22,7 +22,7 @@ TEST_F(RemoteClientTest, StartAgainstUnreachablePortStartsBackgroundReconnect) {
     EXPECT_TRUE(client.isRunning());
     EXPECT_FALSE(client.isConnected());
 
-    // 后台重连循环会发出 Error/Reconnecting 事件
+    // The background reconnect loop emits Error/Reconnecting events
     const auto deadline = std::chrono::steady_clock::now() + 5s;
     while (std::chrono::steady_clock::now() < deadline && states.empty()) {
         std::this_thread::sleep_for(10ms);
@@ -66,7 +66,7 @@ TEST_F(RemoteClientTest, RegisterAckSuccessReportsRegisteredAndPushesEvent) {
 
     EXPECT_TRUE(waitClientState(*client_, "connected"));
 
-    // 注册确认推入 EventBuffer（GUI 连接指示器数据源）
+    // Registration ack is pushed into EventBuffer (data source for the GUI connection indicator)
     bool sawConnected = false;
     for (const auto& evt : EventBuffer::instance().drain(EventBuffer::kMaxEvents)) {
         if (evt.method == "connection.state_changed" && evt.payload["state"] == "connected") {
@@ -94,7 +94,7 @@ TEST_F(RemoteClientTest, RegisterAckMalformedJsonDoesNotCrash) {
     ASSERT_TRUE(server_->send(server_->getSessionIds()[0], msg));
     std::this_thread::sleep_for(200ms);
 
-    // 解析失败被吞掉，连接本身不受影响
+    // Parse failure is swallowed; the connection itself is unaffected
     EXPECT_TRUE(client_->isConnected());
     client_->stop();
 }
@@ -103,7 +103,7 @@ TEST_F(RemoteClientTest, SendNotifyDeliversTypedFrameWithMergedFields) {
     ASSERT_TRUE(connectAndRegister(true));
     ASSERT_NE(client_, nullptr);
 
-    // 团队协同桥出站面：type + 逐键合并字段，Notify 帧（server 侧 sendNotify 对称面）
+    // Team collaboration bridge outbound surface: type + merged fields per key, Notify frame (symmetric to server-side sendNotify)
     client_->sendNotify("team.join", {
         {"teamId", "team_1"},
         {"memberId", "m-1"},
@@ -122,7 +122,7 @@ TEST_F(RemoteClientTest, NotifyHandlerReceivesUnhandledTypes) {
     ASSERT_TRUE(startServer());
     client_ = std::make_unique<RemoteClient>(makeConfig());
 
-    // 内建类型（agent.register_ack / proxy.*）之外全部交宿主装配层分派
+    // All types other than built-ins (agent.register_ack / proxy.*) are handed to the host wiring layer for dispatch
     std::mutex cbMutex;
     std::condition_variable cbCv;
     std::vector<std::pair<std::string, nlohmann::json>> received;
@@ -155,7 +155,7 @@ TEST_F(RemoteClientTest, DoubleStartReturnsTrueWithoutRestart) {
     ASSERT_TRUE(connectAndRegister(true));
     ASSERT_NE(client_, nullptr);
 
-    EXPECT_TRUE(client_->start()); // 已运行：直接返回 true
+    EXPECT_TRUE(client_->start()); // already running: returns true immediately
     EXPECT_TRUE(client_->isRunning());
     client_->stop();
 }
@@ -297,14 +297,14 @@ TEST_F(RemoteClientTest, HeartbeatCarriesLinkStats) {
     ASSERT_TRUE(connectAndRegister(true));
     ASSERT_NE(client_, nullptr);
 
-    // makeConfig 心跳 30s 不适用本用例：重启一个 1s 心跳的客户端
+    // makeConfig's 30s heartbeat does not suit this test: restart a client with a 1s heartbeat
     client_->stop();
     serverMessages_.clear();
     client_ = std::make_unique<RemoteClient>(makeConfig(/*heartbeatSeconds=*/1));
     ASSERT_TRUE(client_->start());
     ASSERT_TRUE(waitServerMessages(1)); // register
 
-    // 等第一条 agent.heartbeat（窗口 5s）
+    // Wait for the first agent.heartbeat (5s window)
     const auto deadline = std::chrono::steady_clock::now() + 5s;
     nlohmann::json heartbeat;
     bool found = false;
@@ -327,7 +327,7 @@ TEST_F(RemoteClientTest, HeartbeatCarriesLinkStats) {
 
     EXPECT_EQ(heartbeat["status"], "online");
     ASSERT_TRUE(heartbeat.contains("link"));
-    EXPECT_EQ(heartbeat["link"]["reconnects"], 0); // 初始连接不计重连
+    EXPECT_EQ(heartbeat["link"]["reconnects"], 0); // initial connection does not count as a reconnect
     EXPECT_TRUE(heartbeat["link"].contains("dropped"));
     EXPECT_TRUE(heartbeat["link"].contains("outboxPending"));
     EXPECT_TRUE(heartbeat["link"].contains("lastDisconnectReason"));
@@ -363,7 +363,7 @@ TEST_F(RemoteClientTest, DisconnectedEventsQueueAndFlushOnReconnect) {
     ASSERT_NE(client_, nullptr);
     ASSERT_GE(server_->getSessionCount(), 1u);
 
-    // 服务端主动断开 → 客户端进入重连循环（interval=1s）
+    // Server disconnects actively -> client enters reconnect loop (interval=1s)
     server_->closeSession(server_->getSessionIds()[0]);
     const auto deadline = std::chrono::steady_clock::now() + 5s;
     while (std::chrono::steady_clock::now() < deadline && client_->isConnected()) {
@@ -371,12 +371,12 @@ TEST_F(RemoteClientTest, DisconnectedEventsQueueAndFlushOnReconnect) {
     }
     ASSERT_FALSE(client_->isConnected());
 
-    // 断线期间发送的 agent.event 应入 outbox
+    // agent.events sent while disconnected should be queued in the outbox
     client_->sendAgentEvent("queued.one", {{"i", 1}});
     client_->sendAgentEvent("queued.two", {{"i", 2}});
     client_->sendAgentEvent("queued.three", {{"i", 3}});
 
-    // 重连成功后冲刷：服务端应收到新 register + 3 条 queued 事件
+    // Flush after reconnect succeeds: the server should receive a new register + 3 queued events
     std::size_t queuedReceived = 0;
     const auto flushDeadline = std::chrono::steady_clock::now() + 15s;
     while (std::chrono::steady_clock::now() < flushDeadline && queuedReceived < 3) {
@@ -409,7 +409,7 @@ TEST_F(RemoteClientTest, OutboxCapDropsExcessBeyondLimit) {
     }
     ASSERT_FALSE(client_->isConnected());
 
-    // 超过 outbox 容量（kMaxOutbox=100）10 条：重连后只应冲刷出 100 条
+    // 10 events beyond outbox capacity (kMaxOutbox=100): only 100 should flush after reconnect
     for (int i = 0; i < 110; ++i) {
         client_->sendAgentEvent("bulk.event", {{"i", i}});
     }
@@ -433,7 +433,7 @@ TEST_F(RemoteClientTest, OutboxCapDropsExcessBeyondLimit) {
     }
     EXPECT_EQ(bulkReceived, 100u);
 
-    // 静默窗口后不应再变多：溢出的 10 条已被丢弃而非排队
+    // The count must not grow after a quiet window: the 10 overflow events were dropped, not queued
     std::this_thread::sleep_for(500ms);
     {
         std::lock_guard<std::mutex> lock(mutex_);

@@ -1,13 +1,15 @@
 /**
- * ScriptValue ↔ py::object 双向转换（python_marshal）测试。
+ * Bidirectional ScriptValue <-> py::object conversion (python_marshal) tests.
  *
- * 与 python_name_conversion_test（纯函数、不需要解释器）不同：marshal 的
- * 两端都是真实 Python 对象，必须在嵌入式 CPython 里跑。转换函数本身不取
- * GIL（调用方负责），单线程测试在解释器 GIL 下直接调用即可。
+ * Unlike python_name_conversion_test (pure functions, no interpreter needed), both
+ * ends of marshal are real Python objects and must run inside embedded CPython. The
+ * conversion functions do not acquire the GIL themselves (callers are responsible),
+ * so the single-threaded tests call them directly under the interpreter's GIL.
  *
- * 覆盖即契约：标量/容器往返、bool 先于 int 判定（Python 里 bool 是 int
- * 子类，判定顺序反了类型就全错）、tuple → array、dict 非字符串键丢弃、
- * 异常回落 null。这些行为此前零测试覆盖，Python 维度进 CI 前先锁住。
+ * Coverage is the contract: scalar/container round-trips, bool checked before int
+ * (Python bool is an int subclass, so the wrong order breaks all typing), tuple -> array,
+ * dropping non-string dict keys, and falling back to null on exceptions. These behaviors
+ * had no test coverage before; lock them down before the Python dimension enters CI.
  */
 #include <gtest/gtest.h>
 #include <pybind11/embed.h>
@@ -16,14 +18,14 @@
 #include "wingman/python/python_marshal.hpp"
 
 namespace py = pybind11;
-using namespace pybind11::literals; // NOLINT -- "key"_a 字面量构造 dict
+using namespace pybind11::literals; // NOLINT -- "key"_a literal constructs a dict
 using wingman::script::ScriptValue;
 using wingman::python::toPythonObject;
 using wingman::python::toScriptValue;
 
 namespace {
 
-// 进程级解释器：整个可执行文件只起一次，测试用例在其 GIL 下运行
+// Process-wide interpreter: started once per executable; tests run under its GIL
 class PythonInterpreterEnvironment : public ::testing::Environment {
 public:
 	void SetUp() override {
@@ -39,7 +41,7 @@ private:
 
 } // namespace
 
-// ========== 标量往返 ==========
+// ========== Scalar round-trips ==========
 
 TEST(MarshalScalarTest, NullRoundTrip) {
 	ScriptValue nullValue;
@@ -50,8 +52,8 @@ TEST(MarshalScalarTest, NullRoundTrip) {
 }
 
 TEST(MarshalScalarTest, BoolRoundTripAndTypeOrder) {
-	// Python 里 bool 是 int 的子类：toScriptValue 必须先判 bool_ 再判 int_，
-	// 顺序错了 True 会变 1 —— 这里锁的就是判定顺序
+	// In Python bool is an int subclass: toScriptValue must check bool_ before int_,
+	// otherwise True becomes 1 -- this locks down the check order
 	auto backTrue = toScriptValue(py::bool_(true));
 	EXPECT_TRUE(backTrue.isBool());
 	EXPECT_TRUE(backTrue.boolVal);
@@ -81,7 +83,7 @@ TEST(MarshalScalarTest, FloatRoundTrip) {
 	EXPECT_TRUE(back.isFloat());
 	EXPECT_DOUBLE_EQ(back.floatVal, 2.5);
 
-	// 整数值的 float 必须保持 Float，不被收窄成 Int
+	// A float with an integer value must stay Float, not be narrowed to Int
 	auto pyFloat = toPythonObject(ScriptValue::fromFloat(3.0));
 	EXPECT_TRUE(py::isinstance<py::float_>(pyFloat));
 	auto backFloat = toScriptValue(py::float_(3.0));
@@ -89,7 +91,7 @@ TEST(MarshalScalarTest, FloatRoundTrip) {
 }
 
 TEST(MarshalScalarTest, StringRoundTripWithUtf8) {
-	const std::string utf8 = "你好 wingman";
+	const std::string utf8 = "你好 wingman"; // i18n-keep: UTF-8 round-trip payload
 	auto back = toScriptValue(py::str(utf8));
 	EXPECT_TRUE(back.isString());
 	EXPECT_EQ(back.strVal, utf8);
@@ -98,7 +100,7 @@ TEST(MarshalScalarTest, StringRoundTripWithUtf8) {
 	EXPECT_EQ(pyStr.cast<std::string>(), utf8);
 }
 
-// ========== 容器往返 ==========
+// ========== Container round-trips ==========
 
 TEST(MarshalContainerTest, ArrayRoundTrip) {
 	ScriptValue arr = ScriptValue::fromArray(
@@ -156,7 +158,7 @@ TEST(MarshalContainerTest, ObjectRoundTrip) {
 	ASSERT_NE(back.get("beta"), nullptr);
 	EXPECT_EQ(back.get("beta")->strVal, "two");
 
-	// ScriptValue Object → py::dict
+	// ScriptValue Object -> py::dict
 	ScriptValue obj = ScriptValue::fromObject({{"x", ScriptValue::fromInt(9)}});
 	auto pyDict = toPythonObject(obj);
 	ASSERT_TRUE(py::isinstance<py::dict>(pyDict));
@@ -164,9 +166,10 @@ TEST(MarshalContainerTest, ObjectRoundTrip) {
 }
 
 TEST(MarshalContainerTest, DictDropsNonStringKeys) {
-	// dictToScriptValue 的既定行为：非字符串键不进 ScriptValue（键类型是
-	// std::string），静默丢弃而不是报错 —— 锁住防有人改成抛异常或强转。
-	// alpha/beta 两个字符串键都保留，int 键被丢
+	// Established dictToScriptValue behavior: non-string keys are not copied into
+	// ScriptValue (keys are std::string) and are silently dropped rather than raising
+	// an error -- locked in to prevent someone changing it to throw or coerce.
+	// Both string keys alpha/beta are kept; the int key is dropped
 	auto dct = py::dict("alpha"_a = 1, "beta"_a = "two");
 	dct[py::int_(7)] = py::str("int key");
 	auto back = toScriptValue(dct);
@@ -190,7 +193,7 @@ TEST(MarshalContainerTest, TupleBecomesArray) {
 	EXPECT_EQ(back.arrayVal[1].strVal, "x");
 }
 
-// ========== 可调用对象 ==========
+// ========== Callable objects ==========
 
 TEST(MarshalCallableTest, PythonFunctionBecomesCallable) {
 	py::dict ns;
@@ -212,7 +215,7 @@ TEST(MarshalCallableTest, PythonFunctionExceptionYieldsNull) {
 	auto value = toScriptValue(ns["boom"]);
 	ASSERT_TRUE(value.isCallable());
 	auto result = value.call({});
-	// 异常回落为 null（引擎约定：回调抛错不炸宿主）
+	// Exceptions fall back to null (engine contract: callback errors must not crash the host)
 	EXPECT_TRUE(result.isNull());
 }
 
@@ -235,10 +238,10 @@ TEST(MarshalCallableTest, CppCallableBecomesPythonFunction) {
 	EXPECT_EQ(result.cast<int64_t>(), 6);
 }
 
-// ========== 兜底 ==========
+// ========== Fallbacks ==========
 
 TEST(MarshalFallbackTest, UnknownObjectTypeYieldsNull) {
-	// 无类型信息的自定义对象不假装能转 —— 回落 null
+	// Do not pretend to convert custom objects with no type information -- fall back to null
 	py::object unknown = py::module_::import("types").attr("SimpleNamespace")();
 	auto back = toScriptValue(unknown);
 	EXPECT_TRUE(back.isNull());

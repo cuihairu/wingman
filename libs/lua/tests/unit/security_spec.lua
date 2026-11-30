@@ -1,7 +1,7 @@
--- security 模块单元测试
+-- security module unit tests
 
-describe("security 模块", function()
-    it("应该能获取安全配置", function()
+describe("security module", function()
+    it("should be able to get the security config", function()
         local config = security.getConfig()
 
         assert.is_not_nil(config)
@@ -10,7 +10,7 @@ describe("security 模块", function()
         assert.is_number(config.moveJitter)
     end)
 
-    it("应该能设置安全配置", function()
+    it("should be able to set the security config", function()
         local original = security.getConfig()
 
         local newConfig = {
@@ -26,11 +26,11 @@ describe("security 模块", function()
         assert.is_equal(newConfig.clickJitter, current.clickJitter)
         assert.is_equal(newConfig.moveJitter, current.moveJitter)
 
-        -- 恢复原始配置
+        -- restore the original config
         security.setConfig(original)
     end)
 
-    it("应该能获取随机延迟", function()
+    it("should be able to get the random delay", function()
         local delay = security.getRandomDelay()
         assert.is_not_nil(delay)
         assert.is_not_nil(delay.min)
@@ -39,63 +39,63 @@ describe("security 模块", function()
         assert.is_true(delay.max >= delay.min)
     end)
 
-    it("应该能设置随机延迟", function()
+    it("should be able to set the random delay", function()
         security.setRandomDelay(100, 200)
         local delay = security.getRandomDelay()
         assert.is_equal(100, delay.min)
         assert.is_equal(200, delay.max)
     end)
 
-    it("应该能获取随机偏移", function()
+    it("should be able to get the random offset", function()
         local offset = security.getRandomOffset()
         assert.is_not_nil(offset)
         assert.is_not_nil(offset.x)
         assert.is_not_nil(offset.y)
     end)
 
-    it("应该能获取点击抖动", function()
+    it("should be able to get click jitter", function()
         local jitter = security.getClickJitter()
         assert.is_not_nil(jitter)
         assert.is_not_nil(jitter.x)
         assert.is_not_nil(jitter.y)
     end)
 
-    it("应该能检测调试器", function()
+    it("should be able to detect a debugger", function()
         local isPresent = security.isDebuggerPresent()
         assert.is_boolean(isPresent)
     end)
 
-    it("应该能检测虚拟机", function()
+    it("should be able to detect a VM", function()
         local isVM = security.isRunningInVM()
         assert.is_boolean(isVM)
     end)
 
-    it("应该能验证完整性", function()
+    it("should be able to verify integrity", function()
         local valid = security.verifyIntegrity()
         assert.is_boolean(valid)
     end)
 
-    it("应该能哈希字符串", function()
+    it("should be able to hash a string", function()
         local hash = security.hashString("test")
         assert.is_string(hash)
         assert.is_true(#hash > 0)
 
-        -- 相同输入应产生相同哈希
+        -- the same input should produce the same hash
         local hash2 = security.hashString("test")
         assert.is_equal(hash, hash2)
 
-        -- 不同输入应产生不同哈希
+        -- different inputs should produce different hashes
         local hash3 = security.hashString("different")
         assert.is_not_equal(hash, hash3)
     end)
 
-    it("应该能加密字符串", function()
+    it("should be able to encrypt a string", function()
         local encrypted = security.encryptString("secret")
         assert.is_string(encrypted)
         assert.is_not_equal("secret", encrypted)
     end)
 
-    it("应该能解密字符串", function()
+    it("should be able to decrypt a string", function()
         local original = "secret"
         local encrypted = security.encryptString(original)
         local decrypted = security.decryptString(encrypted)
@@ -103,17 +103,17 @@ describe("security 模块", function()
         assert.is_equal(original, decrypted)
     end)
 
-    it("应该能生成随机字符串", function()
+    it("should be able to generate a random string", function()
         local random = security.generateRandomString(16)
         assert.is_string(random)
         assert.is_equal(16, #random)
 
-        -- 多次生成应该不同
+        -- multiple generations should differ
         local random2 = security.generateRandomString(16)
         assert.is_not_equal(random, random2)
     end)
 
-    it("应该能过滤敏感信息", function()
+    it("should be able to filter sensitive information", function()
         local input = "password=secret123&token=abc123"
         local filtered = security.filterSensitive(input)
 

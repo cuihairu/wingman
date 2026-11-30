@@ -1,38 +1,38 @@
--- Wingman 集成测试示例
+-- Wingman integration test example
 
-describe("屏幕和输入集成测试", function()
-    it("应该能完整执行屏幕截图流程", function()
-        -- 获取屏幕尺寸
+describe("Screen and input integration tests", function()
+    it("should fully execute the screen capture flow", function()
+        -- Get screen size
         local width = screen.getScreenWidth()
         local height = screen.getScreenHeight()
 
         assert.is_true(width > 0)
         assert.is_true(height > 0)
 
-        -- 截图（如果有实现）
+        -- Screen capture (if implemented)
         -- local bitmap = screen.capture()
         -- assert.is_not_nil(bitmap)
     end)
 
-    it("应该能移动鼠标并获取位置", function()
+    it("should move the mouse and get its position", function()
         local original = input.getMousePosition()
 
-        -- 移动到 (100, 100)
+        -- Move to (100, 100)
         input.move(100, 100)
-        util.sleep(100)  -- 等待移动完成
+        util.sleep(100)  -- wait for the move to complete
 
         local pos = input.getMousePosition()
-        -- 允许一些误差
+        -- allow some tolerance
         assert.is_true(math.abs(pos.x - 100) < 10)
         assert.is_true(math.abs(pos.y - 100) < 10)
 
-        -- 移回原位置
+        -- Move back to the original position
         input.move(original.x, original.y)
     end)
 end)
 
-describe("窗口管理集成测试", function()
-    it("应该能获取并操作前台窗口", function()
+describe("Window management integration tests", function()
+    it("should get and operate the foreground window", function()
         local hwnd = window.getForeground()
         assert.is_not_nil(hwnd)
 
@@ -46,16 +46,16 @@ describe("窗口管理集成测试", function()
     end)
 end)
 
-describe("自动化流程集成测试", function()
-    it("应该能执行简单的自动化任务", function()
-        -- 获取系统信息
+describe("Automation flow integration tests", function()
+    it("should execute a simple automation task", function()
+        -- Get system info
         local cpu = system.getCpuInfo()
         local mem = system.getMemoryInfo()
 
         assert.is_not_nil(cpu)
         assert.is_not_nil(mem)
 
-        -- 使用 KV 存储缓存信息
+        -- Cache info using the KV store
         local cacheKey = "system_cache_" .. os.time()
         kv.set(cacheKey, json.encode({
             cpuCores = cpu.cores,
@@ -69,14 +69,14 @@ describe("自动化流程集成测试", function()
         local data = json.decode(cached)
         assert.is_equal(cpu.cores, data.cpuCores)
 
-        -- 清理
+        -- Clean up
         kv.del(cacheKey)
     end)
 end)
 
-describe("HTTP 通信集成测试", function()
-    pending("与本地服务器通信", function()
-        -- 需要先启动本地服务器
+describe("HTTP communication integration tests", function()
+    pending("communicate with a local server", function()
+        -- needs a local server started first
         local resp = http.post("http://localhost:8080/api/test", json.encode({
             action = "ping"
         }))

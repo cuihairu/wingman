@@ -1,21 +1,21 @@
 # Python Library Tests
 #
-# 三个测试目标按"是否需要解释器"分层：
-#   - python_name_conversion_tests：camelToSnake 纯函数，不起 CPython；
-#   - python_marshal_tests：ScriptValue ↔ py::object 双向转换，真实解释器；
-#   - python_engine_tests：引擎生命周期/执行/沙箱，真实解释器。
-# 后两者链接 wingman_python 静态库 + pybind11.embed（Embedded CPython），
-# 目标整体依赖 WINGMAN_ENABLE_PYTHON 开关。
+# The three test targets are tiered by "whether an interpreter is required":
+#   - python_name_conversion_tests: pure camelToSnake function, no CPython startup;
+#   - python_marshal_tests: ScriptValue <-> py::object bidirectional conversion, real interpreter;
+#   - python_engine_tests: engine lifecycle / execution / sandbox, real interpreter.
+# The latter two link the wingman_python static library + pybind11.embed (embedded CPython),
+# all targets depend on the WINGMAN_ENABLE_PYTHON switch.
 
 if(BUILD_PYTHON_TESTS)
     enable_testing()
 
-    # 查找 GoogleTest（vcpkg 提供的 CONFIG 模式）
+    # find GoogleTest (CONFIG mode provided by vcpkg)
     find_package(GTest CONFIG REQUIRED)
 
     include(GoogleTest)
 
-    # 纯函数：命名转换（不起解释器）
+    # pure function: name conversion (no interpreter startup)
     add_executable(python_name_conversion_tests
         python_name_conversion_test.cpp
     )
@@ -30,9 +30,9 @@ if(BUILD_PYTHON_TESTS)
     gtest_discover_tests(python_name_conversion_tests DISCOVERY_MODE PRE_TEST)
     message(STATUS "Python name conversion tests enabled")
 
-    # 解释器级测试的公共链接面：嵌入 CPython 需要 pybind11::embed
-    # （它传递依赖 Python3::Python），GTest 不用 gtest_main（main 里
-    # 自建解释器 Environment）
+    # common link surface for interpreter-level tests: embedding CPython requires pybind11::embed
+    # (which transitively depends on Python3::Python); GTest does not use gtest_main (the main function
+    # creates its own interpreter Environment)
     add_executable(python_marshal_tests
         python_marshal_test.cpp
     )

@@ -1,6 +1,6 @@
 /**
  * Wingman Transport Tests
- * 网络传输模块单元测试
+ * Network transport module unit tests
  */
 
 #include <gtest/gtest.h>
@@ -10,7 +10,7 @@
 
 using namespace wingman::transport;
 
-// ========== Message 测试 ==========
+// ========== Message tests ==========
 
 TEST(MessageTest, CreateEmptyMessage) {
     auto msg = Message::create();
@@ -30,11 +30,11 @@ TEST(MessageTest, CreateTypedMessage) {
 TEST(MessageTest, SerializeDeserialize) {
     auto original = Message::create(MessageType::Response, "Test payload");
 
-    // 序列化
+    // Serialize
     auto buffer = original->serialize();
     EXPECT_EQ(buffer.size(), sizeof(MessageHeader) + original->body.size());
 
-    // 反序列化
+    // Deserialize
     auto deserialized = Message::deserialize(buffer);
     ASSERT_NE(deserialized, nullptr);
 
@@ -59,7 +59,7 @@ TEST(MessageTest, SerializeUpdatesLength) {
     EXPECT_EQ(deserialized->header.length, 4);
 }
 
-// ========== MessageType 测试 ==========
+// ========== MessageType tests ==========
 
 TEST(MessageTypeTest, ValuesAreDistinct) {
     EXPECT_NE(MessageType::Request, MessageType::Response);
@@ -67,7 +67,7 @@ TEST(MessageTypeTest, ValuesAreDistinct) {
     EXPECT_NE(MessageType::Request, MessageType::Error);
 }
 
-// ========== SessionEvent 测试 ==========
+// ========== SessionEvent tests ==========
 
 TEST(SessionEventTest, ValuesAreDistinct) {
     EXPECT_NE(SessionEvent::Connected, SessionEvent::Disconnected);

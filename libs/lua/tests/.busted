@@ -1,4 +1,4 @@
--- Busted 配置文件
+-- Busted configuration file
 
 return {
   _all = {

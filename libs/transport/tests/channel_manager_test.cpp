@@ -6,11 +6,11 @@ TEST(ChannelTest, RequestWithoutSessionResolvesNull) {
     asio::io_context io;
     auto session = Session::create(1, asio::ip::tcp::socket(io));
     std::weak_ptr<Session> weak = session;
-    session.reset();  // 让 session 失效
+    session.reset();  // Invalidate the session
 
     Channel channel(1, ChannelType::RequestResponse, weak);
     auto future = channel.request(Message::create());
-    // session 已失效，请求立即以 nullptr 完成
+    // The session is gone, so the request completes immediately with nullptr
     ASSERT_EQ(future.wait_for(1s), std::future_status::ready);
     EXPECT_EQ(future.get(), nullptr);
 }
@@ -63,7 +63,7 @@ TEST(ChannelManagerTest, CreateGetCloseChannels) {
 
     manager.closeChannel(1);
     EXPECT_EQ(manager.getChannel(1), nullptr);
-    // 关闭不存在的通道安全
+    // Closing a nonexistent channel is safe
     EXPECT_NO_THROW(manager.closeChannel(123));
 }
 
@@ -73,11 +73,11 @@ TEST(ChannelManagerTest, RemoveBySession) {
     {
         auto session = Session::create(1, asio::ip::tcp::socket(io));
         manager.createChannel(1, ChannelType::Stream, session);
-        // session 仍存活
+        // The session is still alive
         manager.removeBySession(1);
         EXPECT_NE(manager.getChannel(1), nullptr);
     }
-    // session 析构后，removeBySession 应移除失效通道
+    // After the session is destroyed, removeBySession should remove the stale channel
     manager.removeBySession(1);
     EXPECT_EQ(manager.getChannel(1), nullptr);
 }

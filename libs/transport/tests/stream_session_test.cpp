@@ -35,7 +35,7 @@ protected:
     void SetUp() override {
         int port = findFreePort();
 
-        // 建立一对已连接的 asio socket
+        // Create a connected pair of asio sockets
         asio::ip::tcp::endpoint endpoint(asio::ip::make_address("127.0.0.1"), port);
         asio::ip::tcp::acceptor acceptor(serverIo_);
         acceptor.open(endpoint.protocol());
@@ -75,7 +75,7 @@ protected:
     }
 
     asio::io_context serverIo_, clientIo_;
-    // work_guard 防止 run() 在测试体 post 异步操作之前因无工作而提前返回
+    // The work_guard prevents run() from returning early for lack of work before the test body posts async operations
     std::optional<asio::executor_work_guard<asio::io_context::executor_type>>
         serverWork_, clientWork_;
     SessionPtr serverSession_, clientSession_;
@@ -138,7 +138,7 @@ TEST_F(SessionEnv, DisconnectedSessionRemoteInfoEmpty) {
     acceptor.bind(endpoint);
     acceptor.listen();
 
-    // 建立真实连接后关闭，验证远端信息为空
+    // Establish a real connection, close it, then verify the remote info is empty
     asio::ip::tcp::socket clientSocket(io);
     asio::error_code ec;
     clientSocket.connect(asio::ip::tcp::endpoint(
@@ -154,10 +154,10 @@ TEST_F(SessionEnv, DisconnectedSessionRemoteInfoEmpty) {
     EXPECT_EQ(session->getRemotePort(), 0);
 }
 
-// ========== Session 异常路径（原生 socket 对端） ==========
+// ========== Session error paths (raw socket peer) ==========
 
-// 会话一端使用 Session + IO 线程，另一端使用原生 asio socket
-// 便于注入畸形帧、截断数据与 RST
+// One side uses Session + an IO thread; the other uses a raw asio socket
+// to make it easy to inject malformed frames, truncated data, and RST
 class RawPeerSessionEnv : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -229,7 +229,7 @@ TEST_F(RawPeerSessionEnv, OversizedHeaderFiresErrorEvent) {
     });
     session_->startReceive();
 
-    // 声明超过 16 MiB 上限的负载长度，读取端应立即报 message_size 错误
+    // Declare a payload length above the 16 MiB limit; the reader should immediately report a message_size error
     writeHeader(17u * 1024 * 1024);
 
     ASSERT_TRUE(waitFor(errored, 2s));
@@ -243,7 +243,7 @@ TEST_F(RawPeerSessionEnv, TruncatedBodyFiresErrorEvent) {
     });
     session_->startReceive();
 
-    // 声明 8 字节负载，仅发送 3 字节后正常关闭（负载体阶段 EOF）
+    // Declare an 8-byte payload, send only 3 bytes, then close cleanly (EOF during the payload phase)
     writeHeader(8);
     writeRaw(reinterpret_cast<const uint8_t*>("abc"), 3);
     asio::error_code ec;
@@ -259,7 +259,7 @@ TEST_F(RawPeerSessionEnv, WriteFailureFiresErrorEvent) {
         if (event == SessionEvent::Error) errored = true;
     });
 
-    // 对端以 RST 方式关闭，随后的异步写入失败
+    // The peer closes with RST, causing subsequent async writes to fail
     asio::error_code ec;
     peer_->set_option(asio::socket_base::linger(true, 0), ec);
     peer_->close(ec);
@@ -274,8 +274,8 @@ TEST_F(RawPeerSessionEnv, WriteFailureFiresErrorEvent) {
 }
 
 TEST_F(RawPeerSessionEnv, SendQueueLimitReached) {
-    // 对端保持连接但从不读取：内核缓冲区填满后，发送队列达到
-    // kMaxSendQueueSize 上限，send 应开始返回 false
+    // The peer stays connected but never reads: once the kernel buffer fills,
+    // the send queue reaches kMaxSendQueueSize and send should start returning false
     const auto payload = std::string(64 * 1024, 'Q');
     bool queueFull = false;
     for (int i = 0; i < 1100; ++i) {

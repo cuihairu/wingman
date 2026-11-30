@@ -1,15 +1,16 @@
 /**
- * 远端文件系统操作助手测试（设计 §15 SSH/SFTP 树，第二版含进度/重试/护栏）。
+ * Remote filesystem helper tests (design §15 SSH/SFTP tree, 2nd edition with progress/retry/guardrails).
  *
- * guacamole-common-js 全程 mock（与 index.test.tsx 同款工厂）；文件系统
- * 对象用 types.ts 的结构化最小面直接伪造——不触碰 Guacamole 类。
- * 重点锁协议编排的不变式：
- *   1. 每个 blob 都必须 ack（不 ack guacd 停发）；
- *   2. 目录体是 UTF-8 JSON 数组（guacd SFTP 契约），坏载荷显式报错；
- *   3. 上传走 createOutputStream（put）且 BlobWriter 完成后手动 sendEnd；
- *   4. 上传失败必须从 onack（错误 ack）判定——1.5.0 对错误 ack 停发不报错
- *      （onerror 仅本地读失败触发），失败时 Promise 不许悬挂；
- *   5. 看门狗兜底协议静默；重试按序退避并回报实际尝试次数。
+ * guacamole-common-js is fully mocked (same factory as index.test.tsx); the filesystem
+ * object is faked directly using the structured minimal surface from types.ts -- no
+ * Guacamole classes touched. Invariants locked down for protocol orchestration:
+ *   1. Every blob must be acked (no ack -> guacd stops sending);
+ *   2. Directory bodies are UTF-8 JSON arrays (guacd SFTP contract); bad payloads fail explicitly;
+ *   3. Uploads go through createOutputStream (put) with a manual sendEnd after BlobWriter completes;
+ *   4. Upload failure must be detected from onack (error ack) -- 1.5.0 silently stops sending on
+ *      an error ack without throwing (onerror only fires on local read failures), and the Promise
+ *      must never hang on failure;
+ *   5. A watchdog backstops protocol silence; retries back off in order and report actual attempts.
  */
 import Guacamole from 'guacamole-common-js';
 import {
@@ -44,7 +45,7 @@ beforeEach(() => {
   MockedBlobWriter.mockClear();
 });
 
-/** 假输入流：捕获注册的 onblob/onend，供逐块投喂（setter 转发闭包） */
+/** Fake input stream: captures registered onblob/onend handlers for chunk-by-chunk feeding (setters forward closures) */
 function fakeInputStream() {
   let blobHandler: (data: string) => void = () => {};
   let endHandler: () => void = () => {};
@@ -70,7 +71,7 @@ function fakeInputStream() {
   };
 }
 
-/** 假文件系统对象：记录 requestInputStream/createOutputStream 调用 */
+/** Fake filesystem object: records requestInputStream/createOutputStream calls */
 function fakeFs() {
   const requests: Array<{ name: string; cb: (stream: RemoteStreamIn, mimetype: string) => void }> =
     [];
@@ -91,15 +92,15 @@ function fakeFs() {
   return { fs, requests, puts };
 }
 
-describe('路径助手', () => {
-  it('joinRemotePath：根目录不产生双斜杠，尾斜杠归一', () => {
+describe('path helpers', () => {
+  it('joinRemotePath: no double slash at root, trailing slash normalized', () => {
     expect(joinRemotePath('/', 'a.txt')).toBe('/a.txt');
     expect(joinRemotePath('/home', 'u')).toBe('/home/u');
     expect(joinRemotePath('/home/', 'u')).toBe('/home/u');
     expect(joinRemotePath('/', 'a/b')).toBe('/a/b');
   });
 
-  it('remoteBaseName：取路径末段，根目录为空串', () => {
+  it('remoteBaseName: last path segment, empty string at root', () => {
     expect(remoteBaseName('/home/u/report.txt')).toBe('report.txt');
     expect(remoteBaseName('report.txt')).toBe('report.txt');
     expect(remoteBaseName('/')).toBe('');
@@ -108,28 +109,28 @@ describe('路径助手', () => {
 });
 
 describe('formatRemoteSize', () => {
-  it('非正数与非有限值显示占位符', () => {
+  it('non-positive and non-finite values show the placeholder', () => {
     expect(formatRemoteSize(0)).toBe('-');
     expect(formatRemoteSize(-5)).toBe('-');
     expect(formatRemoteSize(Number.NaN)).toBe('-');
   });
-  it('B/KB/MB 进位与舍入口径', () => {
+  it('B/KB/MB carry and rounding', () => {
     expect(formatRemoteSize(512)).toBe('512 B');
     expect(formatRemoteSize(1500)).toBe('1.5 KB');
-    expect(formatRemoteSize(512000)).toBe('500 KB'); // ≥100 取整
+    expect(formatRemoteSize(512000)).toBe('500 KB'); // >=100 rounds to integer
     expect(formatRemoteSize(1048576)).toBe('1.0 MB');
-    expect(formatRemoteSize(5 * 1024 ** 4)).toBe('5.0 TB'); // TB 封顶不再进位
+    expect(formatRemoteSize(5 * 1024 ** 4)).toBe('5.0 TB'); // TB is the cap, no further carry
   });
 });
 
 describe('listRemoteDirectory', () => {
-  it('目录体分块聚合后解析为条目数组，逐块 ack', async () => {
+  it('directory body chunks are aggregated into entries with per-chunk ack', async () => {
     const { fs, requests } = fakeFs();
     const pending = listRemoteDirectory(fs, '/');
     const stream = fakeInputStream();
     requests[0].cb(stream.stream, 'text/json');
 
-    // 目录体故意拆成三块（JSON 跨 blob 到达）：聚合后必须完整可解析
+    // Split the directory body into three chunks (JSON arrives across blobs): the aggregate must be parseable
     stream.emitBlob(btoa('[{"name":"a","directory":true,"mimetype":"","size":0},'));
     stream.emitBlob(btoa('{"name":"b.txt","directory":false,"mimetype":"text/plain","size":3}'));
     stream.emitBlob(btoa(']'));
@@ -143,43 +144,43 @@ describe('listRemoteDirectory', () => {
     expect(fs.requestInputStream).toHaveBeenCalledWith('/', expect.any(Function));
   });
 
-  it('目录体不是 JSON 时报错', async () => {
+  it('rejects a directory body that is not JSON', async () => {
     const { fs, requests } = fakeFs();
     const pending = listRemoteDirectory(fs, '/x');
     const stream = fakeInputStream();
     requests[0].cb(stream.stream, 'text/json');
     stream.emitBlob(btoa('not json'));
     stream.emitEnd();
-    await expect(pending).rejects.toThrow('目录内容解析失败');
+    await expect(pending).rejects.toThrow('目录内容解析失败'); // i18n-keep: error from src/components/RemoteDesktop/filesystem.ts
   });
 
-  it('目录体是合法 JSON 但非数组时报错', async () => {
+  it('rejects a valid JSON directory body that is not an array', async () => {
     const { fs, requests } = fakeFs();
     const pending = listRemoteDirectory(fs, '/x');
     const stream = fakeInputStream();
     requests[0].cb(stream.stream, 'text/json');
     stream.emitBlob(btoa('{"name":"a"}'));
     stream.emitEnd();
-    await expect(pending).rejects.toThrow('非数组');
+    await expect(pending).rejects.toThrow('非数组'); // i18n-keep: error from src/components/RemoteDesktop/filesystem.ts
   });
 
-  it('大目录护栏：超限 reject 且停止 ack（流控止住 guacd）', async () => {
+  it('large-directory guardrail: rejects over the limit and stops acking (flow control halts guacd)', async () => {
     const { fs, requests } = fakeFs();
     const pending = listRemoteDirectory(fs, '/huge', { maxBytes: 16 });
     const stream = fakeInputStream();
     requests[0].cb(stream.stream, 'text/json');
-    stream.emitBlob(btoa('{"name":"a"}')); // 14 字节，未超限 → ack
-    stream.emitBlob(btoa('{"name":"bbbbbb"}')); // 累计超限 → 拒绝且不 ack
-    await expect(pending).rejects.toThrow('目录内容过大');
+    stream.emitBlob(btoa('{"name":"a"}')); // 14 bytes, under the limit -> ack
+    stream.emitBlob(btoa('{"name":"bbbbbb"}')); // cumulative over the limit -> reject without ack
+    await expect(pending).rejects.toThrow('目录内容过大'); // i18n-keep: error from src/components/RemoteDesktop/filesystem.ts
     expect(stream.stream.sendAck).toHaveBeenCalledTimes(1);
-    // 迟到的 end 不改变已拒绝的结果
+    // A late end does not change the already rejected result
     stream.emitEnd();
-    await expect(pending).rejects.toThrow('目录内容过大');
+    await expect(pending).rejects.toThrow('目录内容过大'); // i18n-keep: error from src/components/RemoteDesktop/filesystem.ts
   });
 });
 
 describe('downloadRemoteFile', () => {
-  it('按字节聚合为 Blob，文件名取路径末段', async () => {
+  it('aggregates bytes into a Blob and uses the last path segment as filename', async () => {
     const { fs, requests } = fakeFs();
     const pending = downloadRemoteFile(fs, '/home/u/dump.bin');
     const stream = fakeInputStream();
@@ -194,7 +195,7 @@ describe('downloadRemoteFile', () => {
     expect(blob.size).toBe(2);
   });
 
-  it('mimetype 缺省回退 application/octet-stream；空路径名回退固定名', async () => {
+  it('falls back to application/octet-stream when mimetype is absent and to a fixed name for an empty path', async () => {
     const { fs, requests } = fakeFs();
     const pending = downloadRemoteFile(fs, '/');
     const stream = fakeInputStream();
@@ -205,31 +206,31 @@ describe('downloadRemoteFile', () => {
     expect(blob.type).toBe('application/octet-stream');
   });
 
-  it('逐块上报已收字节进度', async () => {
+  it('reports received-byte progress per chunk', async () => {
     const { fs, requests } = fakeFs();
     const onProgress = jest.fn();
     const pending = downloadRemoteFile(fs, '/a.bin', { onProgress });
     const stream = fakeInputStream();
     requests[0].cb(stream.stream, 'application/octet-stream');
-    stream.emitBlob(btoa('AB')); // 2 字节
-    stream.emitBlob(btoa('CD')); // 累计 4 字节
+    stream.emitBlob(btoa('AB')); // 2 bytes
+    stream.emitBlob(btoa('CD')); // 4 bytes total
     stream.emitEnd();
     await pending;
     expect(onProgress).toHaveBeenNthCalledWith(1, 2);
     expect(onProgress).toHaveBeenNthCalledWith(2, 4);
   });
 
-  it('下载看门狗：停滞时 reject（上层可重试）', async () => {
+  it('download watchdog: rejects on a stall (caller may retry)', async () => {
     const { fs, requests } = fakeFs();
     const pending = downloadRemoteFile(fs, '/stall.bin', { stallTimeoutMs: 20 });
     const stream = fakeInputStream();
     requests[0].cb(stream.stream, 'application/octet-stream');
-    await expect(pending).rejects.toThrow('下载超时');
+    await expect(pending).rejects.toThrow('下载超时'); // i18n-keep: error from src/components/RemoteDesktop/filesystem.ts
   });
 });
 
 describe('uploadRemoteFile', () => {
-  it('put 到「目录 + 文件名」路径，BlobWriter 完成后手动 sendEnd', async () => {
+  it('puts to the directory + filename path and sends sendEnd manually after BlobWriter completes', async () => {
     const { fs, puts } = fakeFs();
     const file = new File(['hello'], 'a.txt', { type: 'text/plain' });
     const pending = uploadRemoteFile(fs, file, '/home/u');
@@ -242,27 +243,27 @@ describe('uploadRemoteFile', () => {
     expect(writer.sendBlob).toHaveBeenCalledWith(file);
   });
 
-  it('BlobWriter 报错时 reject（错误文案含文件名）', async () => {
+  it('rejects when BlobWriter errors (error text includes the filename)', async () => {
     const { fs } = fakeFs();
     const file = new File(['x'], 'bad.bin', { type: '' });
     const pending = uploadRemoteFile(fs, file, '/');
     const writer = MockedBlobWriter.mock.results[0].value;
     writer.onerror();
-    await expect(pending).rejects.toThrow('bad.bin 上传失败');
-    // mimetype 缺省回退
+    await expect(pending).rejects.toThrow('bad.bin 上传失败'); // i18n-keep: error from src/components/RemoteDesktop/filesystem.ts
+    // mimetype fallback
     expect(fs.createOutputStream).toHaveBeenCalledWith('application/octet-stream', '/bad.bin');
   });
 
-  it('错误 ack 必须落定 Promise（1.5.0 停发不报错，失败从 onack 判定）', async () => {
+  it('an error ack must settle the Promise (1.5.0 stops without throwing; failure is detected from onack)', async () => {
     const { fs } = fakeFs();
     const file = new File(['hello'], 'denied.bin', { type: 'text/plain' });
     const pending = uploadRemoteFile(fs, file, '/');
     const writer = MockedBlobWriter.mock.results[0].value;
     writer.onack({ code: 0x0200, message: 'server refused' });
-    await expect(pending).rejects.toThrow('denied.bin 上传失败（协议错误码 0x200）');
+    await expect(pending).rejects.toThrow('denied.bin 上传失败（协议错误码 0x200）'); // i18n-keep: error from src/components/RemoteDesktop/filesystem.ts
   });
 
-  it('onprogress 逐 ack 上报进度（offset 与文件总字节）', async () => {
+  it('onprogress reports progress per ack (offset and total file bytes)', async () => {
     const { fs } = fakeFs();
     const file = new File(['hello'], 'up.txt', { type: 'text/plain' });
     const onProgress = jest.fn();
@@ -276,34 +277,34 @@ describe('uploadRemoteFile', () => {
     await expect(pending).resolves.toBeUndefined();
   });
 
-  it('上传看门狗：无进展回应时 reject 兜底', async () => {
+  it('upload watchdog: rejects as a backstop when no progress ack arrives', async () => {
     const { fs } = fakeFs();
     const file = new File(['x'], 'slow.bin', { type: '' });
     const pending = uploadRemoteFile(fs, file, '/', { stallTimeoutMs: 20 });
-    await expect(pending).rejects.toThrow('上传超时');
+    await expect(pending).rejects.toThrow('上传超时'); // i18n-keep: error from src/components/RemoteDesktop/filesystem.ts
   });
 
-  it('看门狗可关闭（stallTimeoutMs=0）且 settle 后不再计时', async () => {
+  it('watchdog can be disabled (stallTimeoutMs=0) and stops timing after settling', async () => {
     const { fs } = fakeFs();
     const file = new File(['x'], 'calm.bin', { type: '' });
     const pending = uploadRemoteFile(fs, file, '/', { stallTimeoutMs: 0 });
     const writer = MockedBlobWriter.mock.results[0].value;
     writer.oncomplete();
     await expect(pending).resolves.toBeUndefined();
-    // 迟到的错误 ack 不改变已落定的结果（settle-once）
+    // A late error ack does not change the settled result (settle-once)
     writer.onack({ code: 0x0200, message: 'late' });
     await expect(pending).resolves.toBeUndefined();
   });
 });
 
 describe('withRetry', () => {
-  it('首次成功不重试，attempts=1', async () => {
+  it('no retry on first success, attempts=1', async () => {
     const op = jest.fn().mockResolvedValue('ok');
     await expect(withRetry(op)).resolves.toEqual({ value: 'ok', attempts: 1 });
     expect(op).toHaveBeenCalledTimes(1);
   });
 
-  it('失败后按序退避重试并回报实际尝试次数', async () => {
+  it('retries with sequential backoff after failure and reports actual attempts', async () => {
     const sleeps: number[] = [];
     const op = jest.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce('fine');
     const result = await withRetry(op, {
@@ -318,7 +319,7 @@ describe('withRetry', () => {
     expect(op).toHaveBeenCalledTimes(2);
   });
 
-  it('全部失败抛最后一次错误', async () => {
+  it('throws the last error when all attempts fail', async () => {
     const op = jest.fn().mockRejectedValue(new Error('still down'));
     await expect(withRetry(op, { attempts: 3, sleep: async () => undefined })).rejects.toThrow(
       'still down',
@@ -326,7 +327,7 @@ describe('withRetry', () => {
     expect(op).toHaveBeenCalledTimes(3);
   });
 
-  it('attempts 归一化（0/负数至少尝试 1 次）', async () => {
+  it('normalizes attempts (0/negative tries at least once)', async () => {
     const op = jest.fn().mockResolvedValue('v');
     await expect(withRetry(op, { attempts: 0 })).resolves.toEqual({ value: 'v', attempts: 1 });
   });

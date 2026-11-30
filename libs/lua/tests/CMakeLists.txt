@@ -3,12 +3,12 @@
 if(BUILD_LUA_TESTS)
     enable_testing()
 
-    # 查找 GoogleTest
+    # Find GoogleTest
     find_package(GTest CONFIG REQUIRED)
 
-    # 创建测试可执行文件
-    # script_runner_test：Android 端执行器，桌面同源编译（经 wingman::androidagent）
-    # android_api_test：A2 脚本能力 API（input/screen/vision，Fake 桥直测）
+    # Create test executables
+    # script_runner_test: Android-side runner, compiled from the same source on desktop (via wingman::androidagent)
+    # android_api_test: A2 script capability APIs (input/screen/vision, tested directly with a Fake bridge)
     set(LUA_TESTS_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/lua_test.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/script_runner_test.cpp
@@ -17,7 +17,7 @@ if(BUILD_LUA_TESTS)
     )
     add_executable(lua_tests ${LUA_TESTS_SOURCES})
 
-    # androidagent：script_runner/android_script_api + core 子集的唯一构建处
+    # androidagent: the single build site for script_runner/android_script_api + a core subset
     if(NOT TARGET wingman_androidagent)
         add_subdirectory(${CMAKE_SOURCE_DIR}/libs/androidagent androidagent_build)
     endif()
@@ -33,11 +33,11 @@ if(BUILD_LUA_TESTS)
         wingman::androidagent
     )
 
-    # android_asset_test：asset.sync cherry-pick 链路守卫（A3 端侧落盘增量）。
-    # 独立可执行文件而非并入 lua_tests：wingman::lua PUBLIC 链 wingman core，
-    # asset 符号会从 core 解析、cherry-pick 清单被裁也不红——此处只链
-    # wingman::androidagent，让 RpcDispatcher/asset_handler 只能来自清单，
-    # 清单回退即时编译/链接失败，而非等 nightly NDK 构建暴露。
+    # android_asset_test: guard for the asset.sync cherry-pick chain (A3 device-side persistence increment).
+    # A separate executable rather than part of lua_tests: wingman::lua publicly links wingman core,
+    # so asset symbols would resolve from core and a trimmed cherry-pick list would stay green --
+    # here we link only wingman::androidagent, forcing RpcDispatcher/asset_handler to come from the list,
+    # so list regressions fail at compile/link time instead of surfacing only in nightly NDK builds.
     add_executable(android_asset_test ${CMAKE_CURRENT_SOURCE_DIR}/android_asset_test.cpp)
     target_link_libraries(android_asset_test PRIVATE
         GTest::gtest
@@ -45,7 +45,7 @@ if(BUILD_LUA_TESTS)
         wingman::androidagent
     )
 
-    # 注册测试
+    # Register tests
     include(GoogleTest)
     gtest_discover_tests(lua_tests DISCOVERY_MODE PRE_TEST)
     gtest_discover_tests(android_asset_test DISCOVERY_MODE PRE_TEST)

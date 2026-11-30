@@ -1,13 +1,13 @@
--- script 模块单元测试
+-- script module unit tests
 
-describe("script 模块", function()
-    it("应该能获取脚本列表", function()
+describe("script module", function()
+    it("should be able to list scripts", function()
         local scripts = script.list()
         assert.is_not_nil(scripts)
         assert.is_true(type(scripts) == "table")
     end)
 
-    it("应该能获取脚本状态", function()
+    it("should be able to get script state", function()
         local scripts = script.list()
         if #scripts > 0 then
             local state = script.getState(scripts[1])
@@ -16,7 +16,7 @@ describe("script 模块", function()
         end
     end)
 
-    it("应该能判断脚本是否运行", function()
+    it("should be able to check whether a script is running", function()
         local scripts = script.list()
         if #scripts > 0 then
             local running = script.isRunning(scripts[1])
@@ -24,7 +24,7 @@ describe("script 模块", function()
         end
     end)
 
-    it("应该能获取脚本配置", function()
+    it("should be able to get script config", function()
         local scripts = script.list()
         if #scripts > 0 then
             local config = script.getConfig(scripts[1])
@@ -32,73 +32,73 @@ describe("script 模块", function()
         end
     end)
 
-    it("应该能设置脚本配置", function()
+    it("should be able to set script config", function()
         local testScript = "test_script"
         script.setConfig(testScript, {autoReload = true})
         local config = script.getConfig(testScript)
         assert.is_not_nil(config)
     end)
 
-    it("应该能设置环境变量", function()
+    it("should be able to set an environment variable", function()
         script.setEnv("TEST_VAR", "test_value")
         local value = script.getEnv("TEST_VAR")
         assert.is_equal("test_value", value)
     end)
 
-    it("应该能获取不存在的环境变量", function()
+    it("should be able to get a nonexistent environment variable", function()
         local value = script.getEnv("NONEXISTENT_VAR")
         assert.is_equal("", value)
     end)
 
-    it("应该能设置热加载", function()
+    it("should be able to enable auto-reload", function()
         local testScript = "test_script"
         script.setAutoReload(testScript, true)
-        assert.is_true(true) -- 不应报错
+        assert.is_true(true) -- should not throw
     end)
 
-    it("应该能启用全局热加载", function()
+    it("should be able to enable global auto-reload", function()
         script.setGlobalAutoReload(true)
-        assert.is_true(true) -- 不应报错
+        assert.is_true(true) -- should not throw
     end)
 
-    pending("应该能加载脚本", function()
+    pending("should be able to load a script", function()
         local result = script.load("test", "scripts/examples/hello.lua")
         assert.is_true(result)
     end)
 
-    pending("应该能卸载脚本", function()
+    pending("should be able to unload a script", function()
         script.load("test", "scripts/examples/hello.lua")
         local result = script.unload("test")
         assert.is_true(result)
     end)
 
-    pending("应该能重新加载脚本", function()
+    pending("should be able to reload a script", function()
         script.load("test", "scripts/examples/hello.lua")
         local result = script.reload("test")
         assert.is_true(result)
     end)
 
-    pending("应该能运行脚本", function()
+    pending("should be able to run a script", function()
         script.load("test", "scripts/examples/hello.lua")
         local result = script.run("test")
         assert.is_true(result)
     end)
 
-    pending("应该能停止脚本", function()
+    pending("should be able to stop a script", function()
         script.load("test", "scripts/examples/hello.lua")
         script.run("test")
         local result = script.stop("test")
         assert.is_true(result)
     end)
 
-    pending("应该能暂停脚本", function()
+    pending("should be able to pause a script", function()
         script.load("test", "scripts/examples/hello.lua")
         script.run("test")
         local result = script.pause("test")
         assert.is_true(result)
     end)
 
-    pending("应该能恢复脚本", function()
+    pending("should be able to resume a script", function()
         script.load("test", "scripts/examples/hello.lua")
         script.run("test")
         script.pause("test")

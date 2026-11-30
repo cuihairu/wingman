@@ -1,6 +1,6 @@
 /**
  * Wingman Lua Tests
- * Lua 引擎模块单元测试
+ * Lua engine module unit tests
  */
 
 #include <gtest/gtest.h>
@@ -8,11 +8,11 @@
 
 using namespace wingman::lua;
 
-// ========== LuaEngine 测试 ==========
+// ========== LuaEngine tests ==========
 
 TEST(LuaEngineTest, CreateEngine) {
     LuaEngine engine;
-    // sol::state 私有继承 unique_ptr，不能与 nullptr 直接比较；取裸指针断言
+    // sol::state privately inherits unique_ptr and cannot be compared directly with nullptr; assert on the raw pointer
     EXPECT_NE(engine.getState().lua_state(), nullptr);
 }
 
@@ -97,13 +97,13 @@ TEST(LuaEngineTest, RegisterFunction) {
     LuaEngine engine;
     ASSERT_TRUE(engine.initialize());
 
-    // 注册简单的测试函数
+    // register a simple test function
     engine.registerFunction("test_func", [](lua_State* L) -> int {
         lua_pushinteger(L, 42);
         return 1;
     });
 
-    // 调用注册的函数
+    // call the registered function
     EXPECT_TRUE(engine.executeString("result = test_func()"));
 
     lua_State* L = engine.getState();

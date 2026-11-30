@@ -1,8 +1,9 @@
 /**
- * 远程桌面弹窗测试：打开即申请票据并建立隧道、监看模式不挂键盘、
- * 关闭清理会话；阶段二：剪贴板收发（逐块 ack）、文件上传/下载、
- * record 票据与录制指示、VNC 无文件 UI。
- * guacamole-common-js 全程 mock（jsdom 无真实 WS）。
+ * Remote desktop modal tests: opening requests a ticket and establishes the tunnel,
+ * view-only mode does not mount keyboard injection, closing cleans up the session;
+ * phase two: clipboard send/receive (per-chunk ack), file upload/download, record
+ * ticket and recording indicator, VNC without file UI.
+ * guacamole-common-js is fully mocked (jsdom has no real WS).
  */
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import React from 'react';
@@ -64,8 +65,8 @@ jest.mock('guacamole-common-js', () => {
     Touchscreen: jest.fn().mockImplementation(() => ({})),
     Status: { Code: { SUCCESS: 0x0000, UNSUPPORTED: 0x0100, SERVER_ERROR: 0x0200 } },
   };
-  // 真实包是 UMD（构造器挂 default）；组件走 default，测试断言用具名——
-  // 同一引用两条导出路径都通。
+  // The real package is UMD (constructors hang off default); the component uses
+  // default and test assertions use the named exports -- both paths share one reference.
   return { __esModule: true, default: mocks, ...mocks };
 });
 
@@ -76,10 +77,11 @@ const MockedKeyboard = Keyboard as jest.Mock;
 const MockedBlobWriter = BlobWriter as jest.Mock;
 
 /**
- * waitFor 的放宽版：默认 1000ms 在 CPU 饱和（CI 并行跑全仓）时偶尔不够，
- * 「申请票据 → 建 client → setState」这条异步链会假红。窗口取共享自适应
- * 值（随 CPU 超售放大、空闲=5s，见 @/testSupport/rtlWindow）。
- * 只放宽等待窗口，不放宽任何断言。
+ * Relaxed waitFor: the default 1000 ms is occasionally too short when the CPU is
+ * saturated (full-repo parallel CI), making the "issue ticket -> create client ->
+ * setState" async chain fail spuriously. Use the shared adaptive window (scales with
+ * CPU oversubscription, 5 s when idle, see @/testSupport/rtlWindow). Only the wait
+ * window is relaxed; no assertion is weakened.
  */
 const WAIT_TIMEOUT = RTL_ASYNC_UTIL_TIMEOUT;
 const waitForUI: typeof waitFor = (callback, options) =>
@@ -104,12 +106,12 @@ function renderModal(
   return { ...utils, onCancel };
 }
 
-/** 最近一次创建的 client mock 实例 */
+/** Most recently created mocked client instance */
 function lastClient() {
   return MockedClient.mock.results[MockedClient.mock.results.length - 1].value;
 }
 
-/** 假 InputStream：捕获组件注册的 onblob/onend，供测试逐块投喂 */
+/** Fake InputStream: captures the onblob/onend handlers registered by the component for chunk-by-chunk feeding */
 function fakeInputStream() {
   let blobHandler: (data: string) => void = () => {};
   let endHandler: () => void = () => {};
@@ -135,11 +137,11 @@ describe('RemoteDesktopModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockedCreate.mockResolvedValue({ ticket: 'tk-9', expiresAt: '2026-09-23T12:00:00Z' });
-    // handleAudit 对返回值 .catch 吞错：必须回 Promise
+    // handleAudit attaches .catch to the return value: must return a Promise
     mockedReport.mockResolvedValue(undefined);
   });
 
-  it('open 时申请票据并建立 WS 隧道 + connect', async () => {
+  it('requests a ticket and opens the WS tunnel + connect on open', async () => {
     const { unmount } = renderModal(true);
     await waitForUI(() => expect(MockedClient).toHaveBeenCalled());
     expect(mockedCreate).toHaveBeenCalledWith(
@@ -151,7 +153,7 @@ describe('RemoteDesktopModal', () => {
     unmount();
   });
 
-  it('接管模式挂载键盘注入，监看模式不挂', async () => {
+  it('mounts keyboard injection in control mode but not in view-only mode', async () => {
     const { unmount } = renderModal(true);
     await waitForUI(() => expect(Keyboard).toHaveBeenCalled());
     unmount();
@@ -159,11 +161,11 @@ describe('RemoteDesktopModal', () => {
     mockedCreate.mockResolvedValue({ ticket: 'tk-ro', expiresAt: 'x' });
     const { unmount: unmount2 } = renderModal(true, { readOnly: true });
     await waitForUI(() => expect(MockedClient).toHaveBeenCalledTimes(2));
-    expect(Keyboard).toHaveBeenCalledTimes(1); // 监看未新增键盘
+    expect(Keyboard).toHaveBeenCalledTimes(1); // No new keyboard in view-only mode
     unmount2();
   });
 
-  it('关闭时 disconnect', async () => {
+  it('disconnects on close', async () => {
     const { rerender } = renderModal(true);
     await waitForUI(() => expect(MockedClient).toHaveBeenCalled());
     const instance = lastClient();
@@ -173,7 +175,7 @@ describe('RemoteDesktopModal', () => {
     await waitForUI(() => expect(instance.disconnect).toHaveBeenCalled());
   });
 
-  it('票据申请失败展示错误', async () => {
+  it('shows an error when ticket issuance fails', async () => {
     mockedCreate.mockRejectedValueOnce(
       new Error('desktop:control permission required for control mode'),
     );
@@ -181,44 +183,44 @@ describe('RemoteDesktopModal', () => {
     expect(await findByText(/desktop:control permission required/)).toBeTruthy();
   });
 
-  // ---------- 阶段二：录制（§16） ----------
+  // ---------- Phase two: recording (§16) ----------
 
-  it('record 透传票据并在界面显示录制中指示', async () => {
+  it('passes the record flag to the ticket and shows the recording indicator', async () => {
     const { findByText, unmount } = renderModal(true, { record: true });
-    expect(await findByText(/会话录制中/)).toBeTruthy();
+    expect(await findByText(/会话录制中/)).toBeTruthy(); // i18n-keep: rendered label from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
     expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ record: true }));
     unmount();
   });
 
-  it('默认不录制：票据无 record 且无指示', async () => {
+  it('does not record by default: no record flag on the ticket and no indicator', async () => {
     const { queryByText, unmount } = renderModal(true);
     await waitForUI(() => expect(MockedClient).toHaveBeenCalled());
     expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ record: false }));
-    expect(queryByText(/会话录制中/)).toBeNull();
+    expect(queryByText(/会话录制中/)).toBeNull(); // i18n-keep: rendered label from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
     unmount();
   });
 
-  // ---------- 阶段二：剪贴板（§14） ----------
+  // ---------- Phase two: clipboard (§14) ----------
 
-  it('onclipboard 收到文本：逐块 ack + 展示 + 复制按钮', async () => {
+  it('onclipboard with text: per-chunk ack + display + copy button', async () => {
     const { findByText, unmount } = renderModal(true);
     await waitForUI(() => expect(MockedClient).toHaveBeenCalled());
     const client = lastClient();
 
     const { stream, emitBlob, emitEnd } = fakeInputStream();
     client.onclipboard(stream, 'text/plain');
-    emitBlob(guacEncodeBase64('远端复'));
-    emitBlob(guacEncodeBase64('制内容'));
+    emitBlob(guacEncodeBase64('远端复')); // i18n-keep: clipboard test payload split across chunks
+    emitBlob(guacEncodeBase64('制内容')); // i18n-keep
     emitEnd();
 
-    expect(await findByText(/远端复制内容/)).toBeTruthy();
+    expect(await findByText(/远端复制内容/)).toBeTruthy(); // i18n-keep: rendered text from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
     expect(stream.sendAck).toHaveBeenCalledTimes(2);
     expect(stream.sendAck).toHaveBeenCalledWith('ok', 0x0000);
-    expect(await findByText(/复制到本地/)).toBeTruthy();
+    expect(await findByText(/复制到本地/)).toBeTruthy(); // i18n-keep: rendered button from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
     unmount();
   });
 
-  it('非 text/* 剪贴板流以 UNSUPPORTED ack 拒绝', async () => {
+  it('rejects a non-text/* clipboard stream with an UNSUPPORTED ack', async () => {
     const { unmount } = renderModal(true);
     await waitForUI(() => expect(MockedClient).toHaveBeenCalled());
     const client = lastClient();
@@ -229,39 +231,39 @@ describe('RemoteDesktopModal', () => {
     unmount();
   });
 
-  it('接管模式发送剪贴板：createClipboardStream + base64 + sendEnd', async () => {
+  it('sends clipboard text in control mode: createClipboardStream + base64 + sendEnd', async () => {
     const { findByPlaceholderText, findByText, unmount } = renderModal(true);
     await waitForUI(() => expect(MockedClient).toHaveBeenCalled());
     const client = lastClient();
 
-    const input = await findByPlaceholderText('输入文本发送到远端剪贴板');
-    fireEvent.change(input, { target: { value: '本地复制内容' } });
-    // antd 对双字中文按钮文案自动插空格（发 送）
-    fireEvent.click(await findByText(/^发\s?送$/));
+    const input = await findByPlaceholderText('输入文本发送到远端剪贴板'); // i18n-keep: placeholder from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
+    fireEvent.change(input, { target: { value: '本地复制内容' } }); // i18n-keep: clipboard test payload
+    // antd automatically inserts a space in the two-character Chinese button label // i18n-keep
+    fireEvent.click(await findByText(/^发\s?送$/)); // i18n-keep: rendered button from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
 
     expect(client.createClipboardStream).toHaveBeenCalledWith('text/plain');
     const stream = client.createClipboardStream.mock.results[0].value;
-    expect(stream.sendBlob).toHaveBeenCalledWith(guacEncodeBase64('本地复制内容'));
+    expect(stream.sendBlob).toHaveBeenCalledWith(guacEncodeBase64('本地复制内容')); // i18n-keep
     expect(stream.sendEnd).toHaveBeenCalled();
     unmount();
   });
 
-  it('监看模式隐藏剪贴板发送入口', async () => {
+  it('hides the clipboard send UI in view-only mode', async () => {
     const { queryByPlaceholderText, unmount } = renderModal(true, { readOnly: true });
     await waitForUI(() => expect(MockedClient).toHaveBeenCalled());
-    expect(queryByPlaceholderText('输入文本发送到远端剪贴板')).toBeNull();
+    expect(queryByPlaceholderText('输入文本发送到远端剪贴板')).toBeNull(); // i18n-keep: placeholder from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
     unmount();
   });
 
-  // ---------- 阶段二：文件传输（§15） ----------
+  // ---------- Phase two: file transfer (§15) ----------
 
-  it('ssh 显示上传入口；上传走 createFileStream + BlobWriter + 完成后 sendEnd', async () => {
+  it('shows the upload UI for ssh; upload uses createFileStream + BlobWriter + sendEnd on completion', async () => {
     const messageSpy = jest.spyOn(message, 'success').mockImplementation(() => ({}) as never);
     const { container, unmount } = renderModal(true, { protocol: 'ssh' });
     await waitForUI(() => expect(MockedClient).toHaveBeenCalled());
     const client = lastClient();
 
-    // Modal 内容渲染进 body portal，用 document.body 查询
+    // Modal content renders into a body portal; query via document.body
     const fileInput = document.body.querySelector('input[type="file"]') as HTMLInputElement;
     expect(fileInput).toBeTruthy();
 
@@ -274,32 +276,32 @@ describe('RemoteDesktopModal', () => {
     const writer = MockedBlobWriter.mock.results[0].value;
     expect(writer.sendBlob).toHaveBeenCalledWith(file);
 
-    // 传输完成回调：先 sendEnd 再提示（message 为全局挂载，spy 断言）
+    // Completion callback: sendEnd first, then notify (message is globally mounted; asserted via spy)
     writer.oncomplete();
     expect(stream.sendEnd).toHaveBeenCalled();
-    await waitForUI(() => expect(messageSpy).toHaveBeenCalledWith('report.txt 上传完成'));
+    await waitForUI(() => expect(messageSpy).toHaveBeenCalledWith('report.txt 上传完成')); // i18n-keep: notification from src/components/RemoteDesktop/useGuacamoleSession.ts
     messageSpy.mockRestore();
     unmount();
   });
 
-  it('vnc 无文件通道：整个文件传输 UI 不渲染', async () => {
+  it('does not render any file transfer UI for vnc (no file channel)', async () => {
     const { queryByText, unmount } = renderModal(true, { protocol: 'vnc' });
     await waitForUI(() => expect(MockedClient).toHaveBeenCalled());
     expect(document.body.querySelector('input[type="file"]')).toBeNull();
-    expect(queryByText(/上传文件/)).toBeNull();
+    expect(queryByText(/上传文件/)).toBeNull(); // i18n-keep: rendered button from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
     unmount();
   });
 
-  it('监看模式上传按钮禁用（SSH）', async () => {
+  it('disables the upload button in view-only mode (SSH)', async () => {
     const { findByText, unmount } = renderModal(true, { protocol: 'ssh', readOnly: true });
-    const btn = (await findByText(/上传文件/)).closest('button');
+    const btn = (await findByText(/上传文件/)).closest('button'); // i18n-keep: rendered button from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
     expect(btn).toBeTruthy();
     expect(btn!.disabled).toBe(true);
     unmount();
   });
 
-  it('onfile 聚合分块触发浏览器下载', async () => {
-    // jsdom 未实现 createObjectURL：手动补桩记录下载名
+  it('onfile aggregates chunks and triggers a browser download', async () => {
+    // jsdom does not implement createObjectURL: stub it manually to record the download name
     const urlMock = { createObjectURL: jest.fn(() => 'blob:mock'), revokeObjectURL: jest.fn() };
     Object.assign(URL, urlMock);
     const clicks: string[] = [];
@@ -334,16 +336,16 @@ describe('RemoteDesktopModal', () => {
     }
   });
 
-  // ---------- base64 工具（流载荷编解码） ----------
+  // ---------- base64 helpers (stream payload encoding) ----------
 
-  it('guacEncodeBase64/guacDecodeBase64 对中文往返无损', () => {
-    const text = '剪贴板内容 clipboard ✓';
+  it('guacEncodeBase64/guacDecodeBase64 round-trips Chinese text losslessly', () => {
+    const text = '剪贴板内容 clipboard ✓'; // i18n-keep: UTF-8 round-trip payload
     expect(guacDecodeBase64(guacEncodeBase64(text))).toBe(text);
-    // 与标准 base64 一致（UTF-8 字节）
+    // Matches standard base64 (UTF-8 bytes)
     expect(guacEncodeBase64('abc')).toBe(btoa('abc'));
   });
 
-  it('文件操作审计：浏览器下载经 Modal 上报端点（ticket 一并携带）', async () => {
+  it('reports a browser download through the Modal audit endpoint (including the ticket)', async () => {
     Object.assign(URL, {
       createObjectURL: jest.fn(() => 'blob:mock'),
       revokeObjectURL: jest.fn(),

@@ -1,7 +1,7 @@
 #pragma once
 /**
- * Stream / Session / Channel / Transport 集成测试
- * 使用本地回环 TCP 连接验证流通道、会话、通道多路复用与传输层。
+ * Stream / Session / Channel / Transport integration tests
+ * Verify stream channels, sessions, channel multiplexing, and transport over local loopback TCP.
  */
 
 #include <gtest/gtest.h>
@@ -29,7 +29,7 @@
 using namespace std::chrono_literals;
 using namespace wingman::transport;
 
-// 选择一个空闲端口（通过绑定后释放来探测）
+// Pick a free port (probe by binding then releasing it)
 inline int findFreePort() {
     asio::io_context io;
     asio::ip::tcp::acceptor acceptor(io);
@@ -42,20 +42,22 @@ inline int findFreePort() {
 }
 
 #ifndef _WIN32
-// 将 RLIMIT_NOFILE 软上限压到当前已打开的 fd 数量，使下一个 ::socket()
-// 以 EMFILE 失败；析构时恢复原值。RLIMIT 是进程级设置，gtest 串行执行
-// 下安全（各 fixture 的后台线程均已在 teardown 中 join）。
+// Lower the RLIMIT_NOFILE soft limit to the number of currently open fds so the
+// next ::socket() fails with EMFILE; restore the original value on destruction.
+// RLIMIT is process-wide but safe under serial gtest execution (all fixture
+// background threads are joined during teardown).
 class FdExhaustionGuard {
 public:
     FdExhaustionGuard() {
         ::getrlimit(RLIMIT_NOFILE, &original_);
 
-        // Linux 的 RLIMIT_NOFILE 按「新分配 fd 的编号」判 EMFILE（编号 >= soft），
-        // 不是按「已打开个数」——ctest 独立进程 / CI runner 环境下 fd 编号可能
-        // 稀疏（如 {0,1,2,3,4,900}，存在高于「打开个数」的已占编号），把 soft
-        // 压到「打开个数」拦不住低位的空闲编号，socket 照样成功（CI 实测）。
-        // 改为把 soft 压到「最低空闲编号」：任何新分配的首选编号必 >= soft，
-        // 与 fd 布局无关，严格生效。
+        // Linux checks EMFILE against the number of the newly allocated fd
+        // (number >= soft), not the count of open fds. In separate ctest processes
+        // or on CI runners fd numbers can be sparse (e.g. {0,1,2,3,4,900}, with an
+        // occupied number above the open count), so lowering soft to the open count
+        // leaves low free numbers available and socket() still succeeds (seen on CI).
+        // Instead lower soft to the lowest free fd number: the preferred number for
+        // any new allocation is then >= soft, regardless of fd layout.
         rlim_t lowestFree = 0;
         while (::fcntl(static_cast<int>(lowestFree), F_GETFD) != -1) {
             ++lowestFree;

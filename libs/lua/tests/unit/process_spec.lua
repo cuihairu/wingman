@@ -1,20 +1,20 @@
--- process 模块单元测试
+-- process module unit tests
 
-describe("process 模块", function()
-    it("应该能查找进程", function()
-        -- svchost 是 Windows 系统进程，通常存在
+describe("process module", function()
+    it("should be able to find a process", function()
+        -- svchost is a Windows system process and usually exists
         local pid = process.find("svchost.exe")
         assert.is_not_nil(pid)
-        assert.is_true(pid > 0 or pid == 0) -- 可能找到或未找到
+        assert.is_true(pid > 0 or pid == 0) -- may or may not find one
     end)
 
-    it("应该能查找多个相同进程", function()
+    it("should be able to find multiple processes with the same name", function()
         local pids = process.findAll("svchost.exe")
         assert.is_not_nil(pids)
         assert.is_true(type(pids) == "table")
     end)
 
-    it("应该能获取进程路径", function()
+    it("should be able to get the process path", function()
         local pid = process.find("svchost.exe")
         if pid and pid > 0 then
             local path = process.getPath(pid)
@@ -22,7 +22,7 @@ describe("process 模块", function()
         end
     end)
 
-    it("应该能获取进程命令行", function()
+    it("should be able to get the process command line", function()
         local pid = process.find("svchost.exe")
         if pid and pid > 0 then
             local cmd = process.getCommandLine(pid)
@@ -30,7 +30,7 @@ describe("process 模块", function()
         end
     end)
 
-    it("应该能获取进程名称", function()
+    it("should be able to get the process name", function()
         local pid = process.find("svchost.exe")
         if pid and pid > 0 then
             local name = process.getName(pid)
@@ -38,7 +38,7 @@ describe("process 模块", function()
         end
     end)
 
-    it("应该能获取进程父进程ID", function()
+    it("should be able to get the parent process ID", function()
         local pid = process.find("svchost.exe")
         if pid and pid > 0 then
             local ppid = process.getParent(pid)
@@ -47,21 +47,21 @@ describe("process 模块", function()
         end
     end)
 
-    it("应该能判断进程是否存在", function()
+    it("should be able to check whether a process exists", function()
         local pid = process.find("svchost.exe")
         if pid and pid > 0 then
             assert.is_true(process.exists(pid))
         end
     end)
 
-    it("应该能获取进程列表", function()
+    it("should be able to list processes", function()
         local processes = process.list()
         assert.is_not_nil(processes)
         assert.is_true(type(processes) == "table")
         assert.is_true(#processes > 0)
     end)
 
-    it("应该能获取进程内存信息", function()
+    it("should be able to get process memory info", function()
         local pid = process.find("svchost.exe")
         if pid and pid > 0 then
             local mem = process.getMemoryInfo(pid)
@@ -71,7 +71,7 @@ describe("process 模块", function()
         end
     end)
 
-    it("应该能获取进程CPU使用率", function()
+    it("should be able to get process CPU usage", function()
         local pid = process.find("svchost.exe")
         if pid and pid > 0 then
             local cpu = process.getCpuUsage(pid)
@@ -80,41 +80,41 @@ describe("process 模块", function()
         end
     end)
 
-    pending("应该能启动进程", function()
+    pending("should be able to start a process", function()
         local pid = process.start("notepad.exe")
         assert.is_not_nil(pid)
         assert.is_true(pid > 0)
 
-        -- 清理
+        -- clean up
         util.sleep(500)
         process.terminate(pid)
     end)
 
-    pending("应该能等待进程启动", function()
+    pending("should be able to wait for a process to start", function()
         local pid = process.waitFor("testapp.exe", 5000)
-        -- 超时返回 nil
+        -- returns nil on timeout
         assert.is_nil(pid)
     end)
 
-    pending("应该能终止进程", function()
-        -- 先启动一个进程
+    pending("should be able to terminate a process", function()
+        -- start a process first
         local pid = process.start("notepad.exe")
         util.sleep(500)
 
-        -- 终止进程
+        -- terminate the process
         local result = process.terminate(pid)
         assert.is_true(result)
 
-        -- 验证进程已终止
+        -- verify that the process has terminated
         util.sleep(200)
         assert.is_false(process.exists(pid))
     end)
 
-    pending("应该能等待进程退出", function()
+    pending("should be able to wait for a process to exit", function()
         local pid = process.start("notepad.exe")
 
-        -- 在另一个线程终止进程
-        -- 这里需要实际测试
+        -- terminate the process from another thread
+        -- needs a real test here
         process.wait(pid, 5000)
     end)
 end)

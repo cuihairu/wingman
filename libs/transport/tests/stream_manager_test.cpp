@@ -42,7 +42,7 @@ TEST(StreamManagerTest, CreateSameNameReplaces) {
 
 TEST(StreamManagerTest, EmptyParamsGetDefaults) {
     StreamManager manager;
-    auto stream = manager.createStream(StreamType::EVENT, "evt");  // 空 params -> 默认
+    auto stream = manager.createStream(StreamType::EVENT, "evt");  // Empty params -> defaults
     EXPECT_EQ(stream->getParams().type, StreamType::EVENT);
     EXPECT_EQ(stream->getParams().timeoutMs, 3000);
 }
@@ -62,7 +62,7 @@ TEST(StreamManagerTest, RemoveStream) {
     EXPECT_TRUE(manager.hasStream("a"));
     manager.removeStream("a");
     EXPECT_FALSE(manager.hasStream("a"));
-    // 移除不存在的流是安全的
+    // Removing a nonexistent stream is safe
     EXPECT_NO_THROW(manager.removeStream("nope"));
 }
 

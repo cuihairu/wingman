@@ -1,8 +1,8 @@
--- Wingman 单元测试示例
--- 使用 busted 测试框架
+-- Wingman unit test example
+-- Uses the busted test framework
 
-describe("screen 模块", function()
-    it("应该能获取屏幕尺寸", function()
+describe("screen module", function()
+    it("should be able to get the screen size", function()
         local width = screen.getScreenWidth()
         local height = screen.getScreenHeight()
 
@@ -12,7 +12,7 @@ describe("screen 模块", function()
         assert.is_true(height > 0)
     end)
 
-    it("应该能获取像素颜色", function()
+    it("should be able to get a pixel color", function()
         local color = screen.getPixel(0, 0)
 
         assert.is_not_nil(color)
@@ -21,15 +21,15 @@ describe("screen 模块", function()
         assert.is_number(color.b)
     end)
 
-    pending("查找颜色功能", function()
-        -- 需要屏幕上有特定颜色
+    pending("find color feature", function()
+        -- requires a specific color on screen
         local found, x, y = screen.findColor(0xFF0000, 0, 0, 1920, 1080, 10)
         assert.is_boolean(found)
     end)
 end)
 
-describe("input 模块", function()
-    it("应该能获取鼠标位置", function()
+describe("input module", function()
+    it("should be able to get the mouse position", function()
         local pos = input.getMousePosition()
 
         assert.is_not_nil(pos)
@@ -37,34 +37,34 @@ describe("input 模块", function()
         assert.is_number(pos.y)
     end)
 
-    it("应该能检测按键状态", function()
-        -- SHIFT 键的 VK 码是 16
+    it("should be able to detect key state", function()
+        -- the VK code for the SHIFT key is 16
         local isDown = input.isKeyDown(16)
         assert.is_boolean(isDown)
     end)
 end)
 
-describe("window 模块", function()
-    it("应该能获取前台窗口", function()
+describe("window module", function()
+    it("should be able to get the foreground window", function()
         local hwnd = window.getForeground()
         assert.is_not_nil(hwnd)
     end)
 
-    pending("查找窗口功能", function()
-        -- 需要实际窗口存在
+    pending("find window feature", function()
+        -- requires a real window to exist
         local hwnd = window.find("explorer")
         -- assert.is_not_nil(hwnd)
     end)
 end)
 
-describe("process 模块", function()
-    it("应该能找到当前进程", function()
-        -- 在 Windows 上，每个系统都有 svchost 进程
+describe("process module", function()
+    it("should be able to find the current process", function()
+        -- on Windows, every system has an svchost process
         local pid = process.find("svchost.exe")
         assert.is_not_nil(pid)
     end)
 
-    it("应该能获取进程列表", function()
+    it("should be able to list processes", function()
         local pid = process.find("svchost.exe")
         if pid ~= 0 then
             local path = process.getPath(pid)
@@ -73,8 +73,8 @@ describe("process 模块", function()
     end)
 end)
 
-describe("system 模块", function()
-    it("应该能获取 CPU 信息", function()
+describe("system module", function()
+    it("should be able to get CPU info", function()
         local cpu = system.getCpuInfo()
 
         assert.is_not_nil(cpu)
@@ -84,7 +84,7 @@ describe("system 模块", function()
         assert.is_true(cpu.cores > 0)
     end)
 
-    it("应该能获取内存信息", function()
+    it("should be able to get memory info", function()
         local mem = system.getMemoryInfo()
 
         assert.is_not_nil(mem)
@@ -93,7 +93,7 @@ describe("system 模块", function()
         assert.is_true(mem.total > 0)
     end)
 
-    it("应该能获取操作系统信息", function()
+    it("should be able to get OS info", function()
         local os = system.getOsInfo()
 
         assert.is_not_nil(os)
@@ -102,8 +102,8 @@ describe("system 模块", function()
     end)
 end)
 
-describe("http 模块", function()
-    pending("HTTP GET 请求", function()
+describe("http module", function()
+    pending("HTTP GET request", function()
         local resp = http.get("https://httpbin.org/get")
 
         assert.is_not_nil(resp)
@@ -112,7 +112,7 @@ describe("http 模块", function()
         assert.is_true(resp.success)
     end)
 
-    pending("HTTP POST 请求", function()
+    pending("HTTP POST request", function()
         local resp = http.post("https://httpbin.org/post", '{"test": true}')
 
         assert.is_not_nil(resp)
@@ -120,8 +120,8 @@ describe("http 模块", function()
     end)
 end)
 
-describe("json 模块", function()
-    it("应该能解析 JSON 字符串", function()
+describe("json module", function()
+    it("should be able to parse a JSON string", function()
         local data = json.decode('{"name": "test", "value": 123}')
 
         assert.is_not_nil(data)
@@ -129,7 +129,7 @@ describe("json 模块", function()
         assert.is_equal(123, data.value)
     end)
 
-    it("应该能序列化为 JSON", function()
+    it("should be able to serialize to JSON", function()
         local obj = {name = "test", value = 123}
         local str = json.encode(obj)
 
@@ -138,24 +138,24 @@ describe("json 模块", function()
     end)
 end)
 
-describe("kv 模块", function()
+describe("kv module", function()
     local testKey = "test_key_" .. os.time()
 
-    it("应该能设置和获取值", function()
+    it("should be able to set and get a value", function()
         kv.set(testKey, "test_value")
         local value = kv.get(testKey)
 
         assert.is_equal("test_value", value)
     end)
 
-    it("应该能检查键是否存在", function()
+    it("should be able to check whether a key exists", function()
         kv.set(testKey .. "_exists", "value")
         local exists = kv.exists(testKey .. "_exists")
 
         assert.is_true(exists)
     end)
 
-    it("应该能删除键", function()
+    it("should be able to delete a key", function()
         kv.set(testKey .. "_del", "value")
         kv.del(testKey .. "_del")
         local exists = kv.exists(testKey .. "_del")
@@ -163,7 +163,7 @@ describe("kv 模块", function()
         assert.is_false(exists)
     end)
 
-    it("应该支持 hash 操作", function()
+    it("should support hash operations", function()
         local hash = testKey .. "_hash"
         kv.hset(hash, "field1", "value1")
         kv.hset(hash, "field2", "value2")
@@ -175,7 +175,7 @@ describe("kv 模块", function()
         assert.is_equal("value2", all.field2)
     end)
 
-    it("应该支持 list 操作", function()
+    it("should support list operations", function()
         local list = testKey .. "_list"
         kv.lpush(list, "item1")
         kv.lpush(list, "item2")
@@ -187,7 +187,7 @@ describe("kv 模块", function()
         assert.is_equal("item2", item1)
     end)
 
-    -- 清理测试键
+    -- clean up test keys
     teardown(function()
         kv.del(testKey)
         kv.del(testKey .. "_exists")

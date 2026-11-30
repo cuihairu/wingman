@@ -1,14 +1,17 @@
 /**
- * Android 端触发器引擎测试（A2 扩展，development-todo「触发器系统端侧跑通
- * （定时/像素触发）」）
+ * Android-side trigger engine tests (A2 extension, development-todo "trigger system
+ * working on device (timer/pixel triggers)")
  *
- * AndroidTriggerManager 为纯 C++（AndroidHostBridge 抽象 + ImageAnalyzer），
- * 桌面用 Fake 桥直测，NDK 编译同一份源码。覆盖：timer 边沿触发与 maxTriggers
- * 自停、color_found/color_not_found 对合成帧判定、pixel_changed 基线后触发、
- * stop 停止、remove 摘除、stopAll 返回数、坏定义拒绝（同名/空条件/未知类型/
- * 空 ms）与 null 桥降级（timer 照常、color 不触发不崩）。
+ * AndroidTriggerManager is pure C++ (AndroidHostBridge abstraction + ImageAnalyzer):
+ * On the desktop it is tested directly with a Fake bridge; the same source is compiled
+ * by NDK. Covers: timer edge firing and maxTriggers self-stop,
+ * color_found/color_not_found evaluation on synthetic frames, pixel_changed firing
+ * after the baseline, stop, remove, stopAll return count, bad-definition rejection
+ * (duplicate name/empty conditions/unknown type/empty ms), and null-bridge degradation
+ * (timer works as usual; color does not fire but does not crash).
  *
- * 触发器共用一个进程级单例：各用例以唯一名登记，结束 stopAll + remove 清场。
+ * Triggers share a process-level singleton: each case registers with a unique name
+ * and cleans up with stopAll + remove at the end.
  */
 
 #include <gtest/gtest.h>
@@ -31,7 +34,7 @@ namespace pab = wingman::platform::android;
 
 namespace {
 
-// 可切换帧色（pixel_changed / color_found 需要帧内容随用例变化）
+// Switchable frame color (pixel_changed / color_found need frame content to vary by case)
 class SwitchableFakeBridge : public pab::AndroidHostBridge {
 public:
     bool tap(int x, int y, int durationMs) override {
@@ -67,7 +70,7 @@ public:
     std::atomic<int> captureCount{0};
 };
 
-// 轮询等待条件成立（监视线程滴答 25ms + checkInterval 轮询，超时上界放宽）
+// Poll until the condition holds (watchdog tick 25ms + checkInterval polling; generous timeout bound)
 template <typename Pred>
 bool waitFor(Pred&& pred, int timeoutMs = 3000) {
     const auto deadline = std::chrono::steady_clock::now() +
@@ -98,7 +101,7 @@ TriggerDef timerDef(const std::string& name, int ms, int maxTriggers) {
     return def;
 }
 
-// 用例结束清场：停表 + 摘除本用例登记（单例跨用例共存）
+// Case teardown: stop all + remove this case's registrations (singleton lives across cases)
 class AndroidTriggerTest : public ::testing::Test {
 protected:
     void TearDown() override {
@@ -123,7 +126,7 @@ protected:
 
 } // namespace
 
-// ========== timer 条件 ==========
+// ========== timer condition ==========
 
 TEST_F(AndroidTriggerTest, TimerFiresTapAndStopsAtMaxTriggers) {
     SwitchableFakeBridge bridge;
@@ -134,11 +137,11 @@ TEST_F(AndroidTriggerTest, TimerFiresTapAndStopsAtMaxTriggers) {
     ASSERT_TRUE(mgr.start("t_timer_max"));
     EXPECT_TRUE(mgr.isRunning("t_timer_max"));
 
-    // timerMs=100 + 轮询 50ms：数百 ms 内应触发一次并自停（maxTriggers=1）
+    // timerMs=100 + 50ms polling: should fire once and self-stop within a few hundred ms (maxTriggers=1)
     ASSERT_TRUE(waitFor([&] { return mgr.getTriggerCount("t_timer_max") >= 1; }));
     ASSERT_TRUE(waitFor([&] { return !mgr.isRunning("t_timer_max"); }, 1000));
 
-    // 停后再等：计数不再增长（maxTriggers 自停语义）
+    // Wait after stopping: the count must not grow (maxTriggers self-stop semantics)
     const int fired = mgr.getTriggerCount("t_timer_max");
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     EXPECT_EQ(mgr.getTriggerCount("t_timer_max"), fired);
@@ -148,10 +151,10 @@ TEST_F(AndroidTriggerTest, TimerFiresTapAndStopsAtMaxTriggers) {
     EXPECT_EQ(bridge.taps[0].y, 1);
 }
 
-// ========== color 条件（合成帧：仅 (0,0) 为可切换色） ==========
+// ========== color conditions (synthetic frame: only (0,0) has a switchable color) ==========
 
 TEST_F(AndroidTriggerTest, ColorFoundFiresOnMatch) {
-    SwitchableFakeBridge bridge;  // frameColor = 红 (255,0,0)
+    SwitchableFakeBridge bridge;  // frameColor = red (255,0,0)
     auto& mgr = AndroidTriggerManager::instance();
     mgr.setBridge(&bridge);
 
@@ -188,7 +191,7 @@ TEST_F(AndroidTriggerTest, ColorNotFoundFiresWhenAbsent) {
     def.checkIntervalMs = 50;
     TriggerCondition cond;
     cond.type = TriggerConditionType::ColorNotFound;
-    cond.color = Color(0, 255, 0, 255);  // 帧内不存在（帧仅 (0,0)=红，余黑）
+    cond.color = Color(0, 255, 0, 255);  // absent from the frame (only (0,0) is red, rest black)
     def.conditions.push_back(cond);
     TriggerAction action;
     action.type = TriggerActionType::Swipe;
@@ -204,7 +207,7 @@ TEST_F(AndroidTriggerTest, ColorNotFoundFiresWhenAbsent) {
     ASSERT_FALSE(bridge.swipes.empty());
 }
 
-// ========== pixel_changed 条件 ==========
+// ========== pixel_changed condition ==========
 
 TEST_F(AndroidTriggerTest, PixelChangedFiresAfterBaseline) {
     SwitchableFakeBridge bridge;
@@ -228,7 +231,7 @@ TEST_F(AndroidTriggerTest, PixelChangedFiresAfterBaseline) {
     ASSERT_TRUE(addTracked(def));
     mgr.start("t_pixel");
 
-    // 首拍建基线不触发；变色后才触发
+    // The first capture builds the baseline and does not fire; only a color change fires
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
     EXPECT_EQ(mgr.getTriggerCount("t_pixel"), 0);
 
@@ -236,7 +239,7 @@ TEST_F(AndroidTriggerTest, PixelChangedFiresAfterBaseline) {
     ASSERT_TRUE(waitFor([&] { return mgr.getTriggerCount("t_pixel") >= 1; }));
 }
 
-// ========== 生命周期与防御 ==========
+// ========== lifecycle and defense ==========
 
 TEST_F(AndroidTriggerTest, StopPreventsFurtherFiresAndRemoveDetaches) {
     SwitchableFakeBridge bridge;
@@ -254,7 +257,7 @@ TEST_F(AndroidTriggerTest, StopPreventsFurtherFiresAndRemoveDetaches) {
     EXPECT_EQ(mgr.getTriggerCount("t_stop"), fired);
 
     EXPECT_TRUE(mgr.remove("t_stop"));
-    registered_.clear();  // TearDown 不重复 remove
+    registered_.clear();  // TearDown must not remove twice
     EXPECT_EQ(mgr.getTriggerCount("t_stop"), -1);
     EXPECT_FALSE(mgr.start("t_stop"));
 }
@@ -267,7 +270,7 @@ TEST_F(AndroidTriggerTest, StopAllReportsChangedCount) {
     ASSERT_TRUE(addTracked(timerDef("t_all_a", 1000, 0)));
     ASSERT_TRUE(addTracked(timerDef("t_all_b", 1000, 0)));
     EXPECT_EQ(mgr.startAll(), 2);
-    // 已运行再 startAll：无变化
+    // startAll again while already running: no change
     EXPECT_EQ(mgr.startAll(), 0);
     EXPECT_EQ(mgr.stopAll(), 2);
     EXPECT_EQ(mgr.stopAll(), 0);
@@ -279,19 +282,19 @@ TEST_F(AndroidTriggerTest, RejectsBadDefs) {
 
     TriggerDef def = timerDef("t_bad_dup", 100, 0);
     ASSERT_TRUE(addTracked(def));
-    EXPECT_FALSE(mgr.add(def));  // 同名
+    EXPECT_FALSE(mgr.add(def));  // duplicate name
 
     TriggerDef empty = timerDef("", 100, 0);
-    EXPECT_FALSE(mgr.add(empty));  // 空名
+    EXPECT_FALSE(mgr.add(empty));  // empty name
 
     TriggerDef noCond = timerDef("t_bad_nocond", 100, 0);
     noCond.conditions.clear();
-    EXPECT_FALSE(mgr.add(noCond));  // 无条件（与 Lua 绑定层同口径）
+    EXPECT_FALSE(mgr.add(noCond));  // no condition (same rule as the Lua binding layer)
 
-    // checkIntervalMs 下界收敛：1ms 登记被抬到 50ms，不忙等
+    // checkIntervalMs lower bound: 1ms registration is raised to 50ms, no busy wait
     TriggerDef fast = timerDef("t_fast", 100, 0);
     fast.checkIntervalMs = 1;
     ASSERT_TRUE(addTracked(fast));
     mgr.start("t_fast");
-    // 不崩即可：checkIntervalMs 收敛到 50，不会忙等
+    // No crash is enough: checkIntervalMs is clamped to 50, no busy wait
 }

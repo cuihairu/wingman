@@ -31,14 +31,15 @@ TEST(StreamChannelTest, ConnectInvalidPortFails) {
 
 TEST(StreamChannelTest, ConnectUnresolvableHostFails) {
     StreamChannel channel(StreamType::CONTROL, StreamParams::getDefault(StreamType::CONTROL));
-    // 使用语法非法的主机名（空格字符，RFC 1123 不允许出现在主机名中），
-    // getaddrinfo 在所有平台都会本地直接拒绝，不发起任何 DNS 查询。
-    // 不要使用语法合法但期望解析失败的名字（如 .invalid TLD）：在通配符
-    // DNS 或配置了搜索域的网络中它们可能被解析成功，导致测试偶发失败。
+    // Use a syntactically invalid host name (space characters are not allowed in
+    // host names per RFC 1123): getaddrinfo rejects it locally on every platform
+    // without making any DNS query. Do not use a syntactically valid name expected
+    // to fail resolution (e.g. .invalid TLD): wildcard DNS or a configured search
+    // domain could resolve it successfully and make the test flaky.
     EXPECT_FALSE(channel.connect("unresolvable host name", 12345));
     EXPECT_EQ(channel.getState(), StreamState::Error);
 
-    // 超过 63 字符的标签同样是本地立即拒绝的语法错误
+    // A label longer than 63 characters is likewise a locally rejected syntax error
     StreamChannel channel2(StreamType::CONTROL, StreamParams::getDefault(StreamType::CONTROL));
     EXPECT_FALSE(channel2.connect(std::string(64, 'a') + ".invalid", 12345));
     EXPECT_EQ(channel2.getState(), StreamState::Error);
@@ -54,15 +55,15 @@ TEST(StreamChannelTest, ConnectWhenNotDisconnectedFails) {
     int port = findFreePort();
     StreamChannel channel(StreamType::CONTROL, StreamParams::getDefault(StreamType::CONTROL));
     ASSERT_TRUE(channel.listen("127.0.0.1", port));
-    // 已处于监听（Connected）状态时再次 connect 应被拒绝
+    // connect while already listening (Connected) must be rejected
     EXPECT_FALSE(channel.connect("127.0.0.1", port));
     channel.disconnect();
 }
 
 TEST(StreamChannelTest, ConnectViaHostnameToRefusedPortFails) {
-    int port = findFreePort();  // 无监听 -> 连接拒绝
+    int port = findFreePort();  // No listener -> connection refused
     StreamChannel channel(StreamType::CONTROL, StreamParams::getDefault(StreamType::CONTROL));
-    // 通过域名解析（getaddrinfo 成功）后再连接失败
+    // Host name resolution (successful getaddrinfo) followed by a failed connect
     EXPECT_FALSE(channel.connect("localhost", port));
     EXPECT_EQ(channel.getState(), StreamState::Error);
 }
@@ -70,7 +71,7 @@ TEST(StreamChannelTest, ConnectViaHostnameToRefusedPortFails) {
 TEST(StreamChannelTest, ListenOnInUsePortFails) {
     int port = findFreePort();
 
-    // 用另一个 acceptor 占住端口
+    // Occupy the port with another acceptor
     asio::io_context io;
     asio::ip::tcp::acceptor holder(io);
     asio::ip::tcp::endpoint endpoint(asio::ip::make_address("127.0.0.1"), port);
@@ -100,7 +101,7 @@ TEST(StreamChannelTest, ListenInvalidPortFails) {
 
 TEST(StreamChannelTest, ConnectFailsWhenDescriptorsExhausted) {
 #ifndef _WIN32
-    // fd 穷尽时 ::socket() 返回 EMFILE，connect 应报错而非崩溃
+    // When fds are exhausted ::socket() returns EMFILE; connect must fail rather than crash
     FdExhaustionGuard guard;
     StreamChannel channel(StreamType::CONTROL, StreamParams::getDefault(StreamType::CONTROL));
     EXPECT_FALSE(channel.connect("127.0.0.1", 12345));
@@ -125,7 +126,7 @@ TEST(StreamChannelTest, ListenWhenNotDisconnectedFails) {
     int port = findFreePort();
     StreamChannel channel(StreamType::CONTROL, StreamParams::getDefault(StreamType::CONTROL));
     ASSERT_TRUE(channel.listen("127.0.0.1", port));
-    // 已监听（Connected）时再次 listen 返回 false
+    // A second listen while already listening (Connected) returns false
     EXPECT_FALSE(channel.listen("127.0.0.1", port));
     channel.disconnect();
 }
@@ -142,8 +143,8 @@ TEST(StreamChannelTest, AcceptOnNonListeningSocketFails) {
     ASSERT_TRUE(server.listen("127.0.0.1", port));
     ASSERT_TRUE(client.connect("127.0.0.1", port));
 
-    // client 处于 Connected 状态，但其 socket 并非监听 socket，
-    // ::accept 应失败并返回 nullptr
+    // The client is in the Connected state, but its socket is not a listening
+    // socket, so ::accept must fail and return nullptr
     EXPECT_EQ(client.accept(), nullptr);
 
     client.disconnect();
@@ -179,7 +180,7 @@ protected:
         if (server) server->disconnect();
     }
 
-    // 建立服务器 + 客户端 + 已 accept 的服务端通道
+    // Set up server + client + accepted server-side channel
     bool connectPair() {
         if (!server->listen("127.0.0.1", port)) return false;
 
@@ -246,7 +247,7 @@ TEST_F(StreamChannelEnv, ServerToClientData) {
 TEST_F(StreamChannelEnv, MultipleMessagesAreFramed) {
     ASSERT_TRUE(connectPair());
 
-    // 多条消息：接收端应按消息边界回调
+    // Multiple messages: the receiver should invoke the callback at message boundaries
     std::mutex mutex;
     std::vector<std::vector<uint8_t>> messages;
     std::condition_variable cv;
@@ -276,7 +277,7 @@ TEST_F(StreamChannelEnv, StartReceivingIdempotent) {
         std::lock_guard<std::mutex> lock(mutex);
         ++count;
     });
-    // 第二次 startReceiving 应该被忽略（否则回调被覆盖）
+    // The second startReceiving should be ignored (otherwise the callback is replaced)
     acceptedChannel->startReceiving([](const uint8_t*, size_t) {});
 
     client->send("x");
@@ -291,7 +292,7 @@ TEST_F(StreamChannelEnv, DisconnectStopsReceiveLoop) {
     client->disconnect();
     EXPECT_EQ(client->getState(), StreamState::Disconnected);
 
-    // 服务端接收循环因连接关闭而退出
+    // The server receive loop exits when the connection closes
     std::this_thread::sleep_for(200ms);
     acceptedChannel->disconnect();
     server->disconnect();
@@ -318,10 +319,10 @@ TEST_F(StreamChannelEnv, SendAfterDisconnectFails) {
 TEST_F(StreamChannelEnv, SendOversizedPayloadFails) {
     ASSERT_TRUE(connectPair());
 
-    // 超过 SimpleMessage::MAX_MESSAGE_SIZE 的负载在组包阶段即被拒绝
+    // Payloads above SimpleMessage::MAX_MESSAGE_SIZE are rejected at the framing stage
     const std::vector<uint8_t> tooLarge(SimpleMessage::MAX_MESSAGE_SIZE + 1, 'L');
     EXPECT_FALSE(client->send(tooLarge.data(), tooLarge.size()));
-    // 通道本身不受影响，仍可正常发送
+    // The channel itself is unaffected and can still send
     ASSERT_TRUE(client->send("still-alive"));
     ASSERT_TRUE(serverSink.waitForSize(10));
 }
@@ -341,8 +342,8 @@ TEST_F(StreamChannelEnv, ScreenParamsSocketBuffersApplied) {
     acceptThread.join();
     ASSERT_NE(accepted, nullptr);
 
-    // SCREEN 默认参数带 sendBufferSize/recvBufferSize（256KB），
-    // 连接时应应用 SO_SNDBUF/SO_RCVBUF 选项
+    // SCREEN default params include sendBufferSize/recvBufferSize (256 KB),
+    // so SO_SNDBUF/SO_RCVBUF should be applied on connect
     DataSink sink;
     accepted->startReceiving([&](const uint8_t* data, size_t size) { sink.append(data, size); });
     const std::string payload(2048, 'S');
@@ -358,7 +359,7 @@ TEST_F(StreamChannelEnv, ScreenParamsSocketBuffersApplied) {
 TEST_F(StreamChannelEnv, ReceiveErrorCallbackOnConnectionReset) {
     port = findFreePort();
 
-    // 服务端使用原生 asio socket，便于设置 SO_LINGER 触发 RST
+    // Use a native asio socket on the server side to set SO_LINGER and trigger RST
     asio::io_context io;
     asio::ip::tcp::endpoint endpoint(asio::ip::make_address("127.0.0.1"), port);
     asio::ip::tcp::acceptor acceptor(io, endpoint);
@@ -369,7 +370,7 @@ TEST_F(StreamChannelEnv, ReceiveErrorCallbackOnConnectionReset) {
     client->startReceiving([](const uint8_t*, size_t) {},
                            [&](const std::error_code&) { errored = true; });
 
-    // 先发送数据再以 RST 方式关闭：接收端先读到数据，随后 recv 报错
+    // Send data first and then close with RST: the receiver reads data, then recv fails
     std::string junk(64, 'J');
     asio::write(peer, asio::buffer(junk));
     std::this_thread::sleep_for(100ms);
@@ -384,7 +385,7 @@ TEST_F(StreamChannelEnv, ReceiveErrorCallbackOnConnectionReset) {
         }
         return errored.load();
     }());
-    // 接收循环因错误退出后状态应变为 Error
+    // After the receive loop exits on error, the state should become Error
     std::this_thread::sleep_for(200ms);
     EXPECT_EQ(client->getState(), StreamState::Error);
 }
@@ -435,14 +436,14 @@ TEST(StreamChannelPairTest, PairConnectAndSend) {
 
 TEST(StreamChannelPairTest, PairConnectSecondPortFailure) {
     int requestPort = findFreePort();
-    int refusedPort = findFreePort();  // 无监听 -> 连接拒绝
+    int refusedPort = findFreePort();  // No listener -> connection refused
 
     StreamChannel requestServer(StreamType::CONTROL, StreamParams::getDefault(StreamType::CONTROL));
     ASSERT_TRUE(requestServer.listen("127.0.0.1", requestPort));
 
     StreamChannelPair pair(StreamParams::getDefault(StreamType::CONTROL),
                            StreamParams::getDefault(StreamType::EVENT));
-    // 第二个端口连接失败，整体失败且回滚第一个连接
+    // The second port fails: the whole operation fails and the first connection is rolled back
     EXPECT_FALSE(pair.connect("127.0.0.1", requestPort, refusedPort));
     EXPECT_FALSE(pair.isConnected());
 
@@ -450,12 +451,12 @@ TEST(StreamChannelPairTest, PairConnectSecondPortFailure) {
 }
 
 TEST(StreamChannelPairTest, PairConnectFirstPortFailure) {
-    int refusedPort = findFreePort();  // 无监听 -> 连接拒绝
+    int refusedPort = findFreePort();  // No listener -> connection refused
     int otherPort = findFreePort();
 
     StreamChannelPair pair(StreamParams::getDefault(StreamType::CONTROL),
                            StreamParams::getDefault(StreamType::EVENT));
-    // 第一个端口连接失败：直接返回 false，不尝试第二个端口
+    // The first port fails: return false immediately without trying the second port
     EXPECT_FALSE(pair.connect("127.0.0.1", refusedPort, otherPort));
     EXPECT_FALSE(pair.isConnected());
 }

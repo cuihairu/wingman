@@ -1,6 +1,6 @@
 /**
  * Simple Protocol Tests
- * 简化网络协议单元测试
+ * Simplified network protocol unit tests
  */
 
 #include <gtest/gtest.h>
@@ -14,7 +14,7 @@
 
 using namespace wingman::transport;
 
-// ========== SimpleMessage 测试 ==========
+// ========== SimpleMessage tests ==========
 
 TEST(SimpleMessageTest, CreateEmptyMessage) {
     std::vector<uint8_t> empty;
@@ -42,7 +42,7 @@ TEST(SimpleMessageTest, CreateFromVector) {
 }
 
 TEST(SimpleMessageTest, CreateTooLargeMessage) {
-    // 创建超过 MAX_MESSAGE_SIZE 的消息
+    // Create a message larger than MAX_MESSAGE_SIZE
     std::vector<uint8_t> tooLarge(SimpleMessage::MAX_MESSAGE_SIZE + 1, 0);
     auto msg = SimpleMessage::create(tooLarge);
     EXPECT_EQ(msg, nullptr);
@@ -52,23 +52,23 @@ TEST(SimpleMessageTest, SerializeDeserialize) {
     const std::string originalData = "Test payload for serialization";
     auto original = SimpleMessage::create(originalData);
 
-    // 序列化
+    // Serialize
     auto buffer = original->serialize();
     EXPECT_EQ(buffer.size(), SimpleMessage::LENGTH_SIZE + originalData.size());
 
-    // 验证长度字段（前4字节）
+    // Verify the length field (first 4 bytes)
     uint32_t length;
     std::memcpy(&length, buffer.data(), SimpleMessage::LENGTH_SIZE);
     length = Protocol::networkToHost32(length);
     EXPECT_EQ(length, originalData.size());
 }
 
-// ========== MessageReceiver 测试 ==========
+// ========== MessageReceiver tests ==========
 
 TEST(MessageReceiverTest, ReceiveCompleteMessage) {
     const std::string testData = "Complete message";
 
-    // 构造一个完整的消息 [长度][数据]
+    // Build one complete message [length][data]
     std::vector<uint8_t> buffer;
     uint32_t length = Protocol::hostToNetwork32(static_cast<uint32_t>(testData.size()));
     const uint8_t* lengthPtr = reinterpret_cast<const uint8_t*>(&length);
@@ -80,20 +80,20 @@ TEST(MessageReceiverTest, ReceiveCompleteMessage) {
 
     ASSERT_EQ(messages.size(), 1);
     EXPECT_EQ(messages[0]->getPayloadAsString(), testData);
-    EXPECT_EQ(receiver.getBufferSize(), 0);  // 应该完全消耗
+    EXPECT_EQ(receiver.getBufferSize(), 0);  // Should be fully consumed
 }
 
 TEST(MessageReceiverTest, ReceiveMultipleMessages) {
     std::vector<uint8_t> buffer;
 
-    // 第一个消息
+    // First message
     const std::string msg1 = "First";
     uint32_t len1 = Protocol::hostToNetwork32(static_cast<uint32_t>(msg1.size()));
     buffer.insert(buffer.end(), reinterpret_cast<uint8_t*>(&len1),
                  reinterpret_cast<uint8_t*>(&len1) + SimpleMessage::LENGTH_SIZE);
     buffer.insert(buffer.end(), msg1.begin(), msg1.end());
 
-    // 第二个消息
+    // Second message
     const std::string msg2 = "Second";
     uint32_t len2 = Protocol::hostToNetwork32(static_cast<uint32_t>(msg2.size()));
     buffer.insert(buffer.end(), reinterpret_cast<uint8_t*>(&len2),
@@ -111,60 +111,60 @@ TEST(MessageReceiverTest, ReceiveMultipleMessages) {
 TEST(MessageReceiverTest, ReceivePartialMessage) {
     const std::string testData = "Partial message test";
 
-    // 只发送长度部分
+    // Send only the length field
     uint32_t length = Protocol::hostToNetwork32(static_cast<uint32_t>(testData.size()));
     std::vector<uint8_t> partialData;
     partialData.insert(partialData.end(), reinterpret_cast<uint8_t*>(&length),
                       reinterpret_cast<uint8_t*>(&length) + SimpleMessage::LENGTH_SIZE);
-    // 只发送一半的数据
+    // Send only half of the payload
     partialData.insert(partialData.end(), testData.begin(),
                       testData.begin() + testData.size() / 2);
 
     MessageReceiver receiver;
     auto messages = receiver.receive(partialData.data(), partialData.size());
 
-    // 应该没有完整消息
+    // No complete message yet
     EXPECT_EQ(messages.size(), 0);
-    EXPECT_GT(receiver.getBufferSize(), 0);  // 数据在缓冲区中
+    EXPECT_GT(receiver.getBufferSize(), 0);  // Data remains in the buffer
 
-    // 发送剩余数据
+    // Send the remaining data
     std::vector<uint8_t> remainingData(testData.begin() + testData.size() / 2,
                                        testData.end());
     messages = receiver.receive(remainingData.data(), remainingData.size());
 
-    // 现在应该有一个完整消息
+    // Now there should be one complete message
     ASSERT_EQ(messages.size(), 1);
     EXPECT_EQ(messages[0]->getPayloadAsString(), testData);
 }
 
 TEST(MessageReceiverTest, ReceiveWithExtraData) {
-    // 构造: [完整消息] [额外数据]
-    // 额外数据必须少于 LENGTH_SIZE，否则会被当作长度前缀解析
+    // Layout: [complete message] [extra data]
+    // Extra data must be shorter than LENGTH_SIZE, or it will be parsed as a length prefix
     const std::string msgData = "Message";
     const std::string extraData = "Ex";
 
     std::vector<uint8_t> buffer;
 
-    // 完整消息
+    // Complete message
     uint32_t len = Protocol::hostToNetwork32(static_cast<uint32_t>(msgData.size()));
     buffer.insert(buffer.end(), reinterpret_cast<uint8_t*>(&len),
                  reinterpret_cast<uint8_t*>(&len) + SimpleMessage::LENGTH_SIZE);
     buffer.insert(buffer.end(), msgData.begin(), msgData.end());
 
-    // 额外数据（不足一个消息）
+    // Extra data (not a full message)
     buffer.insert(buffer.end(), extraData.begin(), extraData.end());
 
     MessageReceiver receiver;
     auto messages = receiver.receive(buffer.data(), buffer.size());
 
-    // 应该解析出一个消息，额外数据留在缓冲区
+    // One message should be parsed, with extra data left in the buffer
     ASSERT_EQ(messages.size(), 1);
     EXPECT_EQ(messages[0]->getPayloadAsString(), msgData);
     EXPECT_EQ(receiver.getBufferSize(), extraData.size());
 }
 
 TEST(MessageReceiverTest, ClearBuffer) {
-    // 不完整的数据（不足 LENGTH_SIZE，避免被当作长度前缀解析）
+    // Incomplete data (shorter than LENGTH_SIZE so it is not treated as a length prefix)
     std::vector<uint8_t> partialData = {1, 2, 3};
 
     MessageReceiver receiver;
@@ -185,7 +185,7 @@ TEST(MessageReceiverTest, ReceiveFromString) {
                  reinterpret_cast<uint8_t*>(&length) + SimpleMessage::LENGTH_SIZE);
     buffer.insert(buffer.end(), testData.begin(), testData.end());
 
-    // 转换为字符串
+    // Convert to a string
     std::string bufferStr(buffer.begin(), buffer.end());
 
     MessageReceiver receiver;
@@ -195,14 +195,14 @@ TEST(MessageReceiverTest, ReceiveFromString) {
     EXPECT_EQ(messages[0]->getPayloadAsString(), testData);
 }
 
-// ========== Protocol 辅助函数测试 ==========
+// ========== Protocol helper tests ==========
 
 TEST(ProtocolTest, HostToNetwork32Conversion) {
-    // 测试小端序机器上的转换
+    // Test conversion on a little-endian machine
     uint32_t host = 0x12345678;
     uint32_t network = Protocol::hostToNetwork32(host);
 
-    // 网络字节序应该是大端
+    // Network byte order should be big-endian
     uint8_t* bytes = reinterpret_cast<uint8_t*>(&network);
     EXPECT_EQ(bytes[0], 0x12);
     EXPECT_EQ(bytes[1], 0x34);
@@ -212,13 +212,13 @@ TEST(ProtocolTest, HostToNetwork32Conversion) {
 
 TEST(ProtocolTest, NetworkToHost32Conversion) {
     const uint32_t host_original = 0x12345678;
-    // 先转为网络字节序再转回主机字节序，应得到原始值
+    // Convert to network byte order and back; the original value should be restored
     uint32_t network = Protocol::hostToNetwork32(host_original);
     uint32_t host = Protocol::networkToHost32(network);
 
     EXPECT_EQ(host, host_original);
 
-    // 主机字节序在内存中的布局
+    // Host byte order layout in memory
     uint8_t* bytes = reinterpret_cast<uint8_t*>(&host);
 #ifdef __BYTE_ORDER__
     #if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
@@ -248,12 +248,12 @@ TEST(ProtocolTest, ZeroConversion) {
     EXPECT_EQ(Protocol::networkToHost32(zero), 0);
 }
 
-// ========== 边界情况测试 ==========
+// ========== Boundary case tests ==========
 
 TEST(MessageReceiverTest, ZeroLengthMessage) {
     std::vector<uint8_t> buffer;
 
-    // 长度为0的消息
+    // A message of length 0
     uint32_t length = Protocol::hostToNetwork32(0);
     buffer.insert(buffer.end(), reinterpret_cast<uint8_t*>(&length),
                  reinterpret_cast<uint8_t*>(&length) + SimpleMessage::LENGTH_SIZE);
@@ -266,7 +266,7 @@ TEST(MessageReceiverTest, ZeroLengthMessage) {
 }
 
 TEST(MessageReceiverTest, MaxSizeMessage) {
-    // 测试最大允许的消息大小
+    // Test the maximum allowed message size
     std::vector<uint8_t> maxData(SimpleMessage::MAX_MESSAGE_SIZE, 'X');
 
     std::vector<uint8_t> buffer;
@@ -285,7 +285,7 @@ TEST(MessageReceiverTest, MaxSizeMessage) {
 TEST(MessageReceiverTest, OversizedMessage) {
     std::vector<uint8_t> buffer;
 
-    // 超过最大大小的长度
+    // A length that exceeds the maximum size
     uint32_t length = Protocol::hostToNetwork32(SimpleMessage::MAX_MESSAGE_SIZE + 1);
     buffer.insert(buffer.end(), reinterpret_cast<uint8_t*>(&length),
                  reinterpret_cast<uint8_t*>(&length) + SimpleMessage::LENGTH_SIZE);
@@ -293,7 +293,7 @@ TEST(MessageReceiverTest, OversizedMessage) {
     MessageReceiver receiver;
     auto messages = receiver.receive(buffer.data(), buffer.size());
 
-    // 应该被拒绝，缓冲区被清空
+    // Should be rejected with the buffer cleared
     EXPECT_EQ(messages.size(), 0);
     EXPECT_EQ(receiver.getBufferSize(), 0);
 }
@@ -304,13 +304,13 @@ TEST(MessageReceiverTest, EmptyReceive) {
     EXPECT_EQ(messages.size(), 0);
 }
 
-// ========== 序列化/反序列化测试 ==========
+// ========== Serialization/deserialization tests ==========
 
 TEST(SimpleMessageTest, SerializeEmptyMessage) {
     auto msg = SimpleMessage::create("");
     auto buffer = msg->serialize();
 
-    EXPECT_EQ(buffer.size(), SimpleMessage::LENGTH_SIZE);  // 只有长度字段
+    EXPECT_EQ(buffer.size(), SimpleMessage::LENGTH_SIZE);  // Length field only
 }
 
 TEST(SimpleMessageTest, SerializeLargeMessage) {
@@ -332,10 +332,10 @@ TEST(MessageReceiverTest, FragmentedReceive) {
 
     MessageReceiver receiver;
 
-    // 每次只接收1个字节
+    // Receive one byte at a time
     for (size_t i = 0; i < buffer.size(); ++i) {
         auto messages = receiver.receive(&buffer[i], 1);
-        // 只有最后一个字节后才会得到完整消息
+        // Only the last byte completes the message
         if (i < buffer.size() - 1) {
             EXPECT_EQ(messages.size(), 0);
         } else {
@@ -346,11 +346,11 @@ TEST(MessageReceiverTest, FragmentedReceive) {
     EXPECT_EQ(receiver.getBufferSize(), 0);
 }
 
-// ========== Protocol Socket I/O 测试 ==========
+// ========== Protocol socket I/O tests ==========
 
 namespace {
 
-// 回环 TCP 连接对：两端均为阻塞 socket，可跨平台获取 native_handle()
+// Loopback TCP connection pair: both ends are blocking sockets with cross-platform native_handle()
 class LoopbackPair {
 public:
     LoopbackPair() {
@@ -379,7 +379,7 @@ public:
     }
 
     void resetBWithLinger() {
-        // SO_LINGER{1,0} 后 close 会直接发送 RST 而不是 FIN
+        // With SO_LINGER{1,0}, close sends RST instead of FIN
         asio::error_code ec;
         b_->set_option(asio::socket_base::linger(true, 0), ec);
         b_->close(ec);
@@ -420,7 +420,7 @@ TEST(ProtocolIOTest, SendMessageReadMessageEmptyPayload) {
     std::error_code ec;
     ASSERT_TRUE(Protocol::sendMessage(pair.bHandle(), *original, ec));
 
-    // 长度为 0 的消息：负载体循环不应执行
+    // Zero-length message: the payload loop should not run
     auto received = Protocol::readMessage(pair.aHandle(), ec);
     ASSERT_NE(received, nullptr);
     EXPECT_EQ(received->size(), 0u);
@@ -433,13 +433,13 @@ TEST(ProtocolIOTest, ReadMessageAssemblesSplitWrites) {
     const std::string payload = "assembled-from-split-writes";
     auto frame = makeFrame(static_cast<uint32_t>(payload.size()));
 
-    // 长度字段拆成 2+2 字节发送，迫使读取端多次进入 recv 循环
+    // Send the length field in 2+2 byte chunks to force multiple recv iterations
     pair.writeFromB(frame.data(), 2);
     std::this_thread::sleep_for(20ms);
     pair.writeFromB(frame.data() + 2, 2);
     std::this_thread::sleep_for(20ms);
 
-    // 负载拆成两段发送
+    // Send the payload in two chunks
     pair.writeFromB(reinterpret_cast<const uint8_t*>(payload.data()), payload.size() / 2);
     std::this_thread::sleep_for(20ms);
     pair.writeFromB(reinterpret_cast<const uint8_t*>(payload.data()) + payload.size() / 2,
@@ -467,12 +467,12 @@ TEST(ProtocolIOTest, ReadMessageOnInvalidSocketFails) {
 
 TEST(ProtocolIOTest, ReadMessageOnClosedConnectionReturnsCleanError) {
     LoopbackPair pair;
-    pair.closeB();  // FIN -> recv 返回 0
+    pair.closeB();  // FIN -> recv returns 0
 
     std::error_code ec;
     auto msg = Protocol::readMessage(pair.aHandle(), ec);
     EXPECT_EQ(msg, nullptr);
-    EXPECT_FALSE(ec);  // 对端正常关闭：ec 保持为 0
+    EXPECT_FALSE(ec);  // Clean peer close: ec stays 0
 }
 
 TEST(ProtocolIOTest, ReadMessageOversizedLengthFails) {
@@ -489,7 +489,7 @@ TEST(ProtocolIOTest, ReadMessageOversizedLengthFails) {
 TEST(ProtocolIOTest, ReadMessageTruncatedPayloadByClose) {
     LoopbackPair pair;
 
-    // 声明 8 字节负载，但只发送 3 字节后正常关闭
+    // Declare an 8-byte payload but send only 3 bytes before a clean close
     auto frame = makeFrame(8);
     pair.writeFromB(frame.data(), frame.size());
     pair.writeFromB(reinterpret_cast<const uint8_t*>("abc"), 3);
@@ -498,23 +498,23 @@ TEST(ProtocolIOTest, ReadMessageTruncatedPayloadByClose) {
     std::error_code ec;
     auto msg = Protocol::readMessage(pair.aHandle(), ec);
     EXPECT_EQ(msg, nullptr);
-    EXPECT_FALSE(ec);  // 负载体阶段遇到对端关闭
+    EXPECT_FALSE(ec);  // Peer closed during the payload phase
 }
 
 TEST(ProtocolIOTest, ReadMessagePayloadResetError) {
     LoopbackPair pair;
     using namespace std::chrono_literals;
 
-    // 声明 8 字节负载，只发送 4 字节后以 RST 方式关闭
+    // Declare an 8-byte payload but send only 4 bytes before closing with RST
     auto frame = makeFrame(8);
     pair.writeFromB(frame.data(), frame.size());
     pair.writeFromB(reinterpret_cast<const uint8_t*>("abcd"), 4);
-    // 等待数据送达对端后再触发 RST
+    // Wait for data to reach the peer before triggering RST
     std::this_thread::sleep_for(100ms);
     pair.resetBWithLinger();
 
     std::error_code ec;
     auto msg = Protocol::readMessage(pair.aHandle(), ec);
     EXPECT_EQ(msg, nullptr);
-    EXPECT_TRUE(ec);  // 负载体阶段遇到连接重置
+    EXPECT_TRUE(ec);  // Connection reset during the payload phase
 }

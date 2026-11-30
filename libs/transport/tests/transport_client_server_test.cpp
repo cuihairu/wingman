@@ -39,7 +39,7 @@ protected:
         if (!server->start()) return false;
         if (!client->connect("127.0.0.1", port)) return false;
 
-        // 等待服务端感知连接
+        // Wait for the server to observe the connection
         std::unique_lock<std::mutex> lock(mutex_);
         return cv.wait_for(lock, 2s, [&] {
             for (auto e : serverEvents) {
@@ -141,7 +141,7 @@ TEST_F(TransportEnv, ClientDisconnectDetected) {
     EXPECT_TRUE(client->getSessionIds().empty());
     EXPECT_EQ(client->getSession(), nullptr);
 
-    // 服务端应清理会话
+    // The server should clean up the session
     std::unique_lock<std::mutex> lock(mutex_);
     cv.wait_for(lock, 2s, [&] {
         return server->getSessionCount() == 0;
@@ -159,7 +159,7 @@ TEST_F(TransportEnv, ClientStartStop) {
 TEST_F(TransportEnv, SendWhenDisconnectedFails) {
     auto msg = Message::create(MessageType::Notify, "x");
     EXPECT_FALSE(client->send(msg));
-    // 断开状态下 request 立即返回 nullptr
+    // While disconnected, request returns nullptr immediately
     auto future = static_cast<TcpClient*>(client.get())->request(msg);
     ASSERT_EQ(future.wait_for(1s), std::future_status::ready);
     EXPECT_EQ(future.get(), nullptr);
@@ -168,7 +168,7 @@ TEST_F(TransportEnv, SendWhenDisconnectedFails) {
 TEST_F(TransportEnv, RequestResponseFuture) {
     ASSERT_TRUE(startServerAndWaitClient());
 
-    // 服务端回显响应
+    // Server echoes a response
     server->setMessageHandler([this](const MessagePtr& msg) {
         auto response = Message::create(MessageType::Response, "resp:" + msg->body);
         response->header.sequence = msg->header.sequence;
@@ -195,9 +195,9 @@ TEST_F(TransportEnv, ServerListenInvalidAddressFails) {
 
 TEST_F(TransportEnv, ServerStartIdempotentAndStopSafe) {
     EXPECT_TRUE(server->start());
-    EXPECT_TRUE(server->start());  // 重复 start 直接成功
+    EXPECT_TRUE(server->start());  // Repeated start simply succeeds
     server->stop();
-    server->stop();  // 重复 stop 安全
+    server->stop();  // Repeated stop is safe
     EXPECT_FALSE(server->isRunning());
 }
 
@@ -220,7 +220,7 @@ TEST_F(TransportEnv, CloseAllSessions) {
 }
 
 TEST_F(TransportEnv, ClientConnectInvalidAddressFails) {
-    // make_address 对非法 IP 抛出异常，connect 应捕获并返回 false
+    // make_address throws on an invalid IP; connect should catch it and return false
     EXPECT_FALSE(client->connect("999.999.999.999", 12345));
     EXPECT_FALSE(client->isConnected());
 }
@@ -228,19 +228,19 @@ TEST_F(TransportEnv, ClientConnectInvalidAddressFails) {
 TEST_F(TransportEnv, ClientSessionAccessorsAndBroadcast) {
     ASSERT_TRUE(startServerAndWaitClient());
 
-    // 已连接状态下会话访问器
+    // Session accessors while connected
     auto ids = client->getSessionIds();
     ASSERT_EQ(ids.size(), 1u);
     EXPECT_EQ(ids[0], 0u);
     EXPECT_NE(client->getSession(ids[0]), nullptr);
 
-    // 客户端广播等价于向唯一会话发送
+    // Client broadcast is equivalent to sending to the only session
     auto msg = Message::create(MessageType::Notify, "client-broadcast");
     client->broadcast(msg);
     ASSERT_TRUE(waitServerMessages(1));
     EXPECT_EQ(serverMessages[0]->body, "client-broadcast");
 
-    // closeSession 应断开连接
+    // closeSession should disconnect
     client->closeSession(ids[0]);
     EXPECT_FALSE(client->isConnected());
     EXPECT_EQ(client->getSessionCount(), 0u);

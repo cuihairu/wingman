@@ -1,10 +1,11 @@
 /**
- * PythonScriptEngine 基本生命周期测试（真实嵌入式 CPython）。
+ * PythonScriptEngine basic lifecycle tests (real embedded CPython).
  *
- * core_tests 侧已有「ScriptManager 驱动 .py 脚本 + stdout/stderr 路由到输出
- * 回调」的用例；这里补引擎自身的面：工厂注册、执行、callFunction 的参数/
- * 返回值 marshal、globals 读写、错误上报、沙箱 import 封禁。
- * 与 Lua 引擎用例对齐的口径：不 mock 解释器，跑真代码。
+ * core_tests already covers ScriptManager driving .py scripts with stdout/stderr routed
+ * to output callbacks; these tests cover the engine itself: factory registration,
+ * execution, callFunction argument/return-value marshaling, globals read/write, error
+ * reporting, and sandbox import blocking. As in the Lua engine tests, the interpreter
+ * is not mocked and real code runs.
  */
 #include <gtest/gtest.h>
 #include <pybind11/embed.h>
@@ -25,11 +26,12 @@ using wingman::python::PythonScriptEngine;
 
 namespace {
 
-// 进程级解释器：整个可执行文件只起一次，engine.initialize 里的
-// Py_Initialize 对已初始化解释器是幂等的。pybind11 3.0 的
-// scoped_interpreter 构造完成时即已释放 GIL（实测：构造后再
-// PyEval_SaveThread 会 fatal），引擎契约「公共方法返回后调用线程不持有
-// GIL」天然成立，工作线程用例（PythonThreadingTest）依赖这一点
+// Process-wide interpreter: started only once per executable. Py_Initialize inside
+// engine.initialize is idempotent for an already initialized interpreter. In pybind11 3.0
+// the GIL is already released when scoped_interpreter construction completes (verified:
+// calling PyEval_SaveThread afterwards is fatal), so the engine contract that the calling
+// thread holds no GIL after public methods return holds naturally; the worker-thread tests
+// (PythonThreadingTest) rely on this.
 class PythonInterpreterEnvironment : public ::testing::Environment {
 public:
 	void SetUp() override {
@@ -37,9 +39,9 @@ public:
 	}
 	void TearDown() override {
 		if (interpreter_) {
-			// Py_Finalize 要求调用线程持有 GIL：先取回再析构。
-			// finalize 之后解释器已死，不能再 PyGILState_Release——
-			// 故意不配对释放，进程随后即退出
+			// Py_Finalize requires the calling thread to hold the GIL: reacquire before destruction.
+			// After finalize the interpreter is dead, so do not PyGILState_Release again --
+			// deliberately leave the acquisition unmatched; the process exits right after.
 			PyGILState_STATE state = PyGILState_Ensure();
 			(void)state;
 			interpreter_.reset();
@@ -72,7 +74,7 @@ protected:
 
 } // namespace
 
-// ========== 元信息 ==========
+// ========== Metadata ==========
 
 TEST_F(PythonEngineTest, LanguageMetadata) {
 	EXPECT_EQ(engine_->getLanguageName(), "python");
@@ -81,7 +83,7 @@ TEST_F(PythonEngineTest, LanguageMetadata) {
 	EXPECT_EQ(exts[0], ".py");
 }
 
-// ========== 执行 ==========
+// ========== Execution ==========
 
 TEST_F(PythonEngineTest, ExecuteStringRunsCode) {
 	EXPECT_TRUE(engine_->executeString("value = 6 * 7"));
@@ -91,7 +93,7 @@ TEST_F(PythonEngineTest, ExecuteStringRunsCode) {
 TEST_F(PythonEngineTest, SyntaxErrorReportsFalseAndLastError) {
 	EXPECT_FALSE(engine_->executeString("def broken(:\n    pass"));
 	EXPECT_FALSE(engine_->getLastError().empty());
-	// 出错后引擎仍可继续执行（不崩、不留毒）
+	// The engine remains usable after an error (no crash, no poisoned state)
 	EXPECT_TRUE(engine_->executeString("ok = True"));
 }
 
@@ -103,16 +105,16 @@ TEST_F(PythonEngineTest, GlobalsRoundTrip) {
 	EXPECT_TRUE(out.isString());
 	EXPECT_EQ(out.strVal, "hello");
 
-	// 脚本侧改 globals，C++ 侧读回
+	// Update globals from the script, then read them back on the C++ side
 	EXPECT_TRUE(engine_->executeString("greeting = greeting + ' world'"));
 	auto updated = engine_->getGlobal("greeting");
 	EXPECT_EQ(updated.strVal, "hello world");
 
-	// 不存在的 global 返回 null 而非报错
+	// A missing global returns null instead of raising an error
 	EXPECT_TRUE(engine_->getGlobal("no_such_global").isNull());
 }
 
-// ========== 函数调用（参数与返回值走完整 marshal 链路） ==========
+// ========== Function calls (arguments and return values go through the full marshal path) ==========
 
 TEST_F(PythonEngineTest, CallFunctionScalars) {
 	ASSERT_TRUE(engine_->executeString("def add(a, b):\n    return a + b\n"));
@@ -154,10 +156,11 @@ TEST_F(PythonEngineTest, CallFunctionPythonExceptionReportsError) {
 	EXPECT_FALSE(engine_->getLastError().empty());
 }
 
-// ========== 沙箱 ==========
+// ========== Sandbox ==========
 
-// 诊断+锁行为：沙箱引擎的 __builtins__ 必须是白名单 dict（getGlobal 走
-// toScriptValue：dict → Object；若还是完整 builtins 模块则得到 Null）
+// Diagnostic and behavioral lock: a sandboxed engine's __builtins__ must be a
+// whitelist dict (getGlobal goes through toScriptValue: dict -> Object; a full
+// builtins module would yield Null).
 TEST(PythonSandboxTest, SandboxedBuiltinsExposeWhitelistOnly) {
 	PythonScriptEngine engine;
 	EngineConfig cfg;
@@ -165,10 +168,10 @@ TEST(PythonSandboxTest, SandboxedBuiltinsExposeWhitelistOnly) {
 	ASSERT_TRUE(engine.initialize(cfg));
 
 	auto bi = engine.getGlobal("__builtins__");
-	ASSERT_TRUE(bi.isObject()) << "__builtins__ 不是白名单 dict——沙箱没有生效";
-	// __import__ 以受控 shim 接管而非缺失：文档与示例统一使用
-	// from wingman import <module> 惯用法，shim 仅放行 wingman（见
-	// SandboxedFromWingmanImportResolvesToGlobalTable）
+	ASSERT_TRUE(bi.isObject()) << "__builtins__ is not a whitelist dict -- sandboxing did not take effect";
+	// __import__ is replaced by a controlled shim rather than removed: docs and
+	// examples consistently use `from wingman import <module>`, and the shim only
+	// allows wingman (see SandboxedFromWingmanImportResolvesToGlobalTable).
 	EXPECT_NE(bi.get("__import__"), nullptr);
 	EXPECT_EQ(bi.get("open"), nullptr);
 	EXPECT_NE(bi.get("len"), nullptr);
@@ -181,7 +184,7 @@ TEST(PythonSandboxTest, SandboxedFromWingmanImportResolvesToGlobalTable) {
 	cfg.sandboxed = true;
 	ASSERT_TRUE(engine.initialize(cfg));
 
-	// 沙箱测试二进制无真实模块注册，挂一个最小 util 模块
+	// This sandbox test binary has no real module registrations, so attach a minimal util module
 	ModuleDescriptor mod;
 	mod.name = "util";
 	mod.functions.push_back(
@@ -195,12 +198,12 @@ TEST(PythonSandboxTest, SandboxedFromWingmanImportResolvesToGlobalTable) {
 	     "() -> int"});
 	engine.registerModule(mod);
 
-	// 惯用法 from wingman import <module>：解析到 initialize() 注入
-	// globals_ 的同一模块对象
+	// The idiom `from wingman import <module>` must resolve to the same module object
+	// injected into globals_ by initialize().
 	ASSERT_TRUE(engine.executeString("from wingman import util"));
 	ASSERT_TRUE(engine.executeString("same = util is wingman.util"));
 	EXPECT_TRUE(engine.getGlobal("same").boolVal);
-	// shim 解析后模块函数真可调用
+	// Module functions resolved through the shim must actually be callable
 	ASSERT_TRUE(engine.executeString("now = util.getTime()"));
 	EXPECT_EQ(engine.getGlobal("now").intVal, int64_t(12345));
 }
@@ -226,7 +229,7 @@ TEST(PythonSandboxTest, SandboxedImportRejectsNonWingmanModules) {
 	cfg.sandboxed = true;
 	ASSERT_TRUE(engine.initialize(cfg));
 
-	// stdlib 与任意第三方模块一律拒绝，且报错可定位模块名
+	// stdlib and any third-party modules are always rejected, with the module name in the error
 	EXPECT_FALSE(engine.executeString("import json"));
 	EXPECT_NE(engine.getLastError().find("sandbox: module not allowed: json"),
 	          std::string::npos);
@@ -241,17 +244,17 @@ TEST(PythonSandboxTest, SandboxedEngineBlocksImportAndDangerousBuiltins) {
 	cfg.sandboxed = true;
 	ASSERT_TRUE(engine.initialize(cfg));
 
-	// print/len 等白名单内建仍可用
+	// Whitelisted builtins such as print/len remain available
 	EXPECT_TRUE(engine.executeString("safe = len('abc')"));
 	auto safe = engine.getGlobal("safe");
 	EXPECT_EQ(safe.intVal, 3);
 
-	// import 被受控 shim 拒绝：非 wingman 模块显式报错
+	// import is rejected by the shim: non-wingman modules fail explicitly
 	EXPECT_FALSE(engine.executeString("import os"));
 	EXPECT_NE(engine.getLastError().find("sandbox: module not allowed: os"),
 	          std::string::npos);
 
-	// open 不在白名单
+	// open is not on the whitelist
 	EXPECT_FALSE(engine.executeString("f = open('/etc/passwd')"));
 }
 
@@ -262,8 +265,8 @@ TEST(PythonSandboxTest, SandboxedEngineCannotImportOsSoEnvUnreachable) {
 	cfg.env["WINGMAN_TEST_MARKER"] = "leaked";
 	ASSERT_TRUE(engine.initialize(cfg));
 
-	// 沙箱下 import 仅放行 wingman（其余被 shim 拒绝），env 注入分支
-	// 也被跳过，脚本侧没有任何路径摸到 os.environ
+	// In the sandbox import only allows wingman (everything else is rejected by the
+	// shim), and the env injection branch is skipped, so scripts have no path to os.environ.
 	EXPECT_FALSE(engine.executeString("import os"));
 }
 
@@ -279,46 +282,47 @@ TEST(PythonEnvTest, NonSandboxedEngineInjectsEnv) {
 	EXPECT_EQ(marker.strVal, "present");
 }
 
-// ========== 生命周期 ==========
+// ========== Lifecycle ==========
 
 TEST(PythonLifecycleTest, CallAfterShutdownIsSafeNoop) {
 	auto engine = std::make_unique<PythonScriptEngine>();
 	ASSERT_TRUE(engine->initialize(EngineConfig{}));
 	engine->shutdown();
 
-	// shutdown 后调用必须安全返回失败，而不是段错误
+	// Calls after shutdown must fail safely rather than segfault
 	EXPECT_FALSE(engine->executeString("x = 1"));
 	ScriptValue out;
 	EXPECT_FALSE(engine->callFunction("f", {}, out));
 	EXPECT_TRUE(engine->getGlobal("x").isNull());
-	engine->shutdown();  // 二次 shutdown 幂等
+	engine->shutdown();  // A second shutdown is idempotent
 }
 
-// ========== 多线程执行（ScriptManager 的真实用法） ==========
+// ========== Multi-threaded execution (as used by ScriptManager) ==========
 //
-// 诊断锚点：主线程各调用返回后 GIL 是否被释放（PyGILState_Check）
+// Diagnostic anchor: whether the GIL is released after each main-thread call (PyGILState_Check)
 TEST(PythonThreadingTest, DiagGilReleasedAfterEngineCalls) {
 	PythonScriptEngine engine;
 	ASSERT_TRUE(engine.initialize(EngineConfig{}));
 	RecordProperty("gil_after_init", PyGILState_Check() ? "HELD" : "released");
-	EXPECT_FALSE(PyGILState_Check()) << "initialize() 返回后主线程仍持有 GIL";
+	EXPECT_FALSE(PyGILState_Check()) << "main thread still holds the GIL after initialize()";
 
 	EXPECT_TRUE(engine.executeString("diag = 1"));
-	EXPECT_FALSE(PyGILState_Check()) << "executeString() 返回后主线程仍持有 GIL";
+	EXPECT_FALSE(PyGILState_Check()) << "main thread still holds the GIL after executeString()";
 }
 
 //
-// ScriptManager 在 detached std::thread 里跑 executeFile/executeString，
-// 引擎初始化却发生在主线程——pybind11 的 gil_scoped_acquire 依赖单个
-// 全局 internals.tstate，跨线程交替持锁的路径必须实测。用
-// future+wait_for 包住：死锁表现为超时红，而不是挂死整个测试进程。
+// ScriptManager runs executeFile/executeString on detached std::threads while
+// engine initialization happens on the main thread -- pybind11's gil_scoped_acquire
+// relies on a single global internals.tstate, so the cross-thread lock path must be
+// exercised. Wrap the call in future+wait_for: a deadlock shows up as a timeout
+// failure rather than hanging the whole test process.
 
 namespace {
-// 在工作线程跑 fn，等最多 timeout 秒；ready=true 表示 fn 已返回（没死锁）
+// Run fn on a worker thread and wait up to timeout seconds; ready=true means fn returned (no deadlock)
 template <typename Fn>
 bool runOnWorkerWithTimeout(Fn&& fn, std::chrono::seconds timeout) {
-	// 故意泄漏 future：std::async 的 future 析构会等线程结束，死锁场景下
-	// dtor 自己也会死锁；测试进程随后即退出，泄漏无碍
+	// Deliberately leak the future: destroying a std::async future waits for its thread,
+	// which would deadlock in a deadlock scenario; the test process exits immediately after.
 	auto* fut = new std::future<std::invoke_result_t<Fn>>(
 		std::async(std::launch::async, std::forward<Fn>(fn)));
 	return fut->wait_for(timeout) == std::future_status::ready;
@@ -328,12 +332,12 @@ bool runOnWorkerWithTimeout(Fn&& fn, std::chrono::seconds timeout) {
 TEST(PythonThreadingTest, ExecuteStringOnWorkerThreadAfterMainInit) {
 	PythonScriptEngine engine;
 	ASSERT_TRUE(engine.initialize(EngineConfig{}));
-	EXPECT_TRUE(engine.executeString("warm = 1"));  // 主线程先建好一切
+	EXPECT_TRUE(engine.executeString("warm = 1"));  // Set up everything on the main thread first
 
 	EXPECT_TRUE(runOnWorkerWithTimeout(
 		[&] { return engine.executeString("value = 6 * 7"); },
 		std::chrono::seconds(10)))
-		<< "工作线程 executeString 死锁";
+		<< "executeString deadlocked on the worker thread";
 	EXPECT_EQ(engine.getGlobal("value").intVal, 42);
 }
 
@@ -350,7 +354,7 @@ TEST(PythonThreadingTest, ExecuteFileOnWorkerThread) {
 	EXPECT_TRUE(runOnWorkerWithTimeout(
 		[&] { return engine.executeFile(path); },
 		std::chrono::seconds(10)))
-		<< "工作线程 executeFile 死锁";
+		<< "executeFile deadlocked on the worker thread";
 	EXPECT_EQ(engine.getGlobal("result").intVal, 42);
 }
 
@@ -368,7 +372,7 @@ TEST(PythonThreadingTest, CallFunctionOnWorkerThread) {
 			return ok;
 		},
 		std::chrono::seconds(10)))
-		<< "工作线程 callFunction 死锁";
+		<< "callFunction deadlocked on the worker thread";
 	EXPECT_EQ(out.intVal, 15);
 }
 

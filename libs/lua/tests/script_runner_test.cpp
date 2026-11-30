@@ -1,9 +1,9 @@
 /**
- * ScriptRunner 测试 — Android 端 Lua 执行器（docs/android-agent-design.md §5.2/§9）
+ * ScriptRunner tests - Android Lua executor (docs/android-agent-design.md §5.2/§9)
  *
- * ScriptRunner 是纯 C++ + sol2 实现（libs/androidagent/src/script_runner.cpp），
- * 不依赖 Android API：桌面与 NDK 编译同一份源码。本测试验证 Lua 执行、
- * print 重定向、wingman.sleep 协作中断与死循环 hook 兜底。
+ * ScriptRunner is a pure C++ + sol2 implementation (libs/androidagent/src/script_runner.cpp),
+ * with no Android API dependency: desktop and NDK build the same source. These tests verify Lua execution,
+ * print redirection, cooperative interruption via wingman.sleep, and the busy-loop hook fallback.
  */
 
 #include <gtest/gtest.h>
@@ -21,7 +21,7 @@ using wingman::android::ScriptRunner;
 
 namespace {
 
-// 收集输出的线程安全捕获器（用于 start() 异步路径）
+// thread-safe output collector (for the async start() path)
 class OutputCapture {
 public:
     void attach(ScriptRunner& runner) {
@@ -62,7 +62,7 @@ TEST(ScriptRunnerTest, OutputViaOutputParameter) {
                                    });
 
     ASSERT_TRUE(ok);
-    // 2 行 print + 1 行结束标记（"[id] finished"，Android 端同样回传）
+    // 2 print lines + 1 completion marker ("[id] finished", also returned by the Android side)
     ASSERT_EQ(lines.size(), 3u);
     EXPECT_EQ(lines[0], "hello\tandroid");
     EXPECT_EQ(lines[1], "42");
@@ -75,7 +75,7 @@ TEST(ScriptRunnerTest, WingmanLogAndSleepAvailable) {
     std::mutex mutex;
     std::atomic<bool> stop{false};
 
-    // os.clock() 是 CPU 时间（sleep 期间不增长），墙钟在 C++ 侧度量
+    // os.clock() is CPU time (does not advance during sleep); wall clock is measured on the C++ side
     const auto t0 = std::chrono::steady_clock::now();
     const bool ok = runner.runSync(
         "t1",
@@ -123,7 +123,7 @@ TEST(ScriptRunnerTest, StopBreaksLongSleep) {
     std::atomic<bool> stop{false};
     const auto t0 = std::chrono::steady_clock::now();
 
-    // 5 秒睡眠在停止标志置位后应 ~150ms 内中断（50ms 片 + 调度余量）
+    // a 5-second sleep should be interrupted within ~150ms after the stop flag is set (50ms slice + scheduling margin)
     std::thread killer([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         stop.store(true);
@@ -143,7 +143,7 @@ TEST(ScriptRunnerTest, HookBreaksBusyLoop) {
     std::atomic<bool> stop{false};
     const auto t0 = std::chrono::steady_clock::now();
 
-    // 无 sleep 的死循环：由指令计数 hook 强制中断
+    // a busy loop without sleep: forced interruption by the instruction-count hook
     std::thread killer([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         stop.store(true);
