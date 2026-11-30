@@ -42,8 +42,8 @@ func doTokenJSON(r *gin.Engine, method, path string, body any) *httptest.Respons
 	return w
 }
 
-// TestAgentTokenCreateReturnsPlaintextOnce 签发响应含明文（wt_ 前缀），
-// 列表与记录不再携带；审计落 agenttoken.create。
+// TestAgentTokenCreateReturnsPlaintextOnce the issuance response carries the plaintext
+// (wt_ prefix); the list and record no longer do; audit lands as agenttoken.create.
 func TestAgentTokenCreateReturnsPlaintextOnce(t *testing.T) {
 	r, store, db := setupTokenRouter(t)
 
@@ -75,19 +75,19 @@ func TestAgentTokenCreateReturnsPlaintextOnce(t *testing.T) {
 		t.Fatalf("record JSON must not leak hash: %s", recEncoded)
 	}
 
-	// 明文可用（绑定 agent 校验通过）
+	// Plaintext is usable (bound-agent verification passes)
 	if _, ok := store.Verify(resp.Data.Token, "agent-pixel-8"); !ok {
 		t.Fatalf("issued token should verify")
 	}
 
-	// 列表不带明文/哈希
+	// List carries no plaintext/hash
 	w = doTokenJSON(r, http.MethodGet, "/api/agent-tokens", nil)
 	body := w.Body.String()
 	if strings.Contains(body, resp.Data.Token) || strings.Contains(body, "tokenHash") {
 		t.Fatalf("list must not leak plaintext or hash: %s", body)
 	}
 
-	// 审计
+	// Audit
 	var n int64
 	db.Model(&models.AuditLog{}).Where("kind = ?", "agenttoken.create").Count(&n)
 	if n != 1 {
@@ -95,7 +95,7 @@ func TestAgentTokenCreateReturnsPlaintextOnce(t *testing.T) {
 	}
 }
 
-// TestAgentTokenCreateRequiresLabel 空 label 拒绝。
+// TestAgentTokenCreateRequiresLabel empty label is rejected.
 func TestAgentTokenCreateRequiresLabel(t *testing.T) {
 	r, _, _ := setupTokenRouter(t)
 	w := doTokenJSON(r, http.MethodPost, "/api/agent-tokens", map[string]any{"label": "   "})
@@ -104,7 +104,7 @@ func TestAgentTokenCreateRequiresLabel(t *testing.T) {
 	}
 }
 
-// TestAgentTokenRevokeIdempotentAndAudited 吊销立即生效、幂等、审计一次。
+// TestAgentTokenRevokeIdempotentAndAudited revocation takes effect immediately, is idempotent, and is audited once.
 func TestAgentTokenRevokeIdempotentAndAudited(t *testing.T) {
 	r, store, db := setupTokenRouter(t)
 
@@ -130,7 +130,7 @@ func TestAgentTokenRevokeIdempotentAndAudited(t *testing.T) {
 		t.Fatalf("revoked token should not verify")
 	}
 
-	// 幂等：二次吊销 success:true、revoked:false
+	// Idempotent: second revoke returns success:true, revoked:false
 	w = doTokenJSON(r, http.MethodDelete, fmt.Sprintf("/api/agent-tokens/%d", resp.Data.Record.ID), nil)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"revoked":false`) {
 		t.Fatalf("second revoke should be idempotent success, got %d %s", w.Code, w.Body.String())
@@ -143,7 +143,7 @@ func TestAgentTokenRevokeIdempotentAndAudited(t *testing.T) {
 	}
 }
 
-// TestAgentTokenRevokeInvalidID 非法 id 拒绝。
+// TestAgentTokenRevokeInvalidID invalid id is rejected.
 func TestAgentTokenRevokeInvalidID(t *testing.T) {
 	r, _, _ := setupTokenRouter(t)
 	w := doTokenJSON(r, http.MethodDelete, "/api/agent-tokens/abc", nil)

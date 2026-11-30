@@ -1,19 +1,23 @@
-// scripts/android-restricted-settings.sh 的契约测试（假 adb 驱动）。
+// Contract tests for scripts/android-restricted-settings.sh (driven by a fake adb).
 //
-// 脚本是「部署期一次性预授权」的人工入口，没有契约测试就没有回归护栏：
-// 某次改脚本把「无设备（环境未就绪）」判成 FAIL、或 appops 取值解析坏了、
-// 或 allow 忘了复核幂等，都要等到有人在真机上手跑才发现——而真机+USB 调试
-// 的组合日常根本不具备。
+// The script is the manual entry point for one-time deploy-time pre-authorization; without
+// contract tests there is no regression guard: if a change misjudges "no device (environment
+// not ready)" as FAIL, breaks the appops value parsing, or forgets to re-check allow
+// idempotency, it would only surface when someone runs it on a real device -- a real
+// device + USB debugging setup that is simply not available day to day.
 //
-// 这里用**假 adb**（由状态文件驱动）把脚本的全部路径跑一遍，不碰真设备：
-//   - 无 adb / 无已授权设备 → SKIP(2)（环境未就绪，绝不与「检查不通过」混同）
-//   - API < 33              → PASS(0)（不受限设置约束）
-//   - 包未装                → FAIL(1)（部署前提不满足，可行动）
-//   - 未预授权 / 已预授权    → FAIL(1) / PASS(0)
-//   - allow 幂等 + 下发命令形状、revoke 后 check 转 FAIL、status 输出
+// Here a **fake adb** (driven by state files) exercises every path of the script without
+// touching a real device:
+//   - no adb / no authorized device -> SKIP(2) (environment not ready; never conflated
+//     with "check failed")
+//   - API < 33                       -> PASS(0) (restricted-settings constraint not applicable)
+//   - package not installed          -> FAIL(1) (deploy precondition unmet; actionable)
+//   - not pre-authorized / pre-authorized -> FAIL(1) / PASS(0)
+//   - allow idempotency + issued command shape, check flips to FAIL after revoke, status output
 //
-// 假 adb 的 shell 子命令输出带 CRLF（对齐真 adb 的 pty 行尾），get-state 是
-// 宿主侧命令只输出 LF——脚本里的 `tr -d '\r'` 因此被真实执行而非形同虚设。
+// The fake adb's shell subcommand output carries CRLF (matching real adb's pty line endings)
+// while get-state, a host-side command, emits LF only -- so the script's `tr -d '\r'` is
+// genuinely exercised rather than being a no-op.
 
 package integration
 
@@ -30,8 +34,9 @@ func androidScriptPath(t *testing.T) string {
 	return filepath.Join(repoRoot(t), "scripts", "android-restricted-settings.sh")
 }
 
-// runAndroidScript 在净化 PATH 下跑 android-restricted-settings.sh（无 adb，
-// 确定性触发 SKIP 分支）；extraEnv 里的 PATH= 覆盖净化 PATH 用于注入假 adb。
+// runAndroidScript runs android-restricted-settings.sh under a sanitized PATH (no adb,
+// deterministically hitting the SKIP branch); a PATH= entry in extraEnv overrides the
+// sanitized PATH to inject the fake adb.
 func runAndroidScript(t *testing.T, env []string, args ...string) scriptRun {
 	t.Helper()
 	path := noEnginePATH(t)
@@ -56,8 +61,8 @@ func runAndroidScript(t *testing.T, env []string, args ...string) scriptRun {
 	return scriptRun{code: code, stdout: out.String(), stderr: errBuf.String()}
 }
 
-// fakeAdbState 描述假设备的状态：设备在位、已装的包名（空=未装）、
-// API level、ACCESS_RESTRICTED_SETTINGS 当前值。
+// fakeAdbState describes the fake device state: device present, installed package name
+// (empty = not installed), API level, current ACCESS_RESTRICTED_SETTINGS value.
 type fakeAdbState struct {
 	device       bool
 	installedPkg string
@@ -65,8 +70,9 @@ type fakeAdbState struct {
 	appops       string
 }
 
-// fakeAdbEnv 造一个含假 adb 的 PATH 目录（叠加净化 coreutils）与状态文件目录。
-// 返回注入用 env 与状态目录（其下 calls 文件记录每次 adb 调用的参数，供断言）。
+// fakeAdbEnv builds a PATH directory containing the fake adb (layered over sanitized
+// coreutils) plus a state-file directory. Returns the env for injection and the state
+// directory (its calls file records each adb invocation's args, for assertions).
 func fakeAdbEnv(t *testing.T, st fakeAdbState) (env []string, dir string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -89,7 +95,7 @@ func fakeAdbEnv(t *testing.T, st fakeAdbState) (env []string, dir string) {
 	if st.appops != "" {
 		writeFile("appops", st.appops)
 	}
-	// 参数形状对齐脚本的调用点：get-state / shell pm path PKG /
+	// Argument shapes mirror the script's call sites: get-state / shell pm path PKG /
 	// shell getprop ro.build.version.sdk / shell appops {get,set} PKG OP [MODE]
 	fake := "#!/usr/bin/env bash\n" +
 		"dir=\"${FAKE_ADB_DIR:?FAKE_ADB_DIR not set}\"\n" +
@@ -132,7 +138,7 @@ func fakeAdbEnv(t *testing.T, st fakeAdbState) (env []string, dir string) {
 	return []string{"PATH=" + bin, "FAKE_ADB_DIR=" + dir}, dir
 }
 
-// fakeAdbCalls 读假 adb 的调用记录。
+// fakeAdbCalls reads the fake adb's invocation log.
 func fakeAdbCalls(t *testing.T, dir string) []string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(dir, "calls"))
@@ -144,8 +150,9 @@ func fakeAdbCalls(t *testing.T, dir string) []string {
 
 const androidDefaultPkg = "com.wingman.agent"
 
-// TestAndroidRestrictedScriptSkipsWithoutAdb 三态之一：无 adb 属「环境未就绪」
-// → SKIP(2)，且必须给出无 adb 时的替代路径（手册手动允许），不能只报错。
+// TestAndroidRestrictedScriptSkipsWithoutAdb is one of the three states: no adb counts as
+// "environment not ready" -> SKIP(2), and the alternate path for missing adb (manual allow
+// in the guide) must be given; a bare error is not enough.
 func TestAndroidRestrictedScriptSkipsWithoutAdb(t *testing.T) {
 	for _, action := range []string{"check", "allow", "revoke", "status"} {
 		t.Run(action, func(t *testing.T) {
@@ -154,17 +161,18 @@ func TestAndroidRestrictedScriptSkipsWithoutAdb(t *testing.T) {
 				t.Fatalf("%s: exit=%d want 2 (SKIP)\n%s", action, got.code, got.output())
 			}
 			if !strings.Contains(got.output(), "SKIP") {
-				t.Errorf("%s: 缺 SKIP 标记:\n%s", action, got.output())
+				t.Errorf("%s: missing SKIP marker:\n%s", action, got.output())
 			}
 			if !strings.Contains(got.output(), "docs/guides/android-restricted-settings.md") {
-				t.Errorf("%s: 缺无 adb 时的手动路径指引:\n%s", action, got.output())
+				t.Errorf("%s: missing manual-path guidance for the no-adb case:\n%s", action, got.output())
 			}
 		})
 	}
 }
 
-// TestAndroidRestrictedScriptSkipsWithoutDevice adb 在位但无已授权设备同样判
-// SKIP(2)——「没跑成」不算失败；四个动作共用 require_device，一并通过。
+// TestAndroidRestrictedScriptSkipsWithoutDevice: adb present but no authorized device is
+// likewise SKIP(2) -- "did not run" is not a failure; all four actions share require_device
+// and pass together.
 func TestAndroidRestrictedScriptSkipsWithoutDevice(t *testing.T) {
 	env, _ := fakeAdbEnv(t, fakeAdbState{device: false, sdk: "34"})
 	for _, action := range []string{"check", "allow", "revoke", "status"} {
@@ -174,14 +182,15 @@ func TestAndroidRestrictedScriptSkipsWithoutDevice(t *testing.T) {
 				t.Fatalf("%s: exit=%d want 2 (SKIP)\n%s", action, got.code, got.output())
 			}
 			if !strings.Contains(got.output(), "no authorized device") {
-				t.Errorf("%s: 应说明是设备缺位而非检查不通过:\n%s", action, got.output())
+				t.Errorf("%s: should state that the device is missing rather than the check failing:\n%s", action, got.output())
 			}
 		})
 	}
 }
 
-// TestAndroidRestrictedCheckPassesBelowApi33 API < 33 的设备不受限设置约束，
-// check 应直接 PASS——否则会在 Android 12- 上报误导性的 FAIL。
+// TestAndroidRestrictedCheckPassesBelowApi33: devices below API 33 are not subject to the
+// restricted-settings constraint; check should PASS outright -- otherwise Android 12- gets
+// a misleading FAIL.
 func TestAndroidRestrictedCheckPassesBelowApi33(t *testing.T) {
 	env, _ := fakeAdbEnv(t, fakeAdbState{device: true, installedPkg: androidDefaultPkg, sdk: "31", appops: "default"})
 	got := runAndroidScript(t, env, "check")
@@ -189,12 +198,12 @@ func TestAndroidRestrictedCheckPassesBelowApi33(t *testing.T) {
 		t.Fatalf("exit=%d want 0\n%s", got.code, got.output())
 	}
 	if !strings.Contains(got.output(), "31") || !strings.Contains(got.output(), "not subject to restricted settings") {
-		t.Errorf("应报 API 31 不受限设置约束:\n%s", got.output())
+		t.Errorf("should report API 31 as not subject to restricted settings:\n%s", got.output())
 	}
 }
 
-// TestAndroidRestrictedCheckFailsWhenPackageMissing 包未装是部署前提不满足
-// → FAIL(1)，且信息必须可行动（先装 APK）。
+// TestAndroidRestrictedCheckFailsWhenPackageMissing: package not installed means the deploy
+// precondition is unmet -> FAIL(1), and the message must be actionable (install the APK first).
 func TestAndroidRestrictedCheckFailsWhenPackageMissing(t *testing.T) {
 	env, _ := fakeAdbEnv(t, fakeAdbState{device: true, sdk: "34"})
 	got := runAndroidScript(t, env, "check")
@@ -202,12 +211,13 @@ func TestAndroidRestrictedCheckFailsWhenPackageMissing(t *testing.T) {
 		t.Fatalf("exit=%d want 1\n%s", got.code, got.output())
 	}
 	if !strings.Contains(got.output(), "not installed") || !strings.Contains(got.output(), androidDefaultPkg) {
-		t.Errorf("应报包未装且带包名:\n%s", got.output())
+		t.Errorf("should report the package as not installed and include the package name:\n%s", got.output())
 	}
 }
 
-// TestAndroidRestrictedCheckFailsWhenNotPreauthorized Android 13+ 未预授权是
-// 真失败 → FAIL(1)，并给出修复指引（allow 子命令 / 手动允许）。
+// TestAndroidRestrictedCheckFailsWhenNotPreauthorized: on Android 13+ a missing
+// pre-authorization is a real failure -> FAIL(1), with remediation guidance (allow
+// subcommand / manual allow).
 func TestAndroidRestrictedCheckFailsWhenNotPreauthorized(t *testing.T) {
 	env, _ := fakeAdbEnv(t, fakeAdbState{device: true, installedPkg: androidDefaultPkg, sdk: "34", appops: "default"})
 	got := runAndroidScript(t, env, "check")
@@ -215,15 +225,15 @@ func TestAndroidRestrictedCheckFailsWhenNotPreauthorized(t *testing.T) {
 		t.Fatalf("exit=%d want 1\n%s", got.code, got.output())
 	}
 	if !strings.Contains(got.output(), "FAIL") {
-		t.Errorf("缺 FAIL 标记:\n%s", got.output())
+		t.Errorf("missing FAIL marker:\n%s", got.output())
 	}
 	if !strings.Contains(got.output(), "android-restricted-settings.sh allow") ||
 		!strings.Contains(got.output(), "allow manually") {
-		t.Errorf("应同时给出脚本修复与手动两条路径:\n%s", got.output())
+		t.Errorf("should give both the script fix and the manual path:\n%s", got.output())
 	}
 }
 
-// TestAndroidRestrictedCheckPassesWhenAllowed 已预授权（allow）→ PASS(0)。
+// TestAndroidRestrictedCheckPassesWhenAllowed: pre-authorized (allow) -> PASS(0).
 func TestAndroidRestrictedCheckPassesWhenAllowed(t *testing.T) {
 	env, _ := fakeAdbEnv(t, fakeAdbState{device: true, installedPkg: androidDefaultPkg, sdk: "34", appops: "allow"})
 	got := runAndroidScript(t, env, "check")
@@ -231,12 +241,12 @@ func TestAndroidRestrictedCheckPassesWhenAllowed(t *testing.T) {
 		t.Fatalf("exit=%d want 0\n%s", got.code, got.output())
 	}
 	if !strings.Contains(got.output(), "PASS") {
-		t.Errorf("缺 PASS 标记:\n%s", got.output())
+		t.Errorf("missing PASS marker:\n%s", got.output())
 	}
 }
 
-// TestAndroidRestrictedAllowIsIdempotent allow 必须下发正确的 appops 命令、
-// 复核通过后 PASS，且重复执行仍 PASS（幂等）。
+// TestAndroidRestrictedAllowIsIdempotent: allow must issue the correct appops command, PASS
+// after re-checking, and still PASS when run again (idempotency).
 func TestAndroidRestrictedAllowIsIdempotent(t *testing.T) {
 	env, dir := fakeAdbEnv(t, fakeAdbState{device: true, installedPkg: androidDefaultPkg, sdk: "34", appops: "default"})
 	got := runAndroidScript(t, env, "allow")
@@ -251,20 +261,20 @@ func TestAndroidRestrictedAllowIsIdempotent(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("adb 调用缺 %q:\n%v", want, fakeAdbCalls(t, dir))
+		t.Errorf("adb calls missing %q:\n%v", want, fakeAdbCalls(t, dir))
 	}
-	// 幂等：已 allow 的设备再 allow 仍 PASS
+	// Idempotency: allowing an already-allowed device still PASSes
 	if got := runAndroidScript(t, env, "allow"); got.code != 0 {
-		t.Fatalf("allow(幂等二跑): exit=%d want 0\n%s", got.code, got.output())
+		t.Fatalf("allow (idempotent second run): exit=%d want 0\n%s", got.code, got.output())
 	}
-	// 复核通过后 check 也应 PASS（状态文件已被假 adb 的 set 更新）
+	// check should also PASS once re-checked (the state file was updated by the fake adb's set)
 	if got := runAndroidScript(t, env, "check"); got.code != 0 {
 		t.Fatalf("check after allow: exit=%d want 0\n%s", got.code, got.output())
 	}
 }
 
-// TestAndroidRestrictedAllowHonorsPackageOverride WINGMAN_ANDROID_PKG 必须贯穿
-// 全部 adb 命令（多包名部署场景）。
+// TestAndroidRestrictedAllowHonorsPackageOverride: WINGMAN_ANDROID_PKG must thread through
+// every adb command (multi-package-name deployment scenario).
 func TestAndroidRestrictedAllowHonorsPackageOverride(t *testing.T) {
 	const other = "com.example.wingman2"
 	env, dir := fakeAdbEnv(t, fakeAdbState{device: true, installedPkg: other, sdk: "34", appops: "default"})
@@ -280,12 +290,12 @@ func TestAndroidRestrictedAllowHonorsPackageOverride(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("adb 调用缺 %q:\n%v", want, fakeAdbCalls(t, dir))
+		t.Errorf("adb calls missing %q:\n%v", want, fakeAdbCalls(t, dir))
 	}
 }
 
-// TestAndroidRestrictedRevokeThenCheckFails revoke 还原 default 后，check 必须
-// 转回 FAIL——证明 revoke 真的改了设备状态而非空喊 PASS。
+// TestAndroidRestrictedRevokeThenCheckFails: after revoke restores default, check must flip
+// back to FAIL -- proving revoke actually changed device state instead of PASSing vacuously.
 func TestAndroidRestrictedRevokeThenCheckFails(t *testing.T) {
 	env, _ := fakeAdbEnv(t, fakeAdbState{device: true, installedPkg: androidDefaultPkg, sdk: "34", appops: "allow"})
 	if got := runAndroidScript(t, env, "revoke"); got.code != 0 {
@@ -296,12 +306,12 @@ func TestAndroidRestrictedRevokeThenCheckFails(t *testing.T) {
 		t.Fatalf("check after revoke: exit=%d want 1\n%s", got.code, got.output())
 	}
 	if !strings.Contains(got.output(), "FAIL") {
-		t.Errorf("revoke 后 check 应 FAIL:\n%s", got.output())
+		t.Errorf("check should FAIL after revoke:\n%s", got.output())
 	}
 }
 
-// TestAndroidRestrictedStatusPrintsState status 打印包名/API/受限设置三项，
-// 不做判定（exit 0）；缺设备时与其他动作一样 SKIP(2)。
+// TestAndroidRestrictedStatusPrintsState: status prints package/API/restricted-settings
+// without judging (exit 0); with no device it SKIPs(2) like the other actions.
 func TestAndroidRestrictedStatusPrintsState(t *testing.T) {
 	env, _ := fakeAdbEnv(t, fakeAdbState{device: true, installedPkg: androidDefaultPkg, sdk: "34", appops: "allow"})
 	got := runAndroidScript(t, env, "status")
@@ -310,29 +320,29 @@ func TestAndroidRestrictedStatusPrintsState(t *testing.T) {
 	}
 	for _, want := range []string{androidDefaultPkg, "API level", "34", "allow"} {
 		if !strings.Contains(got.output(), want) {
-			t.Errorf("status 缺 %q:\n%s", want, got.output())
+			t.Errorf("status missing %q:\n%s", want, got.output())
 		}
 	}
 }
 
-// TestAndroidRestrictedScriptUsage 未知子命令 → exit 2 + 用法列出四个子命令；
-// --help 是显式求助 → exit 0。
+// TestAndroidRestrictedScriptUsage: unknown subcommand -> exit 2 with usage listing the four
+// subcommands; --help is an explicit help request -> exit 0.
 func TestAndroidRestrictedScriptUsage(t *testing.T) {
 	got := runAndroidScript(t, nil, "frobnicate")
 	if got.code != 2 {
 		t.Fatalf("exit=%d want 2\n%s", got.code, got.output())
 	}
 	if !strings.Contains(got.output(), "unknown subcommand") {
-		t.Errorf("应报未知子命令:\n%s", got.output())
+		t.Errorf("should report an unknown subcommand:\n%s", got.output())
 	}
 	for _, sub := range []string{"check", "allow", "revoke", "status"} {
 		if !strings.Contains(got.output(), sub) {
-			t.Errorf("用法未列 %s:\n%s", sub, got.output())
+			t.Errorf("usage does not list %s:\n%s", sub, got.output())
 		}
 	}
 	if got := runAndroidScript(t, nil, "--help"); got.code != 0 {
 		t.Fatalf("--help exit=%d want 0\n%s", got.code, got.output())
 	} else if !strings.Contains(got.output(), "android-restricted-settings.sh") {
-		t.Errorf("--help 应回显用法:\n%s", got.output())
+		t.Errorf("--help should echo usage:\n%s", got.output())
 	}
 }

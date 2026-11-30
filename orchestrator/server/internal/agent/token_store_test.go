@@ -131,7 +131,7 @@ func TestTokenStoreAnyExistsFailClosed(t *testing.T) {
 	if ok, _ := store.AnyExists(); !ok {
 		t.Fatalf("issued records should enable DB source")
 	}
-	// 吊销全部记录后 DB 源必须保持启用（fail-closed，防「吊销即开门」）
+	// After revoking all records the DB source must stay enabled (fail-closed, prevents "revoke opens the door")
 	_, _ = store.Revoke(1)
 	_, _ = store.Revoke(2)
 	if ok, _ := store.AnyExists(); !ok {

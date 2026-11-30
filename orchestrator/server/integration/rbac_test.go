@@ -11,8 +11,9 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// TestRBACAgentOperationPermissions 验证真实中间件链下的权限矩阵：
-// JWT 认证 → 角色/权限解析（admin 通配、operator 细粒度、viewer 只读）→ Agent 操作。
+// TestRBACAgentOperationPermissions verifies the permission matrix under the real middleware
+// chain: JWT auth -> role/permission resolution (admin wildcard, operator fine-grained,
+// viewer read-only) -> agent operations.
 func TestRBACAgentOperationPermissions(t *testing.T) {
 	env := newTestEnv(t)
 	admin := env.login(t, "admin")
@@ -22,7 +23,7 @@ func TestRBACAgentOperationPermissions(t *testing.T) {
 	a := newSimAgent(t, env.agentAddr, "it-rbac-agent", "rbac-host", nil)
 	env.waitForAgentStatus(t, admin, "it-rbac-agent", "online")
 
-	// run_script 下发时 server 会读取脚本内容（content 内联），先落盘
+	// When dispatching run_script the server reads the script content (content inlined), so write it to disk first
 	if err := os.WriteFile(filepath.Join(env.scriptsDir, "rbac.lua"),
 		[]byte("print('rbac')"), 0o644); err != nil {
 		t.Fatalf("write rbac.lua: %v", err)
@@ -38,37 +39,37 @@ func TestRBACAgentOperationPermissions(t *testing.T) {
 		body   any
 		want   int
 	}{
-		// 认证层：无 token → 401
-		{"无 token 查看 agent 列表", "GET", "/api/agents", "", nil, http.StatusUnauthorized},
-		{"畸形 token 查看 agent 列表", "GET", "/api/agents", "garbage.token.sig", nil, http.StatusUnauthorized},
+		// Auth layer: no token -> 401
+		{"list agents without a token", "GET", "/api/agents", "", nil, http.StatusUnauthorized},
+		{"list agents with a malformed token", "GET", "/api/agents", "garbage.token.sig", nil, http.StatusUnauthorized},
 
-		// 只读层：所有登录用户
-		{"viewer 查看 agent 列表", "GET", "/api/agents", viewer, nil, http.StatusOK},
-		{"viewer 查看单个 agent", "GET", "/api/agents/it-rbac-agent", viewer, nil, http.StatusOK},
-		{"viewer 查看脚本列表", "GET", "/api/scripts", viewer, nil, http.StatusOK},
-		{"operator 查看 agent 列表", "GET", "/api/agents", operator, nil, http.StatusOK},
+		// Read-only tier: every logged-in user
+		{"viewer lists agents", "GET", "/api/agents", viewer, nil, http.StatusOK},
+		{"viewer views a single agent", "GET", "/api/agents/it-rbac-agent", viewer, nil, http.StatusOK},
+		{"viewer lists scripts", "GET", "/api/scripts", viewer, nil, http.StatusOK},
+		{"operator lists agents", "GET", "/api/agents", operator, nil, http.StatusOK},
 
-		// agents:manage：viewer 无 → 403；operator 有 → 200
-		{"viewer 关闭 agent → 403", "POST", "/api/agents/it-rbac-agent/shutdown", viewer, nil, http.StatusForbidden},
-		{"viewer 设置 agent 标签 → 403", "PUT", "/api/agents/it-rbac-agent/tags", viewer, map[string]any{"tags": []string{"x"}}, http.StatusForbidden},
+		// agents:manage: viewer lacks it -> 403; operator has it -> 200
+		{"viewer shuts down an agent -> 403", "POST", "/api/agents/it-rbac-agent/shutdown", viewer, nil, http.StatusForbidden},
+		{"viewer sets agent tags -> 403", "PUT", "/api/agents/it-rbac-agent/tags", viewer, map[string]any{"tags": []string{"x"}}, http.StatusForbidden},
 
-		// scripts:run：viewer 无 → 403；operator 有 → 200（agent 在线）
-		{"viewer 运行脚本 → 403", "POST", "/api/scripts/run", viewer, map[string]any{"path": "rbac.lua"}, http.StatusForbidden},
-		{"operator 运行脚本", "POST", "/api/scripts/run", operator, map[string]any{"path": "rbac.lua"}, http.StatusOK},
+		// scripts:run: viewer lacks it -> 403; operator has it -> 200 (agent online)
+		{"viewer runs a script -> 403", "POST", "/api/scripts/run", viewer, map[string]any{"path": "rbac.lua"}, http.StatusForbidden},
+		{"operator runs a script", "POST", "/api/scripts/run", operator, map[string]any{"path": "rbac.lua"}, http.StatusOK},
 
-		// workflows:run：viewer 无 → 403；operator 有 → 200
-		{"viewer 提交工作流 → 403", "POST", "/api/workflows", viewer, map[string]any{"name": "v", "steps": validSteps}, http.StatusForbidden},
-		{"operator 提交工作流", "POST", "/api/workflows", operator, map[string]any{"name": "op", "steps": validSteps}, http.StatusOK},
+		// workflows:run: viewer lacks it -> 403; operator has it -> 200
+		{"viewer submits a workflow -> 403", "POST", "/api/workflows", viewer, map[string]any{"name": "v", "steps": validSteps}, http.StatusForbidden},
+		{"operator submits a workflow", "POST", "/api/workflows", operator, map[string]any{"name": "op", "steps": validSteps}, http.StatusOK},
 
-		// scripts:edit：viewer 无 → 403
-		{"viewer 创建脚本 → 403", "POST", "/api/scripts", viewer, map[string]any{"name": "v.lua"}, http.StatusForbidden},
+		// scripts:edit: viewer lacks it -> 403
+		{"viewer creates a script -> 403", "POST", "/api/scripts", viewer, map[string]any{"name": "v.lua"}, http.StatusForbidden},
 
-		// /api/v1 写接口为 RoleRequired(admin)：operator 也被拒
+		// /api/v1 write endpoints are RoleRequired(admin): even operator is rejected
 		{"operator POST /api/v1/screenshot → 403", "POST", "/api/v1/screenshot", operator, map[string]any{"image": "eA=="}, http.StatusForbidden},
 		{"admin POST /api/v1/screenshot", "POST", "/api/v1/screenshot", admin, map[string]any{"image": "eA==", "width": 1, "height": 1}, http.StatusOK},
 
-		// agents:manage 收尾：operator 关闭 agent（放在最后，agent 将转 offline）
-		{"operator 关闭 agent", "POST", "/api/agents/it-rbac-agent/shutdown", operator, nil, http.StatusOK},
+		// agents:manage wrap-up: operator shuts down the agent (last, since the agent will go offline)
+		{"operator shuts down the agent", "POST", "/api/agents/it-rbac-agent/shutdown", operator, nil, http.StatusOK},
 	}
 	for _, tc := range cases {
 		res := env.do(t, tc.method, tc.path, tc.token, tc.body)
@@ -77,25 +78,25 @@ func TestRBACAgentOperationPermissions(t *testing.T) {
 		}
 	}
 
-	// shutdown 与 run_script 命令真实到达 agent
+	// The shutdown and run_script commands really reached the agent
 	cmds := a.waitForCommands(t, "system.shutdown", 1, 3*time.Second)
 	if cmds[0].Method != "system.shutdown" {
-		t.Errorf("shutdown 命令方法名: got %q", cmds[0].Method)
+		t.Errorf("shutdown command method name: got %q", cmds[0].Method)
 	}
 	a.waitForCommands(t, "run_script", 1, 3*time.Second)
 
-	// operator 的 shutdown 生效后：agent offline（写审计 + 状态联动）
+	// After operator's shutdown takes effect: agent offline (audit written + status linkage)
 	env.waitForAgentStatus(t, admin, "it-rbac-agent", "offline")
 
-	// 被禁用用户无法登录
+	// A disabled user cannot log in
 	env.loginWith(t, "ghostop", http.StatusForbidden)
 
-	// WebSocket 无有效 token：握手被拒（HTTP 401）
+	// WebSocket without a valid token: handshake rejected (HTTP 401)
 	wsURL := strings.Replace(env.httpSrv.URL, "http://", "ws://", 1) + "/ws"
 	_, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	if err == nil {
-		t.Error("无 token 的 WS 握手应失败")
+		t.Error("WS handshake without a token should fail")
 	} else if resp == nil || resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("无 token WS 握手状态: got %v want 401", resp)
+		t.Errorf("WS handshake status without a token: got %v want 401", resp)
 	}
 }

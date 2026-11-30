@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// fakeConn 满足 AgentConn 接口，用于注册表测试。
+// fakeConn satisfies the AgentConn interface for registry tests.
 type fakeConn struct{ id string }
 
 func (f *fakeConn) SendCommand(method string, data map[string]any) (map[string]any, error) {
@@ -21,7 +21,7 @@ func TestRegistryRegisterPreservesResourcesOnReRegister(t *testing.T) {
 	reg.Register("a1", "host1", "10.0.0.1", nil)
 	reg.UpdateStatus("a1", "busy", ResourceStats{CPU: CPUStats{Usage: 88}})
 
-	// 重复注册应保留既有资源数据
+	// Re-registration should preserve existing resource data
 	reg.Register("a1", "host-new", "10.0.0.9", nil)
 	info, ok := reg.Get("a1")
 	if !ok {
@@ -47,7 +47,7 @@ func TestRegistryRegisterWithClientConn(t *testing.T) {
 	if !ok || got == nil {
 		t.Fatal("client conn should be stored")
 	}
-	// 非 AgentConn 类型的 conn 不应被保存
+	// A conn that is not an AgentConn should not be stored
 	reg.Register("a2", "host2", "10.0.0.2", "not-a-conn")
 	if _, ok := reg.GetClient("a2"); ok {
 		t.Error("non-AgentConn should not be stored as client")
@@ -64,7 +64,7 @@ func TestRegistryUnregister(t *testing.T) {
 		t.Errorf("unregistered agent should be offline, got %s", info.Status)
 	}
 
-	// 注销未知 agent 不应 panic
+	// Unregistering an unknown agent should not panic
 	reg.Unregister("ghost")
 }
 
@@ -78,7 +78,7 @@ func TestRegistrySetClientVariants(t *testing.T) {
 		t.Fatal("SetClient should store the conn")
 	}
 
-	// 未知 agent / 非 AgentConn 类型
+	// Unknown agent / non-AgentConn type
 	reg.SetClient("ghost", conn)
 	reg.SetClient("a1", 12345)
 }
@@ -99,7 +99,7 @@ func TestRegistryUpdateStatusVariants(t *testing.T) {
 	reg, _ := newTestRegistry(t)
 	reg.Register("a1", "host1", "10.0.0.1", nil)
 
-	// 空 status 保持不变；resources 为 map 也能解析
+	// Empty status keeps the current one; map-shaped resources also parse
 	reg.UpdateStatus("a1", "", map[string]any{
 		"cpu": map[string]any{"usage": 12.5, "cores": 4, "model": "m1"},
 	})
@@ -111,20 +111,20 @@ func TestRegistryUpdateStatusVariants(t *testing.T) {
 		t.Errorf("map resources not parsed: %+v", info.Resources)
 	}
 
-	// 不可序列化的 resources 被忽略
+	// Non-serializable resources are ignored
 	reg.UpdateStatus("a1", "idle", make(chan int))
 	info, _ = reg.Get("a1")
 	if info.Status != StatusIdle {
 		t.Errorf("status should still update, got %s", info.Status)
 	}
 
-	// 未知 agent 静默忽略
+	// Unknown agent is silently ignored
 	reg.UpdateStatus("ghost", "online", nil)
 }
 
 func TestRegistryUpdateHeartbeatUnknownAgent(t *testing.T) {
 	reg, _ := newTestRegistry(t)
-	reg.UpdateHeartbeat("ghost") // 不应 panic
+	reg.UpdateHeartbeat("ghost") // should not panic
 }
 
 func TestRegistryListReturnsCopies(t *testing.T) {
@@ -165,7 +165,7 @@ func TestRegistryStartHeartbeatCheckStops(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("StartHeartbeatCheck did not stop")
 	}
-	// 重复 Stop 幂等
+	// Repeated Stop is idempotent
 	reg.Stop()
 }
 

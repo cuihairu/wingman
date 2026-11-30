@@ -7,13 +7,13 @@ import (
 	"github.com/cuihaitao/wingman/orchestrator/server/internal/models"
 )
 
-// CapabilityStore 的持久化 roundtrip：Save → Load 应还原；空集清除语义
-// （"[]"）应可 roundtrip；无记录返回 (nil, false)。
+// CapabilityStore persistence roundtrip: Save → Load should restore; the
+// empty-set clear semantics ("[]") should roundtrip; no record returns (nil, false).
 func TestAgentCapabilityStoreRoundtrip(t *testing.T) {
 	db := setupStoreDB(t)
 	store := NewAgentCapabilityStore(db)
 
-	// 无记录
+	// No record
 	if _, ok := store.LoadCapabilities("ghost"); ok {
 		t.Fatal("LoadCapabilities(ghost) should be (nil, false) for unknown agent")
 	}
@@ -31,7 +31,7 @@ func TestAgentCapabilityStoreRoundtrip(t *testing.T) {
 		t.Errorf("roundtrip = %v, want %v", got, caps)
 	}
 
-	// 更新已有行（重复 Save 不产生第二行）
+	// Update existing row (repeated Save must not create a second row)
 	if err := store.SaveCapabilities("a1", []string{"ocr"}); err != nil {
 		t.Fatalf("resave: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestAgentCapabilityStoreRoundtrip(t *testing.T) {
 		t.Errorf("updated caps = %v (ok=%v), want [ocr]", got, ok)
 	}
 
-	// 空集清除语义 roundtrip
+	// Empty-set clear semantics roundtrip
 	if err := store.SaveCapabilities("a1", []string{}); err != nil {
 		t.Fatalf("clear: %v", err)
 	}

@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// TestTriggerListAndToggleE2E 覆盖触发器透传链路：
-// Dashboard → GET /agents/:id/triggers → trigger.list 命令到达 runtime →
-// 列表返回；POST toggle → trigger.toggle 命令带 id → 状态回传 + 审计；
-// 以及 RBAC（viewer 只读）与断连错误语义。
+// TestTriggerListAndToggleE2E covers the trigger pass-through link:
+// Dashboard -> GET /agents/:id/triggers -> the trigger.list command reaches the runtime ->
+// the list returns; POST toggle -> the trigger.toggle command carries the id -> status
+// returned + audit; plus RBAC (viewer read-only) and disconnected-error semantics.
 func TestTriggerListAndToggleE2E(t *testing.T) {
 	env := newTestEnv(t)
 	admin := env.login(t, "admin")
@@ -47,7 +47,7 @@ func TestTriggerListAndToggleE2E(t *testing.T) {
 		return map[string]any{"success": true}
 	})
 	env.waitForAgentStatus(t, admin, "it-trig-agent", "online")
-	// 1) 列表：命令到达 runtime，响应透传给 Dashboard
+	// 1) List: the command reaches the runtime, the response passes through to the Dashboard
 	res := env.do(t, "GET", "/api/agents/it-trig-agent/triggers", admin, nil)
 	if res.Status != http.StatusOK {
 		t.Fatalf("GET triggers: %d %s", res.Status, res.Body)
@@ -66,7 +66,7 @@ func TestTriggerListAndToggleE2E(t *testing.T) {
 		t.Errorf("trigger.list command should reach agent, got %+v", cmds[0])
 	}
 
-	// 2) toggle：命令带 id 到达 runtime，状态回传 + 审计落库
+	// 2) Toggle: the command carries the id to the runtime, status returned + audit persisted
 	res = env.do(t, "POST", "/api/agents/it-trig-agent/triggers/toggle", admin, map[string]any{"id": "1"})
 	if res.Status != http.StatusOK {
 		t.Fatalf("toggle: %d %s", res.Status, res.Body)
@@ -92,9 +92,9 @@ func TestTriggerListAndToggleE2E(t *testing.T) {
 		env.db.Table("audit_logs").Where("kind = ? AND target = ?", "agent.trigger_toggle", "it-trig-agent").Count(&count)
 		return count == 1
 	}
-	waitUntil(t, 3*time.Second, "toggle 审计落库", waitAudit)
+	waitUntil(t, 3*time.Second, "toggle audit persisted", waitAudit)
 
-	// 3) RBAC：viewer 可读列表，无 agents:manage 不能 toggle
+	// 3) RBAC: viewer can read the list, but without agents:manage cannot toggle
 	if res := env.do(t, "GET", "/api/agents/it-trig-agent/triggers", viewer, nil); res.Status != http.StatusOK {
 		t.Errorf("viewer read triggers: got %d want 200", res.Status)
 	}
@@ -102,7 +102,7 @@ func TestTriggerListAndToggleE2E(t *testing.T) {
 		t.Errorf("viewer toggle: got %d want 403", res.Status)
 	}
 
-	// 4) 断连语义：agent 离线后列表/toggle 返回 502 + 明确错误
+	// 4) Disconnected semantics: once the agent is offline, list/toggle return 502 + a clear error
 	a.close()
 	env.waitForAgentStatus(t, admin, "it-trig-agent", "offline")
 	res = env.do(t, "GET", "/api/agents/it-trig-agent/triggers", admin, nil)
@@ -117,7 +117,7 @@ func TestTriggerListAndToggleE2E(t *testing.T) {
 		t.Errorf("offline list should carry error message, got %s", res.Body)
 	}
 
-	// 5) runtime push trigger_fired → dashboard 收到 agent 事件
+	// 5) runtime pushes trigger_fired -> dashboard receives the agent event
 	a2 := newSimAgent(t, env.agentAddr, "it-trig-agent2", "trig-host2", nil)
 	a2.pushEvent("trigger_fired", map[string]any{
 		"id": 1, "name": "hp-watch", "triggered": true, "lastTriggerTime": 12345,
@@ -131,11 +131,11 @@ func TestTriggerListAndToggleE2E(t *testing.T) {
 	})
 }
 
-// TestTriggerCrudE2E 覆盖触发器管理链路：
-// POST /agents/:id/triggers → trigger.add（config 原样到达 runtime，返回新 id）；
-// PUT /agents/:id/triggers/:triggerId → trigger.update（带 id+config）；
-// DELETE → trigger.remove（带 id）；runtime 报 not found → 404；
-// RBAC：viewer 无 agents:manage 不能写；非法 id → 400。
+// TestTriggerCrudE2E covers the trigger management link:
+// POST /agents/:id/triggers -> trigger.add (config reaches the runtime intact, returns the new id);
+// PUT /agents/:id/triggers/:triggerId -> trigger.update (carries id+config);
+// DELETE -> trigger.remove (carries id); runtime reports not found -> 404;
+// RBAC: viewer lacks agents:manage and cannot write; invalid id -> 400.
 func TestTriggerCrudE2E(t *testing.T) {
 	env := newTestEnv(t)
 	admin := env.login(t, "admin")
@@ -162,7 +162,7 @@ func TestTriggerCrudE2E(t *testing.T) {
 	})
 	env.waitForAgentStatus(t, admin, "it-trig-crud", "online")
 
-	// 1) 新增：config 原样到达 runtime，返回 runtime 分配的 id
+	// 1) Create: config reaches the runtime intact, returns the runtime-assigned id
 	config := map[string]any{
 		"name":      "boss-alert",
 		"cooldown":  5000,
@@ -192,7 +192,7 @@ func TestTriggerCrudE2E(t *testing.T) {
 		t.Errorf("config should reach runtime intact, got %+v", addConfig)
 	}
 
-	// 2) 更新：命令带 id + config
+	// 2) Update: the command carries id + config
 	res = env.do(t, "PUT", "/api/agents/it-trig-crud/triggers/42", admin, map[string]any{"cooldown": 9000})
 	if res.Status != http.StatusOK {
 		t.Fatalf("update: %d %s", res.Status, res.Body)
@@ -206,7 +206,7 @@ func TestTriggerCrudE2E(t *testing.T) {
 	}
 	_ = updateID
 
-	// 3) 删除：命令带 id
+	// 3) Delete: the command carries the id
 	res = env.do(t, "DELETE", "/api/agents/it-trig-crud/triggers/42", admin, nil)
 	if res.Status != http.StatusOK {
 		t.Fatalf("remove: %d %s", res.Status, res.Body)
@@ -217,7 +217,7 @@ func TestTriggerCrudE2E(t *testing.T) {
 	}
 	_ = removeID
 
-	// 4) 非法 id → 400（server 侧拦截，避免 runtime stoull 异常）
+	// 4) Invalid id -> 400 (intercepted server-side, avoiding a runtime stoull exception)
 	if res := env.do(t, "PUT", "/api/agents/it-trig-crud/triggers/abc", admin, map[string]any{"name": "x"}); res.Status != http.StatusBadRequest {
 		t.Errorf("invalid update id: got %d want 400", res.Status)
 	}
@@ -225,7 +225,7 @@ func TestTriggerCrudE2E(t *testing.T) {
 		t.Errorf("invalid remove id: got %d want 400", res.Status)
 	}
 
-	// 5) RBAC：viewer 无 agents:manage，写操作一律 403
+	// 5) RBAC: viewer lacks agents:manage; write operations are all 403
 	if res := env.do(t, "POST", "/api/agents/it-trig-crud/triggers", viewer, config); res.Status != http.StatusForbidden {
 		t.Errorf("viewer create: got %d want 403", res.Status)
 	}
@@ -236,7 +236,7 @@ func TestTriggerCrudE2E(t *testing.T) {
 		t.Errorf("viewer delete: got %d want 403", res.Status)
 	}
 
-	// 6) not found 语义：runtime 明确报告 not found → 404
+	// 6) Not-found semantics: the runtime explicitly reports not found -> 404
 	missingAgent := newSimAgent(t, env.agentAddr, "it-trig-missing", "missing-host", func(method string, data map[string]any) map[string]any {
 		if method == "trigger.update" || method == "trigger.remove" {
 			return map[string]any{"success": false, "error": "Trigger not found"}

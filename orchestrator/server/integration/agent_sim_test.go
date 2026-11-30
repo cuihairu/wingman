@@ -13,7 +13,7 @@ import (
 	"unsafe"
 )
 
-// 与 internal/agent 一致的 16 字节消息头布局（本机字节序）。
+// 16-byte message header layout matching internal/agent (native byte order).
 const (
 	frameHeaderSize = 16
 	frameRequest    = byte(1)
@@ -29,7 +29,7 @@ var frameEndian = func() binary.ByteOrder {
 	return binary.BigEndian
 }()
 
-// simCommand 记录 orchestrator 下发给 agent 的一条命令。
+// simCommand records one command dispatched from the orchestrator to an agent.
 type simCommand struct {
 	Method string
 	Seq    uint32
@@ -37,27 +37,29 @@ type simCommand struct {
 	At     time.Time
 }
 
-// simAgent 模拟 C++ runtime：outbound 连接 FrameListener，讲相同的帧协议。
-// readLoop 是唯一读方；收到 Request 帧后回调 handler 并回写 Response 帧。
+// simAgent simulates a C++ runtime: outbound connection to FrameListener speaking the
+// same frame protocol. readLoop is the only reader; on Request frames it invokes the
+// handler and writes back a Response frame.
 type simAgent struct {
 	t    *testing.T
 	id   string
 	conn net.Conn
 
-	wmu      sync.Mutex // 保护 conn 写（响应帧与测试侧 notify 并发）
-	mu       sync.Mutex // 保护以下字段
+	wmu      sync.Mutex // guards conn writes (response frames vs test-side notify concurrency)
+	mu       sync.Mutex // guards the fields below
 	commands []simCommand
 	notifies []string
 	handler  func(method string, data map[string]any) map[string]any
 
-	// 代理数据面（Guacamole 中继 e2e）：connID → target 侧连接。
-	// 与 runtime ProxyTunnel 同构——proxy.new 同步拨号（保序，proxy.data
-	// 帧由 readLoop 串行排在拨号之后，无「拨号中丢首包」窗口）。
+	// Proxy data plane (Guacamole relay e2e): connID -> target-side connection.
+	// Mirrors the runtime ProxyTunnel: proxy.new dials synchronously (ordered; proxy.data
+	// frames are serialized by readLoop after the dial, so there is no window where the
+	// first packet is lost mid-dial).
 	proxyMu    sync.Mutex
 	proxyConns map[string]net.Conn
 }
 
-// newSimAgent 连接 orchestrator、发送 agent.register 并等待 register_ack。
+// newSimAgent connects to the orchestrator, sends agent.register and waits for register_ack.
 func newSimAgent(t *testing.T, addr, agentID, hostname string, handler func(string, map[string]any) map[string]any) *simAgent {
 	t.Helper()
 	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
@@ -87,7 +89,7 @@ func (a *simAgent) close() {
 	a.conn.Close()
 }
 
-// ---------- 帧读写 ----------
+// ---------- frame read/write ----------
 
 func (a *simAgent) writeFrame(msgType byte, seq uint32, payload any) {
 	body, err := json.Marshal(payload)
@@ -184,7 +186,7 @@ func (a *simAgent) recordNotify(body []byte) {
 	a.mu.Unlock()
 
 	switch typ {
-	case "proxy.new": // 同步拨号：readLoop 串行保证后续 proxy.data 排在拨号后
+	case "proxy.new": // synchronous dial: readLoop serialization keeps later proxy.data after the dial
 		a.proxyHandleNew(msg)
 	case "proxy.data":
 		a.proxyDeliver(msg)
@@ -193,7 +195,7 @@ func (a *simAgent) recordNotify(body []byte) {
 	}
 }
 
-// ---------- 代理数据面（Guacamole 目标转发 e2e，与 runtime ProxyTunnel 同构） ----------
+// ---------- proxy data plane (Guacamole target forwarding e2e, mirrors runtime ProxyTunnel) ----------
 
 func (a *simAgent) proxyHandleNew(msg map[string]any) {
 	proxyID, _ := msg["proxyId"].(string)
@@ -210,7 +212,7 @@ func (a *simAgent) proxyHandleNew(msg map[string]any) {
 	a.proxyConns[connID] = conn
 	a.proxyMu.Unlock()
 
-	go func() { // target → server 读泵
+	go func() { // target -> server read pump
 		buf := make([]byte, 32*1024)
 		for {
 			n, err := conn.Read(buf)
@@ -253,7 +255,7 @@ func (a *simAgent) proxyDrop(msg map[string]any) {
 	a.proxyRemove(connID)
 }
 
-// proxyRemove 摘除并关闭一条 target 连接（幂等，返回是否由本次摘除）。
+// proxyRemove removes and closes one target connection (idempotent; returns whether this call removed it).
 func (a *simAgent) proxyRemove(connID string) bool {
 	a.proxyMu.Lock()
 	conn, ok := a.proxyConns[connID]
@@ -267,9 +269,9 @@ func (a *simAgent) proxyRemove(connID string) bool {
 	return ok
 }
 
-// ---------- agent 侧主动行为 ----------
+// ---------- agent-initiated behavior ----------
 
-// heartbeat 上报心跳（agent.heartbeat Notify），status/resources 语义与 runtime 一致。
+// heartbeat reports a heartbeat (agent.heartbeat Notify); status/resources semantics match the runtime.
 func (a *simAgent) heartbeat(status string, resources map[string]any) {
 	extra := map[string]any{"status": status}
 	if resources != nil {
@@ -278,12 +280,12 @@ func (a *simAgent) heartbeat(status string, resources map[string]any) {
 	a.notify("agent.heartbeat", extra)
 }
 
-// pushEvent 上报 agent 事件（agent.event Notify），如 script_output。
+// pushEvent reports an agent event (agent.event Notify), e.g. script_output.
 func (a *simAgent) pushEvent(event string, data map[string]any) {
 	a.notify("agent.event", map[string]any{"event": event, "data": data})
 }
 
-// ping 发送 4 字节 PING 保活帧，服务端应回 PONG 并刷新心跳。
+// ping sends a 4-byte PING keepalive frame; the server should reply PONG and refresh the heartbeat.
 func (a *simAgent) ping() {
 	a.wmu.Lock()
 	defer a.wmu.Unlock()
@@ -296,7 +298,7 @@ func (a *simAgent) ping() {
 	a.conn.Write([]byte("PING"))
 }
 
-// ---------- 断言辅助 ----------
+// ---------- assertion helpers ----------
 
 func (a *simAgent) setHandler(h func(method string, data map[string]any) map[string]any) {
 	a.mu.Lock()
@@ -319,7 +321,7 @@ func (a *simAgent) commandsOf(method string) []simCommand {
 func (a *simAgent) waitForCommands(t *testing.T, method string, n int, timeout time.Duration) []simCommand {
 	t.Helper()
 	var out []simCommand
-	waitUntil(t, timeout, fmt.Sprintf("agent %s 收到 %d 条 %s 命令", a.id, n, method), func() bool {
+	waitUntil(t, timeout, fmt.Sprintf("agent %s received %d %s command(s)", a.id, n, method), func() bool {
 		out = a.commandsOf(method)
 		return len(out) >= n
 	})
@@ -328,7 +330,7 @@ func (a *simAgent) waitForCommands(t *testing.T, method string, n int, timeout t
 
 func (a *simAgent) waitForNotify(t *testing.T, typ string, timeout time.Duration) {
 	t.Helper()
-	waitUntil(t, timeout, fmt.Sprintf("agent %s 收到 %s 通知", a.id, typ), func() bool {
+	waitUntil(t, timeout, fmt.Sprintf("agent %s received %s notify", a.id, typ), func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		for _, got := range a.notifies {

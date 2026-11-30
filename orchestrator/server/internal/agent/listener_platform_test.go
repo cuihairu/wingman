@@ -7,8 +7,9 @@ import (
 	"time"
 )
 
-// TestHandleRegisterPlatform agent.register 上报的 platform 字段应透传给
-// Registry（Android agent 依赖此标识区分设备类型，见 docs/android-agent-design.md §3.3）。
+// TestHandleRegisterPlatform: the platform field reported by agent.register
+// should be passed through to the Registry (Android agents rely on this marker
+// to distinguish device types, see docs/android-agent-design.md section 3.3).
 func TestHandleRegisterPlatform(t *testing.T) {
 	reg := newRecordingRegistry()
 	broadcast := &mockBroadcaster{}
@@ -25,8 +26,9 @@ func TestHandleRegisterPlatform(t *testing.T) {
 	_ = conn
 }
 
-// TestHandleRegisterPlatformEmpty 旧版 agent 不上报 platform：透传空串，
-// 由 Registry/展示层归一为 desktop。
+// TestHandleRegisterPlatformEmpty: older agents do not report platform; the
+// empty string passes through and the Registry/display layer normalizes it to
+// desktop.
 func TestHandleRegisterPlatformEmpty(t *testing.T) {
 	reg := newRecordingRegistry()
 	broadcast := &mockBroadcaster{}
@@ -43,7 +45,7 @@ func TestHandleRegisterPlatformEmpty(t *testing.T) {
 	}
 }
 
-// dialAndRegisterWithPlatform 在 dialAndRegister 基础上携带 platform 字段注册。
+// dialAndRegisterWithPlatform registers like dialAndRegister but includes the platform field.
 func dialAndRegisterWithPlatform(t *testing.T, addr, agentID, hostname, platform string) net.Conn {
 	t.Helper()
 	conn, err := net.Dial("tcp", addr)

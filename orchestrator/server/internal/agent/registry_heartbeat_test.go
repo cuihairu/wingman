@@ -5,13 +5,13 @@ import (
 	"time"
 )
 
-// 覆盖集成测试辅助方法 SetHeartbeatTimeout / CheckHeartbeatsNow。
+// Covers the integration-test helper methods SetHeartbeatTimeout / CheckHeartbeatsNow.
 func TestRegistryHeartbeatHelpers(t *testing.T) {
 	reg, _ := newTestRegistry(t)
 	reg.Register("hb-a", "host", "10.0.0.1", nil)
 	reg.Register("hb-fresh", "host", "10.0.0.2", nil)
 
-	// 非正数应被忽略
+	// Non-positive values should be ignored
 	original := 90 * time.Second
 	before := time.Duration(0)
 	reg.mu.RLock()
@@ -26,7 +26,7 @@ func TestRegistryHeartbeatHelpers(t *testing.T) {
 	}
 	reg.mu.RUnlock()
 
-	// 缩短超时窗口
+	// Shorten the timeout window
 	reg.SetHeartbeatTimeout(50 * time.Millisecond)
 	reg.mu.RLock()
 	if reg.heartbeat != 50*time.Millisecond {
@@ -34,8 +34,8 @@ func TestRegistryHeartbeatHelpers(t *testing.T) {
 	}
 	reg.mu.RUnlock()
 
-	// 把 hb-a 的 LastSeen 拨回过去 → CheckHeartbeatsNow 应将其置 offline，
-	// 而 hb-fresh（刚注册）保持 online
+	// Roll hb-a's LastSeen back in time -> CheckHeartbeatsNow should mark it
+	// offline, while hb-fresh (just registered) stays online
 	reg.mu.Lock()
 	if info, ok := reg.agents["hb-a"]; ok {
 		info.LastSeen = time.Now().Add(-time.Second)
@@ -56,7 +56,7 @@ func TestRegistryHeartbeatHelpers(t *testing.T) {
 		t.Errorf("fresh agent should stay online, got %+v", info)
 	}
 
-	// 已 offline 的 agent 不会被重复处理
+	// Already-offline agents are not processed again
 	reg.CheckHeartbeatsNow()
 	if info, _ := reg.Get("hb-a"); info.Status != StatusOffline {
 		t.Errorf("offline agent should stay offline, got %s", info.Status)

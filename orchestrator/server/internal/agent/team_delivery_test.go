@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// ---------- TeamManager 单元：notifier / RemoveAgent / CreateTeamNamed ----------
+// ---------- TeamManager unit: notifier / RemoveAgent / CreateTeamNamed ----------
 
 type recordedPush struct {
 	agentID string
@@ -34,7 +34,7 @@ func (r *pushRecorder) snapshot() []recordedPush {
 	return append([]recordedPush{}, r.calls...)
 }
 
-// SetMessageNotifier：消息入队后应同步回调通知者。
+// SetMessageNotifier: the notifier should be called synchronously after a message is enqueued.
 func TestSetMessageNotifierInvokedOnEnqueue(t *testing.T) {
 	tm := NewTeamManager()
 	rec := &pushRecorder{}
@@ -49,17 +49,17 @@ func TestSetMessageNotifierInvokedOnEnqueue(t *testing.T) {
 	if calls[0].agentID != "agent-a" || calls[0].msgType != "task.assign" || calls[0].msgID != msgID {
 		t.Errorf("unexpected call: %+v (want msgID %s)", calls[0], msgID)
 	}
-	// 消息同时仍在内存缓冲中
+	// Message remains in the in-memory buffer as well
 	if msgs := tm.GetMessages("agent-a", 10); len(msgs) != 1 {
 		t.Errorf("message should stay buffered, got %d", len(msgs))
 	}
 }
 
-// CreateTeamNamed：创建者即 leader，名称/描述可经 GetTeamInfo 读回。
+// CreateTeamNamed: the creator becomes the leader; name/description are readable back via GetTeamInfo.
 func TestCreateTeamNamedSemantics(t *testing.T) {
 	tm := NewTeamManager()
-	team := tm.CreateTeamNamed("夜间小队", "挂机协同", "alice", "")
-	if team.Name != "夜间小队" || team.Description != "挂机协同" || team.LeaderID != "alice" {
+	team := tm.CreateTeamNamed("夜间小队", "挂机协同", "alice", "") // i18n-keep
+	if team.Name != "夜间小队" || team.Description != "挂机协同" || team.LeaderID != "alice" { // i18n-keep
 		t.Fatalf("unexpected team: %+v", team)
 	}
 	if team.Members["alice"] != "" {
@@ -70,12 +70,12 @@ func TestCreateTeamNamedSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info["name"] != "夜间小队" || info["description"] != "挂机协同" || info["leaderId"] != "alice" {
+	if info["name"] != "夜间小队" || info["description"] != "挂机协同" || info["leaderId"] != "alice" { // i18n-keep
 		t.Errorf("team info mismatch: %v", info)
 	}
 }
 
-// RemoveAgent：清空收件箱、移除全部团队关系、通知剩余成员；空团队随之解散。
+// RemoveAgent: clears the inbox, removes all team memberships, notifies remaining members; empty teams disband.
 func TestRemoveAgentCleansAndNotifies(t *testing.T) {
 	tm := NewTeamManager()
 	rec := &pushRecorder{}
@@ -89,18 +89,18 @@ func TestRemoveAgentCleansAndNotifies(t *testing.T) {
 	if err := tm.JoinTeam(team2.TeamID, "m1", "agent-m1"); err != nil {
 		t.Fatal(err)
 	}
-	// 同一 agent 独占的团队（唯一成员）→ RemoveAgent 后应解散
+	// Team owned solely by the same agent (only member) → should disband after RemoveAgent
 	team3 := tm.CreateTeam("m1", "agent-m1")
 
 	tm.SendMessageToAgent("agent-m1", "task", map[string]any{"n": 1})
 
 	tm.RemoveAgent("agent-m1")
 
-	// 收件箱清空
+	// Inbox cleared
 	if msgs := tm.GetMessages("agent-m1", 10); len(msgs) != 0 {
 		t.Errorf("inbox should be cleared, got %d messages", len(msgs))
 	}
-	// 两个团队均只剩 leader
+	// Both teams left with only the leader
 	for _, tc := range []struct{ name, teamID string }{{"team1", team1.TeamID}, {"team2", team2.TeamID}} {
 		members, err := tm.GetMemberAgents(tc.teamID)
 		if err != nil {
@@ -110,11 +110,11 @@ func TestRemoveAgentCleansAndNotifies(t *testing.T) {
 			t.Errorf("%s: expected only leader left, got %v", tc.name, members)
 		}
 	}
-	// 空团队解散
+	// Empty team disbanded
 	if _, err := tm.GetTeamInfo(team3.TeamID); err == nil {
 		t.Error("team with only the removed agent should be disbanded")
 	}
-	// 剩余成员（两队的 leader）收到 member_left，memberId 为被移除成员的 memberID
+	// Remaining members (both teams' leaders) receive member_left; memberId is the removed member's memberID
 	waitForCond(t, time.Second, func() bool {
 		return hasBufferedType(tm, "agent-L1", "team.member_left") && hasBufferedType(tm, "agent-L2", "team.member_left")
 	}, "remaining leaders should each receive one member_left notice")
@@ -125,7 +125,7 @@ func TestRemoveAgentCleansAndNotifies(t *testing.T) {
 	}
 }
 
-// hasBufferedType 判断 agent 的收件箱缓冲中是否存在指定类型的消息。
+// hasBufferedType reports whether the agent's inbox buffer contains a message of the given type.
 func hasBufferedType(tm *TeamManager, agentID, msgType string) bool {
 	for _, m := range tm.GetMessages(agentID, 50) {
 		if m["type"] == msgType {
@@ -135,8 +135,8 @@ func hasBufferedType(tm *TeamManager, agentID, msgType string) bool {
 	return false
 }
 
-// readNonPushFrame 读取下一帧非 inbox.message 推送的帧。消息实时推送（新功能）
-// 可能插队出现在服务端回执之前，既有断言回执的测试经此跳过推送帧。
+// readNonPushFrame reads the next frame that is not an inbox.message push. Real-time message
+// pushes (new feature) may jump ahead of the server reply; tests asserting replies skip push frames via this helper.
 func readNonPushFrame(t *testing.T, conn net.Conn, wantSubstr string) frame {
 	t.Helper()
 	for i := 0; i < 10; i++ {
@@ -155,9 +155,9 @@ func readNonPushFrame(t *testing.T, conn net.Conn, wantSubstr string) frame {
 	return frame{}
 }
 
-// ---------- 端到端（TCP）：inbox.message 实时推送 ----------
+// ---------- End-to-end (TCP): inbox.message real-time push ----------
 
-// 消息入队时 agent 在线 → 连接应收到 inbox.message notify（契约对齐 runtime inbox 模块）。
+// Message enqueued while the agent is online → the connection should receive an inbox.message notify (contract aligned with the runtime inbox module).
 func TestInboxMessagePushedToOnlineAgent(t *testing.T) {
 	registry := newRecordingRegistry()
 	listener, addr := startTestListener(t, registry, &recordingBroadcaster{})
@@ -193,20 +193,20 @@ func TestInboxMessagePushedToOnlineAgent(t *testing.T) {
 	}
 }
 
-// team.join 全链路：加入确认（team.joined）应实时推送给新成员；
-// 离线 leader 的 member_joined 通知保留在内存缓冲。
+// team.join full path: the join confirmation (team.joined) should be pushed to the new member in real time;
+// the offline leader's member_joined notice stays in the in-memory buffer.
 func TestTeamJoinDeliversJoinedMessageAndBuffersOffline(t *testing.T) {
 	registry := newRecordingRegistry()
 	listener, addr := startTestListener(t, registry, &recordingBroadcaster{})
 	conn := dialAndRegister(t, addr, "join-agent")
 	tm := listener.GetTeamManager()
-	team := tm.CreateTeam("boss", "agent-boss") // leader 离线
+	team := tm.CreateTeam("boss", "agent-boss") // leader offline
 
 	sendMessage(t, conn, Notify, 0, map[string]any{
 		"type": "team.join", "teamId": team.TeamID, "memberId": "m1",
 	})
 
-	// 新成员实时收到 inbox.message（messageType=team.joined）
+	// New member receives inbox.message in real time (messageType=team.joined)
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	frame := readFrame(t, conn)
 	var payload map[string]any
@@ -220,7 +220,7 @@ func TestTeamJoinDeliversJoinedMessageAndBuffersOffline(t *testing.T) {
 		t.Errorf("joined payload should carry leaderId, got %v", payload["payload"])
 	}
 
-	// 离线 leader：member_joined 应留在缓冲（不断连不清理）
+	// Offline leader: member_joined should stay buffered (no disconnect, no cleanup)
 	waitForCond(t, time.Second, func() bool {
 		for _, m := range tm.GetMessages("agent-boss", 10) {
 			if m["type"] == "team.member_joined" {
@@ -231,21 +231,22 @@ func TestTeamJoinDeliversJoinedMessageAndBuffersOffline(t *testing.T) {
 	}, "offline leader should have buffered member_joined")
 }
 
-// team.status_report 应转发给团队其他成员：在线成员实时推送、离线成员缓冲、上报者不收。
+// team.status_report should be forwarded to the team's other members: online members get a real-time push,
+// offline members get it buffered, and the reporter does not receive it.
 func TestTeamStatusReportForwardedToMembers(t *testing.T) {
 	registry := newRecordingRegistry()
 	listener, addr := startTestListener(t, registry, &recordingBroadcaster{})
 	connM1 := dialAndRegister(t, addr, "sr-agent-m1")
 	connM2 := dialAndRegister(t, addr, "sr-agent-m2")
 	tm := listener.GetTeamManager()
-	team := tm.CreateTeam("sr-leader", "sr-agent-leader") // leader 离线
+	team := tm.CreateTeam("sr-leader", "sr-agent-leader") // leader offline
 	if err := tm.JoinTeam(team.TeamID, "m1", "sr-agent-m1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tm.JoinTeam(team.TeamID, "m2", "sr-agent-m2"); err != nil {
 		t.Fatal(err)
 	}
-	// 消费各自的 team.joined 推送
+	// Consume each connection's team.joined push
 	connM1.SetReadDeadline(time.Now().Add(2 * time.Second))
 	readFrame(t, connM1)
 	connM2.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -256,7 +257,7 @@ func TestTeamStatusReportForwardedToMembers(t *testing.T) {
 		"status": map[string]any{"hp": 88},
 	})
 
-	// m2 实时收到转发
+	// m2 receives the forwarded report in real time
 	connM2.SetReadDeadline(time.Now().Add(2 * time.Second))
 	frame := readFrame(t, connM2)
 	var payload map[string]any
@@ -274,9 +275,9 @@ func TestTeamStatusReportForwardedToMembers(t *testing.T) {
 		t.Errorf("status should be forwarded verbatim, got %v", body["status"])
 	}
 
-	// m1（上报者）不应收到任何转发：其推送队列里此前只有 m2 加入时的
-	// member_joined，向 m1 发一条新消息探测帧序，读到 probe 前若出现
-	// status_report 转发即为泄露。
+	// m1 (the reporter) should not receive any forwarding: its push queue only had the
+	// member_joined from m2 joining earlier; send a new probe message to m1 and if a
+	// status_report forward appears before the probe, it is a leak.
 	tm.SendMessageToAgent("sr-agent-m1", "probe", nil)
 	foundProbe := false
 	for i := 0; i < 5 && !foundProbe; i++ {
@@ -297,7 +298,7 @@ func TestTeamStatusReportForwardedToMembers(t *testing.T) {
 		t.Error("probe message was never delivered to the reporter")
 	}
 
-	// 离线 leader 留在缓冲
+	// Offline leader keeps it buffered
 	waitForCond(t, time.Second, func() bool {
 		for _, m := range tm.GetMessages("sr-agent-leader", 10) {
 			if m["type"] == "team.status_report" {
@@ -308,9 +309,9 @@ func TestTeamStatusReportForwardedToMembers(t *testing.T) {
 	}, "offline leader should have buffered status_report")
 }
 
-// ---------- 断连清理（readLoop defer → TeamManager.RemoveAgent） ----------
+// ---------- Disconnect cleanup (readLoop defer → TeamManager.RemoveAgent) ----------
 
-// agent 断连后：团队关系移除、收件箱清空、剩余成员收到 member_left。
+// After an agent disconnects: team membership removed, inbox cleared, remaining members receive member_left.
 func TestDisconnectCleansInboxAndTeamMembership(t *testing.T) {
 	registry := newRecordingRegistry()
 	listener, addr := startTestListener(t, registry, &recordingBroadcaster{})
@@ -321,7 +322,7 @@ func TestDisconnectCleansInboxAndTeamMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	tm.SendMessageToAgent("cleanup-agent", "task", map[string]any{"n": 1})
-	// 消费 joined 推送
+	// Consume the joined push
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	readFrame(t, conn)
 
@@ -334,7 +335,7 @@ func TestDisconnectCleansInboxAndTeamMembership(t *testing.T) {
 	if msgs := tm.GetMessages("cleanup-agent", 10); len(msgs) != 0 {
 		t.Errorf("inbox of disconnected agent should be cleared, got %d", len(msgs))
 	}
-	// 离线 leader 收到 member_left 缓冲
+	// Offline leader receives the buffered member_left
 	waitForCond(t, time.Second, func() bool {
 		for _, m := range tm.GetMessages("cl-agent-leader", 10) {
 			if m["type"] == "team.member_left" {
@@ -345,7 +346,7 @@ func TestDisconnectCleansInboxAndTeamMembership(t *testing.T) {
 	}, "offline leader should receive member_left notice")
 }
 
-// 重连竞态：同一 agentID 有两个活跃连接时，旧连接断开不应清掉新会话的状态。
+// Reconnect race: with two active connections for the same agentID, the old connection's disconnect must not clear the new session's state.
 func TestDisconnectCleanupSkippedWhenAnotherConnHoldsAgent(t *testing.T) {
 	registry := newRecordingRegistry()
 	listener, addr := startTestListener(t, registry, &recordingBroadcaster{})
@@ -357,10 +358,11 @@ func TestDisconnectCleanupSkippedWhenAnotherConnHoldsAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	tm.SendMessageToAgent("dual-agent", "task", map[string]any{"n": 1})
-	// 注：同一 agentID 的实时推送只投递给其中一条连接（getConnByAgent 返回
-	// 单个连接），因此这里不消费推送帧，仅断言状态不被旧连接断连清理。
+	// Note: real-time pushes for the same agentID are delivered to only one of the
+	// connections (getConnByAgent returns a single connection), so we do not consume
+	// push frames here and only assert the state survives the old connection's cleanup.
 
-	// 旧连接断开：仍有 conn2 持有同一 agentID → 不清理
+	// Old connection closes: conn2 still holds the same agentID → no cleanup
 	conn1.Close()
 	waitForCond(t, 2*time.Second, func() bool {
 		registered, unregistered, _, _ := registry.snapshot()
@@ -373,7 +375,7 @@ func TestDisconnectCleanupSkippedWhenAnotherConnHoldsAgent(t *testing.T) {
 		t.Error("buffered messages must survive old-conn disconnect")
 	}
 
-	// 新连接也断开：此时才清理
+	// New connection closes too: only now cleanup happens
 	conn2.Close()
 	waitForCond(t, 2*time.Second, func() bool {
 		members, err := tm.GetMemberAgents(team.TeamID)
@@ -381,10 +383,10 @@ func TestDisconnectCleanupSkippedWhenAnotherConnHoldsAgent(t *testing.T) {
 	}, "membership should be cleaned once all conns are gone")
 }
 
-// ---------- 防御分支 ----------
+// ---------- Defensive branches ----------
 
-// status_report 发到未知团队 → GetMemberAgents 失败即静默返回；teamMgr 为 nil
-// 时同样直接返回。两种防御路径下连接都保持可用。
+// status_report sent to an unknown team → GetMemberAgents fails and returns silently; when
+// teamMgr is nil it also returns directly. The connection stays usable in both defensive paths.
 func TestTeamStatusReportUnknownTeamNoop(t *testing.T) {
 	registry := newRecordingRegistry()
 	listener, addr := startTestListener(t, registry, &recordingBroadcaster{})
@@ -395,13 +397,13 @@ func TestTeamStatusReportUnknownTeamNoop(t *testing.T) {
 		"status": map[string]any{"hp": 1},
 	})
 
-	// teamMgr 为 nil 的防御路径
+	// Defensive path with teamMgr nil
 	listener.SetTeamManager(nil)
 	sendMessage(t, conn, Notify, 0, map[string]any{
 		"type": "team.status_report", "teamId": "team_404", "memberId": "x",
 	})
 
-	// 连接仍存活：PING → PONG
+	// Connection still alive: PING → PONG
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	writeMessageHeader(t, conn, 4, Notify, 0)
 	if _, err := conn.Write([]byte("PING")); err != nil {
@@ -413,7 +415,7 @@ func TestTeamStatusReportUnknownTeamNoop(t *testing.T) {
 	}
 }
 
-// SetTeamManager(nil) 后收到 team.leave 不应空指针（nil 检查前置回归），连接保持可用。
+// After SetTeamManager(nil), receiving team.leave must not nil-panic (nil-check early regression), and the connection stays usable.
 func TestTeamLeaveWithNilTeamManagerNoPanic(t *testing.T) {
 	registry := newRecordingRegistry()
 	listener, addr := startTestListener(t, registry, &recordingBroadcaster{})
@@ -425,7 +427,7 @@ func TestTeamLeaveWithNilTeamManagerNoPanic(t *testing.T) {
 		"type": "team.leave", "teamId": "team_1", "memberId": "x",
 	})
 
-	// 连接仍存活：PING → PONG
+	// Connection still alive: PING → PONG
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	writeMessageHeader(t, conn, 4, Notify, 0)
 	if _, err := conn.Write([]byte("PING")); err != nil {
@@ -437,7 +439,7 @@ func TestTeamLeaveWithNilTeamManagerNoPanic(t *testing.T) {
 	}
 }
 
-// ---------- 字节序判定（纯函数两分支） ----------
+// ---------- Byte-order detection (pure-function two branches) ----------
 
 func TestDetermineByteOrder(t *testing.T) {
 	if determineByteOrder(true) != binary.LittleEndian {
@@ -446,7 +448,7 @@ func TestDetermineByteOrder(t *testing.T) {
 	if determineByteOrder(false) != binary.BigEndian {
 		t.Error("big-endian host should select binary.BigEndian")
 	}
-	// 包级 listenerEndian 必须与宿主机实际字节序一致
+	// Package-level listenerEndian must match the host's actual byte order
 	if hostIsLittleEndian() && listenerEndian != binary.LittleEndian {
 		t.Error("listenerEndian should follow host byte order")
 	}
@@ -455,5 +457,5 @@ func TestDetermineByteOrder(t *testing.T) {
 	}
 }
 
-// 编译期引用 net 包，保持与既有测试文件一致的导入面（readFrame/writeMessageHeader 依赖）。
+// Compile-time reference to the net package, keeping the import surface consistent with the existing test files (readFrame/writeMessageHeader dependency).
 var _ net.Conn = (net.Conn)(nil)

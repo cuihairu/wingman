@@ -11,7 +11,7 @@ import (
 	ws "github.com/cuihaitao/wingman/orchestrator/server/pkg/websocket"
 )
 
-// fakeCapabilityStore 内存版 CapabilityStore：记录 Save 落库值并支持预置 Load 数据。
+// fakeCapabilityStore is an in-memory CapabilityStore: records values passed to Save and supports presetting Load data.
 type fakeCapabilityStore struct {
 	mu    sync.Mutex
 	saved map[string][]string
@@ -38,7 +38,7 @@ func (f *fakeCapabilityStore) SaveCapabilities(agentID string, caps []string) er
 		f.load = map[string][]string{}
 	}
 	f.saved[agentID] = append([]string(nil), caps...)
-	f.load[agentID] = append([]string(nil), caps...) // 模拟真实 DB：保存后可读回
+	f.load[agentID] = append([]string(nil), caps...) // emulate a real DB: saved values can be read back
 	return nil
 }
 
@@ -56,8 +56,9 @@ func newTestRegistryCaps(t *testing.T) *Registry {
 	return NewRegistry(hub)
 }
 
-// UpdateCapabilities 应写穿 fake store；新 Registry 从 Store 恢复能力集；
-// 词汇表外的未知能力应经 unknownCapabilities 呈现。
+// UpdateCapabilities should write through to the fake store; a new Registry
+// restores capabilities from the store; unknown capabilities outside the
+// vocabulary should appear via unknownCapabilities.
 func TestUpdateCapabilitiesPersistsAndRestores(t *testing.T) {
 	store := &fakeCapabilityStore{}
 	reg := newTestRegistryCaps(t)
@@ -75,7 +76,7 @@ func TestUpdateCapabilitiesPersistsAndRestores(t *testing.T) {
 		t.Errorf("saved caps = %v, want %v", saved, caps)
 	}
 
-	// 新注册表（模拟 server 重启）从同一 store 恢复
+	// New registry (simulating a server restart) restores from the same store
 	reg2 := newTestRegistryCaps(t)
 	reg2.SetCapabilityStore(store)
 	reg2.Register("a1", "host-a", "10.0.0.1", nil)
@@ -96,7 +97,7 @@ func TestUpdateCapabilitiesPersistsAndRestores(t *testing.T) {
 	}
 }
 
-// 无 CapabilityStore 时 UpdateCapabilities 应静默只改内存（单测环境不注入 store）。
+// Without a CapabilityStore, UpdateCapabilities should silently update memory only (unit tests inject no store).
 func TestUpdateCapabilitiesWithoutStoreSucceeds(t *testing.T) {
 	reg := newTestRegistryCaps(t)
 	reg.Register("a1", "host-a", "10.0.0.1", nil)
@@ -108,7 +109,7 @@ func TestUpdateCapabilitiesWithoutStoreSucceeds(t *testing.T) {
 	}
 }
 
-// 重连保留内存值：贴近首次上报后 store 数据陈旧，重连不应被旧值覆盖。
+// Reconnect keeps the in-memory value: models a stale store after the first report; reconnect must not overwrite with the old value.
 func TestRegisterReconnectKeepsMemoryCapabilities(t *testing.T) {
 	store := &fakeCapabilityStore{}
 	reg := newTestRegistryCaps(t)
@@ -116,11 +117,12 @@ func TestRegisterReconnectKeepsMemoryCapabilities(t *testing.T) {
 
 	reg.Register("a1", "host-a", "10.0.0.1", nil)
 	reg.UpdateCapabilities("a1", []string{"screen.capture"})
-	// 上报空集清空能力（等价于 agent 重启后不再支持任何能力）
+	// Reporting an empty set clears capabilities (equivalent to an agent restart with no capabilities)
 	reg.UpdateCapabilities("a1", []string{})
 
-	// 模拟陈旧 DB 行：store 仍持有旧值（如清空落库失败或重启竞态）；
-	// 重连应保留内存空集而非回填旧值
+	// Simulate a stale DB row: the store still holds the old value (e.g. clear
+	// failed to persist, or a restart race); reconnect should keep the empty
+	// in-memory set rather than backfilling the old value
 	store.load["a1"] = []string{"screen.capture"}
 	reg.Register("a1", "host-a", "10.0.0.1", nil)
 	info, _ := reg.Get("a1")
@@ -129,7 +131,7 @@ func TestRegisterReconnectKeepsMemoryCapabilities(t *testing.T) {
 	}
 }
 
-// ToJSON 未上报能力时给出空数组（而非 nil），stable JSON 序列化。
+// ToJSON emits an empty array (not nil) when no capabilities were reported, for stable JSON serialization.
 func TestToJSONCapabilitiesDefaultsEmpty(t *testing.T) {
 	reg := newTestRegistryCaps(t)
 	reg.Register("a1", "host-a", "10.0.0.1", nil)
@@ -146,8 +148,8 @@ func TestToJSONCapabilitiesDefaultsEmpty(t *testing.T) {
 	}
 }
 
-// handleRegister 应把 agent.register 携带的 capabilities 透传给 Registry；
-// 字段缺失时透传空集，不阻塞注册。
+// handleRegister should pass capabilities from agent.register through to the
+// Registry; a missing field yields an empty set and does not block registration.
 func TestHandleRegisterCapabilities(t *testing.T) {
 	reg := newRecordingRegistry()
 	_, addr := startTestListener(t, reg, &mockBroadcaster{})

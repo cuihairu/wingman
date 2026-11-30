@@ -9,7 +9,7 @@ import (
 	"github.com/cuihaitao/wingman/orchestrator/server/internal/models"
 )
 
-// startTestListenerWithTokens 起 token 白名单开启的测试 listener。
+// startTestListenerWithTokens starts a test listener with the token whitelist enabled.
 func startTestListenerWithTokens(t *testing.T, tokens ...string) (string, *recordingRegistry) {
 	t.Helper()
 	reg := newRecordingRegistry()
@@ -19,7 +19,7 @@ func startTestListenerWithTokens(t *testing.T, tokens ...string) (string, *recor
 	return addr, reg
 }
 
-// dialAndRegisterToken 连接并发送带/不带 token 的注册，返回 ack payload 与连接。
+// dialAndRegisterToken connects and sends a registration with or without a token; returns the ack payload and connection.
 func dialAndRegisterToken(t *testing.T, addr, agentID string, token string, withToken bool) (map[string]any, net.Conn) {
 	t.Helper()
 	conn, err := net.Dial("tcp", addr)
@@ -48,7 +48,7 @@ func dialAndRegisterToken(t *testing.T, addr, agentID string, token string, with
 	return payload, conn
 }
 
-// readFrameE 读取一帧但错误交还调用方（用于断连检测；readFrame 直接 Fatal）。
+// readFrameE reads one frame but returns errors to the caller (used for disconnect detection; readFrame Fatals instead).
 func readFrameE(conn net.Conn) (frame, error) {
 	header, err := readN(conn, messageHeaderSize)
 	if err != nil {
@@ -69,7 +69,7 @@ func readFrameE(conn net.Conn) (frame, error) {
 	return f, nil
 }
 
-// registeredWith 查询 recordingRegistry 是否已登记指定 agent。
+// registeredWith checks whether the given agent is registered in a recordingRegistry.
 func registeredWith(reg *recordingRegistry, agentID string) bool {
 	registered, _, _, _ := reg.snapshot()
 	for _, id := range registered {
@@ -80,7 +80,7 @@ func registeredWith(reg *recordingRegistry, agentID string) bool {
 	return false
 }
 
-// TestRegisterTokenAuthAccepted 正确 token 注册成功。
+// TestRegisterTokenAuthAccepted: registration with the correct token succeeds.
 func TestRegisterTokenAuthAccepted(t *testing.T) {
 	addr, reg := startTestListenerWithTokens(t, "secret-a", "secret-b")
 
@@ -92,8 +92,8 @@ func TestRegisterTokenAuthAccepted(t *testing.T) {
 	_ = conn
 }
 
-// TestRegisterTokenAuthRejected 错误 token：ack success:false + 不入 Registry
-// + 连接被服务端断开。
+// TestRegisterTokenAuthRejected: wrong token -> ack success:false + not
+// registered + the server closes the connection.
 func TestRegisterTokenAuthRejected(t *testing.T) {
 	addr, reg := startTestListenerWithTokens(t, "secret-a")
 
@@ -110,14 +110,14 @@ func TestRegisterTokenAuthRejected(t *testing.T) {
 		t.Errorf("rejected agent must not be registered")
 	}
 
-	// 服务端应在 ack 后主动断连
+	// The server should disconnect right after the ack
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if _, err := readFrameE(conn); err == nil {
 		t.Errorf("server should close connection after rejection")
 	}
 }
 
-// TestRegisterTokenAuthMissing 开关开启但不带 token：同样拒绝。
+// TestRegisterTokenAuthMissing: auth enabled but no token supplied -> also rejected.
 func TestRegisterTokenAuthMissing(t *testing.T) {
 	addr, reg := startTestListenerWithTokens(t, "secret-a")
 
@@ -132,9 +132,9 @@ func TestRegisterTokenAuthMissing(t *testing.T) {
 	_ = conn
 }
 
-// TestRegisterTokenAuthDisabled 开关关闭（默认）：不带 token 完全兼容。
+// TestRegisterTokenAuthDisabled: auth disabled (default) -> fully compatible with token-less registration.
 func TestRegisterTokenAuthDisabled(t *testing.T) {
-	addr, reg := startTestListenerWithTokens(t) // 空 = 不鉴权
+	addr, reg := startTestListenerWithTokens(t) // empty -> no auth
 
 	payload, conn := dialAndRegisterToken(t, addr, "tk-legacy", "", false)
 	if payload["success"] != true {
@@ -144,7 +144,7 @@ func TestRegisterTokenAuthDisabled(t *testing.T) {
 	_ = conn
 }
 
-// startTestListenerWithStore 起 per-agent token DB 源启用的测试 listener。
+// startTestListenerWithStore starts a test listener with the per-agent token DB source enabled.
 func startTestListenerWithStore(t *testing.T, store *TokenStore) (string, *recordingRegistry) {
 	t.Helper()
 	reg := newRecordingRegistry()
@@ -154,7 +154,7 @@ func startTestListenerWithStore(t *testing.T, store *TokenStore) (string, *recor
 	return addr, reg
 }
 
-// TestRegisterDBTokenAccepted DB 源 token 校验通过：正常注册。
+// TestRegisterDBTokenAccepted: a DB-sourced token verifies and registration proceeds.
 func TestRegisterDBTokenAccepted(t *testing.T) {
 	store := NewTokenStore(newTokenTestDB(t))
 	plain := mustCreateToken(t, store, "pixel-8", "")
@@ -168,7 +168,7 @@ func TestRegisterDBTokenAccepted(t *testing.T) {
 	_ = conn
 }
 
-// TestRegisterDBTokenRejectedWhenRevoked 吊销后的 DB token：拒绝并断连。
+// TestRegisterDBTokenRejectedWhenRevoked: a revoked DB token is rejected and the connection is closed.
 func TestRegisterDBTokenRejectedWhenRevoked(t *testing.T) {
 	store := NewTokenStore(newTokenTestDB(t))
 	plain := mustCreateToken(t, store, "pixel-8", "")
@@ -191,8 +191,9 @@ func TestRegisterDBTokenRejectedWhenRevoked(t *testing.T) {
 	}
 }
 
-// TestRegisterStoreOnlyModeRejectsMissingToken env 白名单清空 + DB 源启用
-// = 纯 DB 管理面模式：不带 token 拒绝（authRequired 覆盖 DB 源）。
+// TestRegisterStoreOnlyModeRejectsMissingToken: empty env whitelist + DB
+// source enabled = DB-only control-plane mode; token-less registration is
+// rejected (authRequired overrides the DB source).
 func TestRegisterStoreOnlyModeRejectsMissingToken(t *testing.T) {
 	store := NewTokenStore(newTokenTestDB(t))
 	mustCreateToken(t, store, "any", "")
@@ -209,7 +210,7 @@ func TestRegisterStoreOnlyModeRejectsMissingToken(t *testing.T) {
 	_ = conn
 }
 
-// TestRegisterEnvAndDBTokensBothAccepted 双源并存：env 命中与 DB 命中都放行。
+// TestRegisterEnvAndDBTokensBothAccepted: both sources coexist; env hits and DB hits are both allowed.
 func TestRegisterEnvAndDBTokensBothAccepted(t *testing.T) {
 	store := NewTokenStore(newTokenTestDB(t))
 	dbPlain := mustCreateToken(t, store, "migrated", "")
@@ -235,8 +236,8 @@ func TestRegisterEnvAndDBTokensBothAccepted(t *testing.T) {
 	_ = conn2
 }
 
-// TestRegisterBoundTokenWrongAgentRejected 绑定 token 校验 agentId：
-// 携带合法 token 但 agentId 不匹配 → 拒绝。
+// TestRegisterBoundTokenWrongAgentRejected: bound tokens verify agentId;
+// a valid token with a mismatched agentId -> rejected.
 func TestRegisterBoundTokenWrongAgentRejected(t *testing.T) {
 	store := NewTokenStore(newTokenTestDB(t))
 	plain := mustCreateToken(t, store, "pixel-8", "agent-pixel-8")
@@ -253,10 +254,10 @@ func TestRegisterBoundTokenWrongAgentRejected(t *testing.T) {
 	_ = conn
 }
 
-// TestRegisterEmptyStoreKeepsAuthClosed DB 源挂上但无任何有效 token、
-// env 也空：鉴权保持关闭（向后兼容不变）。
+// TestRegisterEmptyStoreKeepsAuthClosed: DB source attached but no valid
+// tokens and env empty -> auth stays closed (backward compatibility unchanged).
 func TestRegisterEmptyStoreKeepsAuthClosed(t *testing.T) {
-	store := NewTokenStore(newTokenTestDB(t)) // 零 token
+	store := NewTokenStore(newTokenTestDB(t)) // zero tokens
 
 	addr, reg := startTestListenerWithStore(t, store)
 	payload, conn := dialAndRegisterToken(t, addr, "tk-open", "", false)
@@ -267,10 +268,11 @@ func TestRegisterEmptyStoreKeepsAuthClosed(t *testing.T) {
 	_ = conn
 }
 
-// ---- challenge-response（§6.1）----
+// ---- challenge-response (section 6.1) ----
 
-// dialRegisterChallenge 发送 challenge 型注册（不携明文 token），读取服务端
-// 下发的 auth.challenge Request，返回连接、请求 sequence 与 nonce。
+// dialRegisterChallenge sends a challenge-style registration (no plaintext
+// token), reads the server's auth.challenge Request, and returns the
+// connection, request sequence, and nonce.
 func dialRegisterChallenge(t *testing.T, addr, agentID string) (net.Conn, uint32, string) {
 	t.Helper()
 	conn, err := net.Dial("tcp", addr)
@@ -300,19 +302,19 @@ func dialRegisterChallenge(t *testing.T, addr, agentID string) (net.Conn, uint32
 		t.Fatalf("expected auth.challenge, got %v", payload["type"])
 	}
 	nonce, _ := payload["nonce"].(string)
-	if len(nonce) != 64 { // 32 字节 hex
+	if len(nonce) != 64 { // 32 bytes as hex
 		t.Fatalf("nonce should be 64 hex chars (32 bytes), got %d: %q", len(nonce), nonce)
 	}
 	return conn, f.sequence, nonce
 }
 
-// answerChallenge 以正确/错误的 HMAC 应答挑战（Response 帧、回显 sequence）。
+// answerChallenge answers a challenge with a correct or wrong HMAC (Response frame echoing the sequence).
 func answerChallenge(t *testing.T, conn net.Conn, seq uint32, macHex string) {
 	t.Helper()
 	sendMessage(t, conn, Response, seq, map[string]any{"hmac": macHex})
 }
 
-// readRegisterAck 读下一帧并断言为 register_ack，返回 payload。
+// readRegisterAck reads the next frame, asserts it is register_ack, and returns its payload.
 func readRegisterAck(t *testing.T, conn net.Conn) map[string]any {
 	t.Helper()
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -330,8 +332,9 @@ func readRegisterAck(t *testing.T, conn net.Conn) map[string]any {
 	return payload
 }
 
-// TestRegisterChallengeEnvTokenAccepted env 白名单 token 的挑战应答通过：
-// 明文 token 全程不过网，服务端以 sha256hex(token) 为 HMAC 密钥验签。
+// TestRegisterChallengeEnvTokenAccepted: challenge response with an env
+// whitelist token passes; the plaintext token never crosses the wire and the
+// server verifies with sha256hex(token) as the HMAC key.
 func TestRegisterChallengeEnvTokenAccepted(t *testing.T) {
 	addr, reg := startTestListenerWithTokens(t, "env-secret")
 
@@ -345,8 +348,9 @@ func TestRegisterChallengeEnvTokenAccepted(t *testing.T) {
 	waitForCond(t, time.Second, func() bool { return registeredWith(reg, "tk-ch-env") }, "tk-ch-env registered")
 }
 
-// TestRegisterChallengeDBTokenAccepted DB 源 token 挑战通过：服务端直接用
-// TokenHash 列作 HMAC 密钥，LastSeenAt 在验签命中时刷新。
+// TestRegisterChallengeDBTokenAccepted: DB-sourced token challenge passes;
+// the server uses the TokenHash column directly as the HMAC key and refreshes
+// LastSeenAt on a successful verify.
 func TestRegisterChallengeDBTokenAccepted(t *testing.T) {
 	db := newTokenTestDB(t)
 	store := NewTokenStore(db)
@@ -362,7 +366,7 @@ func TestRegisterChallengeDBTokenAccepted(t *testing.T) {
 	}
 	waitForCond(t, time.Second, func() bool { return registeredWith(reg, "tk-ch-db") }, "tk-ch-db registered")
 
-	// 验签命中即刷新 LastSeenAt（先于 completeRegistration，注册成功必已落）
+	// Verify hit refreshes LastSeenAt (before completeRegistration, so success implies it was written)
 	var rec models.AgentToken
 	if err := db.First(&rec, 1).Error; err != nil {
 		t.Fatalf("load token record: %v", err)
@@ -372,8 +376,8 @@ func TestRegisterChallengeDBTokenAccepted(t *testing.T) {
 	}
 }
 
-// TestRegisterChallengeWrongMACRejected 错误 HMAC：ack success:false +
-// 不入 Registry + 断连。
+// TestRegisterChallengeWrongMACRejected: wrong HMAC -> ack success:false +
+// not registered + disconnected.
 func TestRegisterChallengeWrongMACRejected(t *testing.T) {
 	addr, reg := startTestListenerWithTokens(t, "env-secret")
 
@@ -394,8 +398,8 @@ func TestRegisterChallengeWrongMACRejected(t *testing.T) {
 	}
 }
 
-// TestRegisterChallengeBoundTokenWrongAgentRejected 绑定 token 挑战：
-// HMAC 正确但 agentId 不匹配绑定 → 拒绝。
+// TestRegisterChallengeBoundTokenWrongAgentRejected: bound-token challenge;
+// HMAC correct but agentId does not match the binding -> rejected.
 func TestRegisterChallengeBoundTokenWrongAgentRejected(t *testing.T) {
 	store := NewTokenStore(newTokenTestDB(t))
 	plain := mustCreateToken(t, store, "pixel-8", "agent-pixel-8")
@@ -415,9 +419,11 @@ func TestRegisterChallengeBoundTokenWrongAgentRejected(t *testing.T) {
 	_ = conn
 }
 
-// TestRegisterChallengeDuplicateRegisterRejected 挑战进行中同连接再来一次
-// register：CAS 拒绝 + 断连（防并发双重注册）。挑战 goroutine 随超时收尾，
-// 已 settled 的拒绝路径保持幂等。
+// TestRegisterChallengeDuplicateRegisterRejected: a second register on the
+// same connection while a challenge is pending -> CAS rejects + disconnect
+// (prevents concurrent double registration). The challenge goroutine winds
+// down with the timeout, and the already-settled rejection path stays
+// idempotent.
 func TestRegisterChallengeDuplicateRegisterRejected(t *testing.T) {
 	old := challengeTimeout
 	challengeTimeout = 150 * time.Millisecond
@@ -426,7 +432,7 @@ func TestRegisterChallengeDuplicateRegisterRejected(t *testing.T) {
 	addr, reg := startTestListenerWithTokens(t, "env-secret")
 
 	conn, _, _ := dialRegisterChallenge(t, addr, "tk-ch-dup")
-	// 未应答挑战，先插第二次 register（协议违规）
+	// Without answering the challenge, inject a second register (protocol violation)
 	sendMessage(t, conn, Notify, 0, map[string]any{
 		"type": "agent.register", "agentId": "tk-ch-dup", "hostname": "ch-host",
 		"challenge": true,
@@ -440,13 +446,13 @@ func TestRegisterChallengeDuplicateRegisterRejected(t *testing.T) {
 	if registeredWith(reg, "tk-ch-dup") {
 		t.Errorf("duplicate register must not be registered")
 	}
-	// 等挑战 goroutine 超时收尾（150ms），确保 cleanup 恢复 challengeTimeout
-	// 前无在途读者
+	// Wait for the challenge goroutine to wind down on timeout (150ms),
+	// ensuring no in-flight reader before cleanup restores challengeTimeout
 	time.Sleep(300 * time.Millisecond)
 	_ = conn
 }
 
-// TestRegisterChallengeTimeoutNoAnswer 挑战超时不应答：拒绝 + 断连。
+// TestRegisterChallengeTimeoutNoAnswer: challenge times out without a response -> rejected + disconnected.
 func TestRegisterChallengeTimeoutNoAnswer(t *testing.T) {
 	old := challengeTimeout
 	challengeTimeout = 150 * time.Millisecond
@@ -455,7 +461,7 @@ func TestRegisterChallengeTimeoutNoAnswer(t *testing.T) {
 	addr, reg := startTestListenerWithTokens(t, "env-secret")
 
 	conn, _, _ := dialRegisterChallenge(t, addr, "tk-ch-timeout")
-	// 不应答，直接等服务端超时判定
+	// Do not answer; wait for the server's timeout decision
 	payload := readRegisterAck(t, conn)
 	if payload["success"] != false {
 		t.Fatalf("unanswered challenge should be rejected on timeout, got %v", payload)

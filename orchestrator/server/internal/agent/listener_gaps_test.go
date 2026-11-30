@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// linkRecordingRegistry 记录 UpdateLinkHealth 调用，用于断言 heartbeat 携带的
-// link 统计被透传给注册表。
+// linkRecordingRegistry records UpdateLinkHealth calls, used to assert that
+// link stats carried by heartbeats are passed through to the registry.
 type linkRecordingRegistry struct {
 	mockRegistry
 	mu    sync.Mutex
@@ -30,7 +30,7 @@ func (m *linkRecordingRegistry) linkCalls() int {
 	return m.calls
 }
 
-// SetScriptOutputHandler 设置的回调应在 script_output 事件到达时被调用。
+// The callback set by SetScriptOutputHandler should be invoked when a script_output event arrives.
 func TestSetScriptOutputHandlerInvoked(t *testing.T) {
 	reg := &mockRegistry{}
 	listener, addr := startTestListener(t, reg, &mockBroadcaster{})
@@ -55,12 +55,12 @@ func TestSetScriptOutputHandlerInvoked(t *testing.T) {
 	}
 }
 
-// 未 Start 的 listener：acceptLoop 应在取不到监听 socket 后立即返回。
+// Listener never Start-ed: acceptLoop should return immediately when there is no listening socket.
 func TestAcceptLoopWithoutListenerReturns(t *testing.T) {
-	NewFrameListener(&mockRegistry{}, &mockBroadcaster{}).acceptLoop() // ln == nil → 直接返回，不 panic
+	NewFrameListener(&mockRegistry{}, &mockBroadcaster{}).acceptLoop() // ln == nil -> returns right away, no panic
 }
 
-// 心跳携带 link 统计 → UpdateLinkHealth 应被调用。
+// Heartbeat carries link stats -> UpdateLinkHealth should be called.
 func TestHeartbeatCarriesLinkStats(t *testing.T) {
 	reg := &linkRecordingRegistry{}
 	_, addr := startTestListener(t, reg, &mockBroadcaster{})
@@ -76,7 +76,7 @@ func TestHeartbeatCarriesLinkStats(t *testing.T) {
 	}, "UpdateLinkHealth should be called for heartbeat link stats")
 }
 
-// inbox.report 指向不存在的 agent → ReportMessage 失败并记录日志（不崩溃）。
+// inbox.report for a nonexistent agent -> ReportMessage fails and logs (no crash).
 func TestInboxReportUnknownAgentLogsError(t *testing.T) {
 	reg := &mockRegistry{}
 	_, addr := startTestListener(t, reg, &mockBroadcaster{})
@@ -87,29 +87,29 @@ func TestInboxReportUnknownAgentLogsError(t *testing.T) {
 		"agentId": "ghost-agent", "msgId": "m1",
 		"result": map[string]any{"done": true},
 	})
-	// 无严格断言：覆盖错误日志分支，连接应保持存活
+	// No strict assertion: covers the error logging branch; the connection should stay alive
 	time.Sleep(150 * time.Millisecond)
 }
 
-// ---------- readLoop stopCh 分支 ----------
+// ---------- readLoop stopCh branch ----------
 
-// listener 已 Stop 后启动 readLoop：select 应立即命中 stopCh 并返回。
+// readLoop started after the listener has been Stop-ped: the select should hit the stopCh branch and return right away.
 func TestReadLoopExitsOnStoppedListener(t *testing.T) {
 	listener := NewFrameListener(&mockRegistry{}, &mockBroadcaster{})
-	listener.Stop() // close(stopCh)，此时无连接
+	listener.Stop() // close(stopCh), no connection at this point
 
 	server, client := net.Pipe()
 	defer client.Close()
 	ac := &agentConn{id: "stopped", conn: server, listener: listener, pending: map[uint32]*pendingResponse{}}
 	go ac.readLoop()
 
-	// readLoop 应在 stopCh 分支退出；给 goroutine 时间执行
+	// readLoop should exit via the stopCh branch; give the goroutine time to run
 	time.Sleep(100 * time.Millisecond)
 }
 
-// ---------- SendCommandWithTimeout 写失败分支 ----------
+// ---------- SendCommandWithTimeout write failure branch ----------
 
-// failingBodyConn: 第一次 Write（header）成功，第二次 Write（body）失败。
+// failingBodyConn: the first Write (header) succeeds, the second Write (body) fails.
 type failingBodyConn struct {
 	writes int
 }
@@ -132,7 +132,7 @@ func (c *failingBodyConn) SetDeadline(t time.Time) error      { return nil }
 func (c *failingBodyConn) SetReadDeadline(t time.Time) error  { return nil }
 func (c *failingBodyConn) SetWriteDeadline(t time.Time) error { return nil }
 
-// header 写成功但 body 写失败 → SendCommandWithTimeout 返回写错误并清理 pending。
+// Header write succeeds but body write fails -> SendCommandWithTimeout returns the write error and cleans up pending.
 func TestSendCommandBodyWriteFailure(t *testing.T) {
 	listener := NewFrameListener(&mockRegistry{}, &mockBroadcaster{})
 	c := &failingBodyConn{}
@@ -150,11 +150,13 @@ func TestSendCommandBodyWriteFailure(t *testing.T) {
 	}
 }
 
-// ---------- 有界帧写（writeFrameLocked）与失败拆链 ----------
+// ---------- Bounded frame writes (writeFrameLocked) and failure teardown ----------
 
-// shortBlockingConn 模拟对端窗口为零：Write 阻塞到写截止时间（由
-// SetWriteDeadline 设置）才返回 os.ErrDeadlineExceeded。若 writeFrameLocked
-// 未设截止（回归），Write 会阻塞满 block 时长，测试以耗时上界判失败。
+// shortBlockingConn simulates a peer with a zero window: Write blocks until
+// the write deadline (set via SetWriteDeadline) and then returns
+// os.ErrDeadlineExceeded. If writeFrameLocked set no deadline (regression),
+// Write would block for the full block duration and the test would fail via
+// an elapsed-time upper bound.
 type shortBlockingConn struct {
 	block       time.Duration
 	closed      atomic.Bool
@@ -193,7 +195,7 @@ func (c *shortBlockingConn) SetWriteDeadline(t time.Time) error {
 	return nil
 }
 
-// header 写阻塞（对端零窗口）也必须受 writeFrameLocked 截止时间约束，不能无限持锁。
+// A blocked header write (zero-window peer) must also be bounded by the writeFrameLocked deadline; the lock cannot be held indefinitely.
 func TestWriteFrameLockedBoundsHeaderWrite(t *testing.T) {
 	c := &shortBlockingConn{block: 500 * time.Millisecond}
 	ac := &agentConn{id: "bound-header", conn: c}
@@ -211,7 +213,7 @@ func TestWriteFrameLockedBoundsHeaderWrite(t *testing.T) {
 	}
 }
 
-// sendNotify 写失败应主动拆链（Close），让 readLoop 走回收路径，避免锁持有者卡死。
+// A sendNotify write failure should tear down the link (Close) so readLoop takes the reclaim path, avoiding a stuck lock holder.
 func TestSendNotifyWriteFailureClosesConn(t *testing.T) {
 	c := &shortBlockingConn{block: 500 * time.Millisecond}
 	ac := &agentConn{id: "close-on-fail", conn: c, pending: map[uint32]*pendingResponse{}}
@@ -224,7 +226,7 @@ func TestSendNotifyWriteFailureClosesConn(t *testing.T) {
 	}
 }
 
-// SendCommandWithTimeout 写失败（含 header）应返回错误并清理 pending。
+// A SendCommandWithTimeout write failure (including header) should return the error and clean up pending.
 func TestSendCommandWriteFailureBoundsAndCleans(t *testing.T) {
 	c := &shortBlockingConn{block: 500 * time.Millisecond}
 	ac := &agentConn{id: "cmd-bound", conn: c, pending: map[uint32]*pendingResponse{}}
@@ -243,8 +245,9 @@ func TestSendCommandWriteFailureBoundsAndCleans(t *testing.T) {
 	}
 }
 
-// shortBodyBlockingConn 模拟 header 写成功后 body 写阻塞的场景，
-// 确保 writeFrameLocked 的截止时间同样覆盖 body 写。
+// shortBodyBlockingConn simulates the body write blocking after the header
+// write succeeded, ensuring the writeFrameLocked deadline also covers the
+// body write.
 type shortBodyBlockingConn struct {
 	shortBlockingConn
 	writes atomic.Int32

@@ -13,12 +13,14 @@ import (
 	"time"
 )
 
-// guac_relay 回环端到端与错误分支：中继是 Guacamole 会话的目标转发关键路径，
-// 拆链语义（guacd 侧表现为立即失败而非挂到超时）逐分支钉住。全部走本机回环
-// TCP，无外部依赖。
+// guac_relay loopback end-to-end and error branches: the relay is the critical
+// path forwarding Guacamole sessions to targets; the teardown semantics (guacd
+// side sees an immediate failure rather than hanging until timeout) are pinned
+// branch by branch. All traffic runs over local loopback TCP, no external deps.
 
-// relaySendRecorder 记录中继发往 agent 方向的 Notify 帧（channel 保序），
-// fail 置位时模拟 agent 链路断（发送失败）。
+// relaySendRecorder records Notify frames the relay sends toward the agent
+// (channel preserves order); when fail is set it simulates an agent link
+// outage (send failure).
 type relaySendRecorder struct {
 	fail atomic.Bool
 	ch   chan map[string]any
@@ -64,7 +66,8 @@ func dialRelay(t *testing.T, addr string) net.Conn {
 	return c
 }
 
-// expectClosed 断言 guacd 侧连接在时限内被服务端关闭（拆链语义的对外表现）。
+// expectClosed asserts the guacd-side connection gets closed by the server
+// within the deadline (the externally visible form of the teardown semantics).
 func expectClosed(t *testing.T, c net.Conn, what string) {
 	t.Helper()
 	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -85,7 +88,7 @@ func TestGuacRelayEndToEndLoopback(t *testing.T) {
 	guacd := dialRelay(t, addr)
 	defer guacd.Close()
 
-	// 注册先于数据：proxy.new 携带目标与 connId
+	// Registration precedes data: proxy.new carries the target and connId
 	newFrame := waitForFrame(t, rec.ch, "proxy.new")
 	if newFrame["proxyId"] != proxyID || newFrame["target"] != "127.0.0.1:22" || newFrame["proxyType"] != "tcp" {
 		t.Fatalf("proxy.new shape: %+v", newFrame)
@@ -95,7 +98,8 @@ func TestGuacRelayEndToEndLoopback(t *testing.T) {
 		t.Fatalf("proxy.new missing connId: %+v", newFrame)
 	}
 
-	// guacd → 中继 → proxy.data（base64 载荷，读缓冲拷贝竞态的回归面）
+	// guacd -> relay -> proxy.data (base64 payload; regression surface for the
+	// read-buffer copy race)
 	payload := []byte("hello-from-guacd")
 	if _, err := guacd.Write(payload); err != nil {
 		t.Fatalf("write to relay: %v", err)
@@ -109,7 +113,7 @@ func TestGuacRelayEndToEndLoopback(t *testing.T) {
 		t.Fatalf("payload mismatch: %q %v", got, err)
 	}
 
-	// agent → guacd 回程（handleNotify 的 proxy.data 路由进 guacRelayDeliver）
+	// agent -> guacd return path (handleNotify routes proxy.data into guacRelayDeliver)
 	if err := guacRelayDeliver(proxyID, connID, []byte("reply")); err != nil {
 		t.Fatalf("deliver: %v", err)
 	}
@@ -119,7 +123,7 @@ func TestGuacRelayEndToEndLoopback(t *testing.T) {
 		t.Fatalf("guacd side read: %q %v", back, err)
 	}
 
-	// guacd 侧干净断开 → pump 走 EOF 分支退出 → proxy.close("guacd closed")
+	// Clean guacd-side disconnect -> pump exits via the EOF branch -> proxy.close("guacd closed")
 	_ = guacd.Close()
 	closeFrame := waitForFrame(t, rec.ch, "proxy.close")
 	if closeFrame["connId"] != connID || closeFrame["reason"] != "guacd closed" {
@@ -135,12 +139,13 @@ func TestGuacRelaySendFailureTearsDown(t *testing.T) {
 	}
 	defer r.Close()
 
-	// proxy.new 即失败：guacd 侧 connect 表现为连接被拆（非挂到超时）
+	// proxy.new fails right away: guacd-side connect manifests as a torn-down
+	// connection (not hanging until timeout)
 	rec.fail.Store(true)
 	g1 := dialRelay(t, addr)
 	expectClosed(t, g1, "proxy.new failure")
 
-	// proxy.data 中途失败：pump 退出并拆链
+	// Mid-stream proxy.data failure: the pump exits and tears down the link
 	rec.fail.Store(false)
 	g2 := dialRelay(t, addr)
 	waitForFrame(t, rec.ch, "proxy.new")
@@ -150,11 +155,11 @@ func TestGuacRelaySendFailureTearsDown(t *testing.T) {
 	}
 	expectClosed(t, g2, "pump send failure")
 
-	// 非 EOF 读错误（RST 硬断）：同走拆链并通知 agent
+	// Non-EOF read error (hard RST): same teardown path plus agent notification
 	rec.fail.Store(false)
 	g3 := dialRelay(t, addr).(*net.TCPConn)
 	waitForFrame(t, rec.ch, "proxy.new")
-	_ = g3.SetLinger(0) // 关闭即发 RST，中继 Read 得 ECONNRESET 而非 EOF
+	_ = g3.SetLinger(0) // closing sends RST, so the relay Read gets ECONNRESET instead of EOF
 	_ = g3.Close()
 	closeFrame := waitForFrame(t, rec.ch, "proxy.close")
 	if closeFrame["reason"] != "guacd closed" {
@@ -163,7 +168,7 @@ func TestGuacRelaySendFailureTearsDown(t *testing.T) {
 }
 
 func TestGuacRelayRoutingErrors(t *testing.T) {
-	// 未知 relay：deliver 报错、close/error 静默（无日志噪声）
+	// Unknown relay: deliver errors, close/error stay silent (no log noise)
 	if err := guacRelayDeliver("guac:ghost", "c", []byte("x")); err == nil {
 		t.Fatal("deliver to unknown relay should error")
 	}
@@ -185,7 +190,7 @@ func TestGuacRelayRoutingErrors(t *testing.T) {
 		t.Fatal("deliver to unknown conn should error")
 	}
 
-	// agent 拨目标失败（带 connId）：只拆该连接并通知 agent
+	// Agent target dial failure (with connId): tear down only that connection and notify the agent
 	guacRelayHandleError("guac:rt-1", connID, "dial refused")
 	expectClosed(t, g1, "single-conn error")
 	closeFrame := waitForFrame(t, rec.ch, "proxy.close")
@@ -193,7 +198,7 @@ func TestGuacRelayRoutingErrors(t *testing.T) {
 		t.Fatalf("dial-failure close reason: %+v", closeFrame)
 	}
 
-	// agent 侧目标断开：同拆 guacd 侧连接
+	// Agent-side target disconnect: the guacd-side connection is torn down the same way
 	g2 := dialRelay(t, addr)
 	defer g2.Close()
 	connID2, _ := waitForFrame(t, rec.ch, "proxy.new")["connId"].(string)
@@ -216,15 +221,16 @@ func TestGuacRelayErrorWithoutConnIDDropsRelay(t *testing.T) {
 	defer g.Close()
 	waitForFrame(t, rec.ch, "proxy.new")
 
-	// 无 connId 的错误无法定位连接 → 整条中继拆掉（注册表摘除 + listener 关）
+	// An error without connId cannot be located -> the whole relay is torn down
+	// (removed from the registry + listener closed)
 	guacRelayHandleError("guac:rt-2", "", "agent broke")
 	if guacRelayLookup("guac:rt-2") != nil {
 		t.Fatal("relay should be deregistered after unlocated error")
 	}
-	r.Close() // 幂等：重复 Close 不得 panic
+	r.Close() // idempotent: a repeated Close must not panic
 }
 
-// ---------- agentConn 的 proxy.* 帧入口（handleNotify 路由分支） ----------
+// ---------- proxy.* frame entry points on agentConn (handleNotify routing branches) ----------
 
 func TestAgentConnProxyFrameRouting(t *testing.T) {
 	rec := newRelaySendRecorder()
@@ -238,14 +244,14 @@ func TestAgentConnProxyFrameRouting(t *testing.T) {
 	defer g.Close()
 	connID, _ := waitForFrame(t, rec.ch, "proxy.new")["connId"].(string)
 
-	ac := &agentConn{id: "proxy-rt"} // 三个 handler 只消费 msg，不触 conn
-	// 缺 proxyId/connId → 丢弃
+	ac := &agentConn{id: "proxy-rt"} // the three handlers only consume msg, never touch conn
+	// Missing proxyId/connId -> dropped
 	ac.handleProxyData(map[string]any{"proxyId": "guac:ac-1"})
-	// 未知前缀 → 丢弃（端口转发等后续消费方的扩展点）
+	// Unknown prefix -> dropped (extension point for later consumers such as port forwarding)
 	ac.handleProxyData(map[string]any{"proxyId": "pfwd:1", "connId": connID, "data": "aGk="})
-	// 坏 base64 → 丢弃
+	// Bad base64 -> dropped
 	ac.handleProxyData(map[string]any{"proxyId": "guac:ac-1", "connId": connID, "data": "not-base64!!"})
-	// 正常投递：字节落到 guacd 侧
+	// Normal delivery: bytes land on the guacd side
 	ac.handleProxyData(map[string]any{"proxyId": "guac:ac-1", "connId": connID,
 		"data": base64.StdEncoding.EncodeToString([]byte("down-link"))})
 	_ = g.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -254,11 +260,11 @@ func TestAgentConnProxyFrameRouting(t *testing.T) {
 		t.Fatalf("proxied data did not reach guacd side: %q %v", buf, err)
 	}
 
-	// close：未知前缀静默返回
+	// close: unknown prefix returns silently
 	ac.handleProxyClose(map[string]any{"proxyId": "pfwd:1", "connId": connID})
-	// error：未知前缀记日志返回
+	// error: unknown prefix logs and returns
 	ac.handleProxyError(map[string]any{"proxyId": "pfwd:1"})
-	// close/error 的正常路由：拆 guacd 侧连接
+	// Normal routing of close/error: tear down the guacd-side connection
 	g2 := dialRelay(t, addr)
 	defer g2.Close()
 	connID2, _ := waitForFrame(t, rec.ch, "proxy.new")["connId"].(string)
@@ -271,9 +277,10 @@ func TestAgentConnProxyFrameRouting(t *testing.T) {
 	expectClosed(t, g3, "routed close")
 }
 
-// ---------- GuacRelaySendToAgent（server → agent 帧发送口） ----------
+// ---------- GuacRelaySendToAgent (server -> agent frame send path) ----------
 
-// stubPlainConn 只实现 AgentConn（无 SendNotify）→ 按不支持代理协议失败。
+// stubPlainConn implements only AgentConn (no SendNotify) -> fails as not
+// supporting proxy protocol.
 type stubPlainConn struct{}
 
 func (stubPlainConn) SendCommand(string, map[string]any) (map[string]any, error) { return nil, nil }
@@ -281,7 +288,7 @@ func (stubPlainConn) SendCommandWithTimeout(string, map[string]any, time.Duratio
 	return nil, nil
 }
 
-// stubNotifyConn 实现 AgentConn + notifySender，记录调用并按 err 返回。
+// stubNotifyConn implements AgentConn + notifySender; records calls and returns err.
 type stubNotifyConn struct {
 	mu  sync.Mutex
 	got map[string]any
@@ -329,7 +336,7 @@ func TestGuacRelaySendToAgent(t *testing.T) {
 		}
 	}
 
-	// 成功路径：帧 type 与 data 合并送达
+	// Happy path: frame type and data are merged and delivered
 	sender := &stubNotifyConn{}
 	if err := GuacRelaySendToAgent(&stubRelayRegistry{conn: sender, ok: true}, "agent-x", "proxy.data",
 		map[string]any{"connId": "c1"}); err != nil {
@@ -343,9 +350,9 @@ func TestGuacRelaySendToAgent(t *testing.T) {
 	}
 }
 
-// ---------- SendNotify（导出口）契约 ----------
+// ---------- SendNotify (exported entry) contract ----------
 
-// recordingConn 记录写出帧；Read 立即 EOF（无人读侧）。
+// recordingConn records frames written out; Read immediately returns EOF (no one reads).
 type recordingConn struct {
 	mu     sync.Mutex
 	frames [][]byte
@@ -368,8 +375,10 @@ func (c *recordingConn) SetDeadline(time.Time) error      { return nil }
 func (c *recordingConn) SetReadDeadline(time.Time) error  { return nil }
 func (c *recordingConn) SetWriteDeadline(time.Time) error { return nil }
 
-// SendNotify 写失败如实返回错误（中继以此判定拆链），且不自行关连接——
-// 拆链是内部 sendNotify 包装的职责，语义分层不得混。
+// SendNotify returns the write failure as-is (the relay uses it to decide
+// teardown) and does not close the connection itself — teardown is the
+// responsibility of the internal sendNotify wrapper; the semantic layering
+// must not be mixed.
 func TestSendNotifyExportedSemantics(t *testing.T) {
 	rc := &recordingConn{}
 	ac := &agentConn{id: "sn-ok", conn: rc, pending: map[uint32]*pendingResponse{}}
@@ -397,7 +406,7 @@ func TestSendNotifyExportedSemantics(t *testing.T) {
 	}
 }
 
-// ---------- TeamManager.ListTeams（Dashboard 列表渲染契约） ----------
+// ---------- TeamManager.ListTeams (Dashboard list rendering contract) ----------
 
 func TestTeamListTeamsSortedViews(t *testing.T) {
 	tm := NewTeamManager()

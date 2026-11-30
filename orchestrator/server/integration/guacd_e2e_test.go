@@ -1,18 +1,19 @@
-// Guacamole 像素面端到端链路测试（三协议）。
+// Guacamole pixel-plane end-to-end link tests (three protocols).
 //
-// 运行前提（默认跳过，显式开启才跑）：
+// Prerequisites (skipped by default; runs only when explicitly enabled):
 //
 //	export WINGMAN_GUACD_E2E=1
-//	export WINGMAN_GUACD_E2E_GUACD=127.0.0.1:4822   # 可省，默认回环
+//	export WINGMAN_GUACD_E2E_GUACD=127.0.0.1:4822   # optional, loopback default
 //
-// 目标端点（integration/testdata/guacd-e2e-compose.yml 一键拉起）：
-//   - SSH  127.0.0.1:2222  仓内自建 wingman-e2e-sshd（debian+openssh-server，test/test）
-//   - VNC  127.0.0.1:5901  仓内自建 wingman-e2e-vnc（ubuntu+TigerVNC+xfce，密码 headless）
-//   - RDP  127.0.0.1:3389  仓内自建 wingman-e2e-xrdp（ubuntu+xrdp+xfce，ubuntu/ubuntu）
+// Target endpoints (brought up in one shot by integration/testdata/guacd-e2e-compose.yml):
+//   - SSH  127.0.0.1:2222  in-repo built wingman-e2e-sshd (debian+openssh-server, test/test)
+//   - VNC  127.0.0.1:5901  in-repo built wingman-e2e-vnc (ubuntu+TigerVNC+xfce, password headless)
+//   - RDP  127.0.0.1:3389  in-repo built wingman-e2e-xrdp (ubuntu+xrdp+xfce, ubuntu/ubuntu)
 //
-// 每条链路断言：REST 票据 → WS 升级 → 隧道 UUID → guacd ready（协议翻译
-// 会话建立）→ 数据指令流（SSH 终端 pipe / VNC·RDP 像素 drawing），即
-// guacd 已把后端协议转码为 Guacamole 指令流。
+// Each link asserts: REST ticket -> WS upgrade -> tunnel UUID -> guacd ready (protocol
+// translation session established) -> data instruction stream (SSH terminal pipe /
+// VNC+RDP pixel drawing), i.e. guacd has transcoded the backend protocol into the
+// Guacamole instruction stream.
 package integration
 
 import (
@@ -28,7 +29,7 @@ import (
 
 const guacE2EAgentID = "guac-e2e-agent"
 
-// requireGuacE2E 统一环境 gate。
+// requireGuacE2E is the shared environment gate.
 func requireGuacE2E(t *testing.T) {
 	t.Helper()
 	if os.Getenv("WINGMAN_GUACD_E2E") != "1" {
@@ -36,7 +37,7 @@ func requireGuacE2E(t *testing.T) {
 	}
 }
 
-// readGuacFrame 带超时读一条 WS 文本帧。
+// readGuacFrame reads one WS text frame with a timeout.
 func readGuacFrame(t *testing.T, conn *websocket.Conn, timeout time.Duration) string {
 	t.Helper()
 	_ = conn.SetReadDeadline(time.Now().Add(timeout))
@@ -47,9 +48,10 @@ func readGuacFrame(t *testing.T, conn *websocket.Conn, timeout time.Duration) st
 	return string(data)
 }
 
-// guacCollectFrames 读帧直到断言函数命中或超时；返回收到的全部帧。
-// gorilla 约束：任何一次读失败（含 deadline 超时）都会毒化连接，禁止再读，
-// 因此 deadline 一次设足总超时，循环内不做超时续读。
+// guacCollectFrames reads frames until the predicate hits or the deadline expires; returns
+// every frame received. gorilla constraint: any failed read (including a deadline timeout)
+// poisons the connection and further reads are forbidden, so the deadline is set once to the
+// total timeout and the loop does no deadline-extension reads.
 func guacCollectFrames(t *testing.T, conn *websocket.Conn, timeout time.Duration, hit func(string) bool) []string {
 	t.Helper()
 	_ = conn.SetReadDeadline(time.Now().Add(timeout))
@@ -75,14 +77,15 @@ func tailOf(frames []string, n int) []string {
 	return frames[len(frames)-n:]
 }
 
-// guacReadyHit ready 指令命中判定（guacd 会话建立）。
+// guacReadyHit matches the ready instruction (guacd session established).
 func guacReadyHit(frame string) bool {
 	return strings.HasPrefix(frame, "5.ready,")
 }
 
-// guacSetupChain 全链路公共段：真 TCP 注册 simAgent（走 FrameListener 全链路，
-// 注册后携带代理数据面 proxy.*——中继 target 由 agent 侧从回环拨容器端点）→
-// admin 登录 → 票据 → WS 升级 → 读隧道 UUID。
+// guacSetupChain is the shared setup across the full link: register a simAgent over real TCP
+// (through the full FrameListener path; once registered it carries the proxy data plane
+// proxy.* -- the relay target is dialed by the agent side to the container endpoint on
+// loopback) -> admin login -> ticket -> WS upgrade -> read tunnel UUID.
 func guacSetupChain(t *testing.T, env *testEnv, protocol string, port int, username, password string) *websocket.Conn {
 	t.Helper()
 
@@ -116,7 +119,7 @@ func guacSetupChain(t *testing.T, env *testEnv, protocol string, port int, usern
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 
-	// 首帧必为隧道 UUID（空 opcode 内部指令）
+	// First frame must be the tunnel UUID (internal instruction with empty opcode)
 	first := readGuacFrame(t, conn, 5*time.Second)
 	if !strings.HasPrefix(first, "0.,32.") {
 		t.Fatalf("%s: first frame should be tunnel uuid, got %q", protocol, first)
@@ -124,7 +127,7 @@ func guacSetupChain(t *testing.T, env *testEnv, protocol string, port int, usern
 	return conn
 }
 
-// decodeJSON 极简 JSON 展开（e2e 断言用）。
+// decodeJSON is a minimal JSON expansion (for e2e assertions).
 func decodeJSON(t *testing.T, raw []byte) map[string]any {
 	t.Helper()
 	var m map[string]any
@@ -134,16 +137,16 @@ func decodeJSON(t *testing.T, raw []byte) map[string]any {
 	return m
 }
 
-// ---------- 三协议链路 ----------
+// ---------- three-protocol links ----------
 
 func TestGuacdE2ESSHLink(t *testing.T) {
 	requireGuacE2E(t)
 	env := newTestEnv(t)
 	conn := guacSetupChain(t, env, "ssh", 2222, "test", "test")
 
-	// ready：guacd 连上 sshd 且协议翻译会话建立
+	// ready: guacd has connected to sshd and the protocol translation session is established
 	guacCollectFrames(t, conn, 20*time.Second, guacReadyHit)
-	// 终端数据流：SSH 无像素，转码产物是 pipe（stdout）指令
+	// Terminal data stream: SSH has no pixels, so the transcoded output is pipe (stdout) instructions
 	guacCollectFrames(t, conn, 15*time.Second, func(f string) bool {
 		return strings.HasPrefix(f, "4.pipe,") || strings.HasPrefix(f, "4.size,")
 	})
@@ -155,7 +158,7 @@ func TestGuacdE2EVNCLink(t *testing.T) {
 	conn := guacSetupChain(t, env, "vnc", 5901, "", "headless")
 
 	guacCollectFrames(t, conn, 20*time.Second, guacReadyHit)
-	// 像素面转码证据：RFB 帧缓冲更新被翻译为 drawing 指令
+	// Pixel-plane transcoding evidence: RFB framebuffer updates translated into drawing instructions
 	guacCollectFrames(t, conn, 15*time.Second, func(f string) bool {
 		return strings.HasPrefix(f, "3.img,") || strings.HasPrefix(f, "3.png,") ||
 			strings.HasPrefix(f, "4.rect,") || strings.HasPrefix(f, "4.copy,") ||
@@ -168,7 +171,7 @@ func TestGuacdE2ERDPLink(t *testing.T) {
 	env := newTestEnv(t)
 	conn := guacSetupChain(t, env, "rdp", 3389, "ubuntu", "ubuntu")
 
-	// xrdp 首次会话建立较慢（X session 启动），ready 与首帧 drawing 都给足窗口
+	// xrdp's first session setup is slow (X session startup); give both ready and the first drawing frame generous windows
 	guacCollectFrames(t, conn, 40*time.Second, guacReadyHit)
 	guacCollectFrames(t, conn, 40*time.Second, func(f string) bool {
 		return strings.HasPrefix(f, "3.img,") || strings.HasPrefix(f, "3.png,") ||
@@ -177,7 +180,7 @@ func TestGuacdE2ERDPLink(t *testing.T) {
 	})
 }
 
-// ---------- 拒绝路径（不依赖 guacd） ----------
+// ---------- rejection paths (no guacd dependency) ----------
 
 func TestGuacE2ETicketRejectsUnknownAgent(t *testing.T) {
 	env := newTestEnv(t)

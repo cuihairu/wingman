@@ -7,18 +7,19 @@ import (
 	"time"
 )
 
-// 端到端：Dashboard 创建团队（POST /api/teams）→ runtime agent 连接并 team.join
-// → 加入确认经 inbox.message 实时推送到 agent（断链修复 A/B 的链路验证）
-// → status_report 转发给团队其他在线成员（断链修复 C）→ 权限校验（viewer 403）。
+// End to end: Dashboard creates a team (POST /api/teams) -> runtime agent connects and joins
+// via team.join -> the join confirmation is pushed to the agent in real time via inbox.message
+// (link verification for broken-link fixes A/B) -> status_report forwarded to the team's other
+// online members (broken-link fix C) -> permission check (viewer 403).
 func TestTeamCreateJoinInboxPush(t *testing.T) {
 	env := newTestEnv(t)
 	admin := env.login(t, "admin")
 	viewer := env.login(t, "viewer")
 
-	// 1. Dashboard 创建团队（创建者 admin 即 leader）
+	// 1. Dashboard creates the team (creator admin becomes the leader)
 	res := env.do(t, "POST", "/api/teams", admin, map[string]any{
 		"name":        "e2e-squad",
-		"description": "集成测试团队",
+		"description": "integration test team",
 	})
 	if res.Status != http.StatusOK {
 		t.Fatalf("create team: %d %s", res.Status, res.Body)
@@ -43,16 +44,16 @@ func TestTeamCreateJoinInboxPush(t *testing.T) {
 		t.Errorf("unexpected team data: %+v", createResp.Data)
 	}
 
-	// 2. runtime agent 连接并加入团队
+	// 2. The runtime agent connects and joins the team
 	worker := newSimAgent(t, env.agentAddr, "it-team-agent", "team-host", func(string, map[string]any) map[string]any { return nil })
 	worker.notify("team.join", map[string]any{"teamId": teamID, "memberId": "worker-1"})
 
-	// 3. 加入确认应经 inbox.message 实时推送（而非仅留在内存缓冲）
+	// 3. The join confirmation should be pushed in real time via inbox.message (not left only in the in-memory buffer)
 	worker.waitForNotify(t, "inbox.message", 5*time.Second)
 
-	// 4. 服务端团队名单：leader（离线占位）+ worker
+	// 4. Server-side team roster: leader (offline placeholder) + worker
 	tm := env.listener.GetTeamManager()
-	env.waitForAgentStatus(t, admin, "it-team-agent", "online") // 确保 agent 注册完成
+	env.waitForAgentStatus(t, admin, "it-team-agent", "online") // ensure agent registration has completed
 	waitUntil(t, 5*time.Second, "team roster should include worker", func() bool {
 		members, err := tm.GetMemberAgents(teamID)
 		if err != nil {
@@ -62,7 +63,7 @@ func TestTeamCreateJoinInboxPush(t *testing.T) {
 		return ok
 	})
 
-	// 5. 第二个 agent 加入后上报 status_report → 转发给第一个 agent
+	// 5. After a second agent joins and reports status_report -> forwarded to the first agent
 	peer := newSimAgent(t, env.agentAddr, "it-team-peer", "peer-host", func(string, map[string]any) map[string]any { return nil })
 	peer.notify("team.join", map[string]any{"teamId": teamID, "memberId": "peer-1"})
 	peer.waitForNotify(t, "inbox.message", 5*time.Second)
@@ -71,9 +72,9 @@ func TestTeamCreateJoinInboxPush(t *testing.T) {
 		"teamId": teamID, "memberId": "peer-1",
 		"status": map[string]any{"hp": 77},
 	})
-	worker.waitForNotify(t, "inbox.message", 5*time.Second) // worker 收到 peer 的转发
+	worker.waitForNotify(t, "inbox.message", 5*time.Second) // worker receives the peer's forward
 
-	// 6. viewer 无 agents:manage 权限 → 403
+	// 6. viewer lacks agents:manage -> 403
 	res = env.do(t, "POST", "/api/teams", viewer, map[string]any{"name": "sneaky"})
 	if res.Status != http.StatusForbidden {
 		t.Fatalf("viewer create team: expected 403, got %d %s", res.Status, res.Body)

@@ -1,12 +1,12 @@
-// Package integration 提供 Agent→Orchestrator→Dashboard 的端到端集成测试。
+// Package integration provides end-to-end integration tests for Agent->Orchestrator->Dashboard.
 //
-// 测试装配与 main.go 同构的服务端栈（真实中间件链 + SQLite 内存库 + RBAC 种子 +
-// FrameListener + WebSocket Hub），用 TCP 模拟 runtime agent、用 WebSocket 模拟
-// dashboard 客户端，覆盖四条链路：
-//  1. Agent 注册→心跳→超时离线完整生命周期（lifecycle_test.go）
-//  2. 截图上报/采集→Dashboard WebSocket 广播（screenshot_test.go）
-//  3. Workflow 提交→Agent 执行→结果回传（workflow_test.go）
-//  4. RBAC 鉴权→Agent 操作权限验证（rbac_test.go）
+// The tests assemble a server stack isomorphic to main.go (real middleware chain + in-memory
+// SQLite + RBAC seed + FrameListener + WebSocket Hub), simulate the runtime agent over TCP
+// and the dashboard client over WebSocket, and cover four links:
+//  1. Full agent lifecycle: register -> heartbeat -> timeout offline (lifecycle_test.go)
+//  2. Screenshot report/capture -> Dashboard WebSocket broadcast (screenshot_test.go)
+//  3. Workflow submit -> agent execution -> result return (workflow_test.go)
+//  4. RBAC auth -> agent operation permission checks (rbac_test.go)
 package integration
 
 import (
@@ -38,7 +38,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// testEnv 聚合一次集成测试所需的全部服务端组件。
+// testEnv aggregates every server component one integration test needs.
 type testEnv struct {
 	db         *gorm.DB
 	hub        *ws.Hub
@@ -49,16 +49,17 @@ type testEnv struct {
 	scriptsDir string
 }
 
-// newTestEnvWithTokens 启动带 agent 注册 token 白名单的完整栈（与
-// newTestEnv 同构，仅 listener 注入 token；docs/agent-token-auth-design.md §7）。
+// newTestEnvWithTokens starts the full stack with an agent-registration token whitelist
+// (isomorphic to newTestEnv, only the listener gets tokens injected; see
+// docs/agent-token-auth-design.md §7).
 func newTestEnvWithTokens(t *testing.T, tokens ...string) *testEnv {
 	env := newTestEnv(t)
 	env.listener.SetAgentTokens(tokens)
 	return env
 }
 
-// newTestEnv 启动一套隔离的编排器栈：内存 SQLite + RBAC 种子 + 内置用户 +
-// WebSocket Hub + Agent Registry + FrameListener + 真实中间件路由。
+// newTestEnv starts an isolated orchestrator stack: in-memory SQLite + RBAC seed + built-in
+// users + WebSocket Hub + Agent Registry + FrameListener + real-middleware routes.
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -69,7 +70,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		t.Fatalf("seed rbac: %v", err)
 	}
 
-	// 内置用户：admin 超级用户 / operator 操作员 / viewer 只读 / ghostop 被禁用
+	// Built-in users: admin superuser / operator / viewer read-only / ghostop disabled
 	builtinUsers := []struct {
 		username string
 		password string
@@ -96,11 +97,11 @@ func newTestEnv(t *testing.T) *testEnv {
 	go hub.Run()
 
 	registry := agent.NewRegistry(hub)
-	// 与 main.go 一致：标签经 DB 写穿/恢复
+	// Matches main.go: tags go through the DB-backed write-through/restore
 	registry.SetTagStore(agentstore.NewAgentTagStore(db))
 
 	listener := agent.NewFrameListener(registry, hub)
-	// 与 main.go 一致：脚本输出事件持久化到 ExecutionLog
+	// Matches main.go: script output events are persisted to ExecutionLog
 	listener.SetScriptOutputHandler(func(agentID string, data map[string]any) {
 		scriptID, _ := data["scriptId"].(string)
 		message, _ := data["message"].(string)
@@ -133,8 +134,8 @@ func newTestEnv(t *testing.T) *testEnv {
 	return env
 }
 
-// buildRouter 装配与 main.go 同构的路由子集（真实 AuthRequired/RoleRequired/
-// PermissionRequired 中间件链），覆盖四个测试场景所需的端点。
+// buildRouter assembles a route subset isomorphic to main.go (real AuthRequired/RoleRequired/
+// PermissionRequired middleware chains), covering the endpoints the four test scenarios need.
 func buildRouter(db *gorm.DB, registry *agent.Registry, hub *ws.Hub, wfEngine *workflow.Engine, scriptsDir string, teamMgr *agent.TeamManager) *gin.Engine {
 	authHandler := handlers.NewAuthHandler(db)
 	agentHandler := handlers.NewAgentHandler(registry, db)
@@ -148,8 +149,8 @@ func buildRouter(db *gorm.DB, registry *agent.Registry, hub *ws.Hub, wfEngine *w
 	r := gin.New()
 
 	v1 := r.Group("/api/v1")
-	// 注：不挂限流中间件——全局 limiter 按 IP 计数会在多测试间触发 429；
-	// 限流本身已有单元测试覆盖。
+	// Note: no rate-limit middleware -- the global limiter counts per IP and would trigger 429s
+	// across tests; rate limiting is already covered by unit tests.
 	v1.POST("/auth/login", authHandler.HandleLogin)
 
 	v1Admin := v1.Group("", middleware.AuthRequired(), middleware.RoleRequired("admin"))
@@ -160,7 +161,7 @@ func buildRouter(db *gorm.DB, registry *agent.Registry, hub *ws.Hub, wfEngine *w
 	api := r.Group("/api")
 	api.Use(middleware.AuthRequired())
 	{
-		// 只读接口 - 所有登录用户可访问
+		// Read-only endpoints - accessible to every logged-in user
 		api.GET("/agents", agentHandler.HandleList)
 		api.GET("/agents/:agentId", agentHandler.HandleGet)
 		api.GET("/agents/:agentId/triggers", triggerHandler.HandleList)
@@ -210,18 +211,19 @@ func buildRouter(db *gorm.DB, registry *agent.Registry, hub *ws.Hub, wfEngine *w
 		}
 	}
 
-	// 远程桌面（Guacamole 像素面）：与 main.go 同构挂载（票据 REST 在
-	// desktop 权限组内，WS 隧道挂 /api 组外——票据即凭证）。
-	// guacd 地址经 WINGMAN_GUACD_E2E_GUACD 注入（e2e 测试用；未设则回环默认）；
-	// 录制双路径经 WINGMAN_GUACD_RECORDING_PATH/WINGMAN_RECORDING_DIR 注入
-	//（e2e 录制用例；未设 = 录制关闭）。
+	// Remote desktop (Guacamole pixel plane): mounted isomorphically with main.go (ticket REST
+	// inside the desktop permission group; the WS tunnel sits outside the /api group -- the
+	// ticket is itself the credential).
+	// The guacd address is injected via WINGMAN_GUACD_E2E_GUACD (e2e tests; loopback default
+	// when unset); the two recording paths are injected via
+	// WINGMAN_GUACD_RECORDING_PATH/WINGMAN_RECORDING_DIR (e2e recording cases; unset = recording off).
 	tickets := remoteticket.NewManager()
 	guacHandler := handlers.NewGuacamoleHandler(db, registry, tickets, os.Getenv("WINGMAN_GUACD_E2E_GUACD"),
 		"", os.Getenv("WINGMAN_GUACD_RECORDING_PATH"), os.Getenv("WINGMAN_RECORDING_DIR"))
 	desktopAPI := api.Group("", middleware.PermissionRequired(db, "desktop:view", "desktop:control"))
 	desktopAPI.POST("/remote/tickets", guacHandler.HandleTicketCreate)
 	r.GET("/api/remote/guacamole", guacHandler.HandleWS)
-	// 会话录像检索（设计 §16）：与 main.go 同构
+	// Session recording retrieval (design §16): isomorphic with main.go
 	recordingsHandler := handlers.NewRecordingsHandler(db, os.Getenv("WINGMAN_RECORDING_DIR"))
 	recordingsView := api.Group("", middleware.PermissionRequired(db, "desktop:view"))
 	recordingsView.GET("/remote/recordings", recordingsHandler.HandleList)
@@ -233,7 +235,7 @@ func buildRouter(db *gorm.DB, registry *agent.Registry, hub *ws.Hub, wfEngine *w
 	return r
 }
 
-// ---------- 数据库 ----------
+// ---------- database ----------
 
 func newMemoryDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -250,9 +252,10 @@ func newMemoryDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	// cache=shared 下多连接并发写会触发 SQLITE_LOCKED（busy_timeout 不覆盖），
-	// 引擎后台 goroutine 与 HTTP 请求并发落库时 UPDATE 会静默失败；
-	// 限制单连接让所有操作在同一个 SQLite handle 上串行执行。
+	// With cache=shared, concurrent writes from multiple connections trigger SQLITE_LOCKED
+	// (not covered by busy_timeout): UPDATEs silently fail when the engine's background
+	// goroutine and HTTP requests persist concurrently. Capping to one connection serializes
+	// every operation onto a single SQLite handle.
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
 	}
@@ -262,7 +265,7 @@ func newMemoryDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-// reserveAddr 探测一个空闲的本地端口供 FrameListener 使用。
+// reserveAddr probes a free local port for the FrameListener to use.
 func reserveAddr(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -273,7 +276,7 @@ func reserveAddr(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-// ---------- HTTP 辅助 ----------
+// ---------- HTTP helpers ----------
 
 type apiResult struct {
 	Status int
@@ -323,7 +326,7 @@ func builtinPassword(username string) string {
 	return ""
 }
 
-// login 以指定内置用户登录，要求返回 wantStatus，成功时返回 JWT。
+// loginWith logs in as the given built-in user, requires wantStatus, and returns the JWT on success.
 func (e *testEnv) loginWith(t *testing.T, username string, wantStatus int) string {
 	t.Helper()
 	res := e.do(t, "POST", "/api/v1/auth/login", "", map[string]string{
@@ -368,7 +371,7 @@ func (e *testEnv) getAgentJSON(t *testing.T, token, agentID string) map[string]a
 func (e *testEnv) waitForAgentStatus(t *testing.T, token, agentID, want string) map[string]any {
 	t.Helper()
 	var data map[string]any
-	waitUntil(t, 5*time.Second, fmt.Sprintf("agent %s 状态变为 %s", agentID, want), func() bool {
+	waitUntil(t, 5*time.Second, fmt.Sprintf("agent %s status becomes %s", agentID, want), func() bool {
 		data = e.getAgentJSON(t, token, agentID)
 		return data["status"] == want
 	})
@@ -410,7 +413,7 @@ func (e *testEnv) getStepStatus(t *testing.T, token string, workflowID uint, ste
 func (e *testEnv) waitForWorkflowStatus(t *testing.T, token string, workflowID uint, want string) map[string]any {
 	t.Helper()
 	var last map[string]any
-	waitUntil(t, 10*time.Second, fmt.Sprintf("workflow %d 达到状态 %s", workflowID, want), func() bool {
+	waitUntil(t, 10*time.Second, fmt.Sprintf("workflow %d reaches status %s", workflowID, want), func() bool {
 		res := e.do(t, "GET", fmt.Sprintf("/api/workflows/%d", workflowID), token, nil)
 		if res.Status != http.StatusOK {
 			return false
@@ -427,7 +430,7 @@ func (e *testEnv) waitForWorkflowStatus(t *testing.T, token string, workflowID u
 	return last
 }
 
-// ---------- 通用等待 ----------
+// ---------- generic waiting ----------
 
 func waitUntil(t *testing.T, timeout time.Duration, desc string, cond func() bool) {
 	t.Helper()

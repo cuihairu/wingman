@@ -1,23 +1,24 @@
 package integration
 
-// 跨语言 frame/protocol 集成测试。
+// Cross-language frame/protocol integration tests.
 //
-// 验证 Go FrameListener 与 C++ runtime（libs/transport session.hpp 的
-// Message::serialize() = MessageHeader memcpy + body）之间的字节级兼容：
+// Verify byte-level compatibility between the Go FrameListener and the C++ runtime
+// (libs/transport session.hpp's Message::serialize() = MessageHeader memcpy + body):
 //
-//	C++ MessageHeader（session.hpp:47，16 字节，小端平台 memcpy）：
-//	  uint32_t length;      // [0:4]  消息体长度
-//	  uint32_t sequence;    // [4:8]  序列号
-//	  MessageType type;     // [8]    1=Request 2=Response 3=Notify 4=Error
-//	  (padding)             // [9:12] 3 字节对齐填充
-//	  uint32_t reserved;    // [12:16]保留
+//	C++ MessageHeader (session.hpp:47, 16 bytes, memcpy on little-endian platforms):
+//	  uint32_t length;      // [0:4]   body length
+//	  uint32_t sequence;    // [4:8]   sequence number
+//	  MessageType type;     // [8]     1=Request 2=Response 3=Notify 4=Error
+//	  (padding)             // [9:12]  3-byte alignment padding
+//	  uint32_t reserved;    // [12:16] reserved
 //
-// Go 侧镜像定义见 internal/agent/client.go。四种 frame 类型对应架构文档的命令流：
-// agent.register / agent.heartbeat / command dispatch（Request+Response，即
-// command.run_script → command.result 的 wire 形式）/ event report（agent.event）。
+// The Go-side mirror definitions live in internal/agent/client.go. The four frame types map
+// to the architecture doc's command flows: agent.register / agent.heartbeat / command dispatch
+// (Request+Response, i.e. the wire form of command.run_script -> command.result) / event
+// report (agent.event).
 //
-// 测试全部走裸 TCP 字节读写（不经 simAgent 的高层封装），确保验证的是
-// 序列化字节本身，而非 Go 两侧的共享代码路径。
+// All tests go through raw TCP byte read/write (not the simAgent high-level wrapper), so what
+// is verified is the serialized bytes themselves, not shared code paths on both Go sides.
 
 import (
 	"encoding/json"
@@ -30,7 +31,7 @@ import (
 	"github.com/cuihaitao/wingman/orchestrator/server/internal/models"
 )
 
-// 与 C++ MessageType 枚举（session.hpp:40）对齐。
+// Aligns with the C++ MessageType enum (session.hpp:40).
 const (
 	cppRequest  = byte(1)
 	cppResponse = byte(2)
@@ -38,10 +39,10 @@ const (
 	cppError    = byte(4)
 )
 
-// maxFrameBody 与 internal/agent maxResponseSize（16 MiB）一致。
+// maxFrameBody matches internal/agent's maxResponseSize (16 MiB).
 const maxFrameBody = 16 * 1024 * 1024
 
-// dialProtocol 建立到 FrameListener 的裸连接（模拟 C++ runtime outbound）。
+// dialProtocol opens a raw connection to the FrameListener (simulating C++ runtime outbound).
 func dialProtocol(t *testing.T, env *testEnv) net.Conn {
 	t.Helper()
 	conn, err := net.DialTimeout("tcp", env.agentAddr, 2*time.Second)
@@ -52,7 +53,7 @@ func dialProtocol(t *testing.T, env *testEnv) net.Conn {
 	return conn
 }
 
-// writeCppFrame 按 C++ Message::serialize() 的字节布局写一帧。
+// writeCppFrame writes one frame following C++ Message::serialize()'s byte layout.
 func writeCppFrame(t *testing.T, conn net.Conn, msgType byte, seq uint32, body []byte) {
 	t.Helper()
 	header := make([]byte, 16)
@@ -70,7 +71,7 @@ func writeCppFrame(t *testing.T, conn net.Conn, msgType byte, seq uint32, body [
 	}
 }
 
-// writeCppJSONFrame 写 JSON body 的帧。
+// writeCppJSONFrame writes a frame with a JSON body.
 func writeCppJSONFrame(t *testing.T, conn net.Conn, msgType byte, seq uint32, payload any) {
 	t.Helper()
 	body, err := json.Marshal(payload)
@@ -80,7 +81,7 @@ func writeCppJSONFrame(t *testing.T, conn net.Conn, msgType byte, seq uint32, pa
 	writeCppFrame(t, conn, msgType, seq, body)
 }
 
-// readCppFrame 按 C++ Message::deserialize() 视角读一帧，返回 header 原始字节与 body。
+// readCppFrame reads one frame from the C++ Message::deserialize() viewpoint, returning the raw header bytes and body.
 func readCppFrame(t *testing.T, conn net.Conn, timeout time.Duration) (header []byte, msgType byte, seq uint32, body []byte) {
 	t.Helper()
 	if err := conn.SetReadDeadline(time.Now().Add(timeout)); err != nil {
@@ -102,7 +103,7 @@ func readCppFrame(t *testing.T, conn net.Conn, timeout time.Duration) (header []
 	return header, msgType, seq, body
 }
 
-// assertHeaderLayout 断言 header 字节严格符合 C++ MessageHeader 布局。
+// assertHeaderLayout asserts the header bytes strictly match the C++ MessageHeader layout.
 func assertHeaderLayout(t *testing.T, header []byte, wantType byte, wantSeq uint32, bodyLen int) {
 	t.Helper()
 	if got := frameEndian.Uint32(header[0:4]); got != uint32(bodyLen) {
@@ -119,7 +120,7 @@ func assertHeaderLayout(t *testing.T, header []byte, wantType byte, wantSeq uint
 	}
 }
 
-// registerRawAgent 用裸字节完成 agent.register，返回 register_ack body。
+// registerRawAgent performs agent.register with raw bytes and returns the register_ack body.
 func registerRawAgent(t *testing.T, conn net.Conn, agentID, hostname string) map[string]any {
 	t.Helper()
 	writeCppJSONFrame(t, conn, cppNotify, 0, map[string]any{
@@ -141,7 +142,7 @@ func registerRawAgent(t *testing.T, conn net.Conn, agentID, hostname string) map
 	return ack
 }
 
-// waitRegistry 等待 registry 中 agent 满足条件。
+// waitRegistry waits until the agent in the registry satisfies cond.
 func waitRegistry(t *testing.T, env *testEnv, agentID string, cond func(*agent.AgentInfo) bool, desc string) *agent.AgentInfo {
 	t.Helper()
 	var info *agent.AgentInfo
@@ -161,8 +162,9 @@ func waitRegistry(t *testing.T, env *testEnv, agentID string, cond func(*agent.A
 
 // ---------- 1. agent.register ----------
 
-// 字节级验证 agent.register：C++ 布局的 Notify 帧进、register_ack Notify 帧出、
-// registry 注册成功，且响应 header 布局可被 C++ Message::deserialize() 解析。
+// Byte-level verification of agent.register: a C++-layout Notify frame in, a register_ack
+// Notify frame out, successful registration in the registry, and a response header layout
+// parseable by C++ Message::deserialize().
 func TestProtocolAgentRegisterRoundTrip(t *testing.T) {
 	env := newTestEnv(t)
 	conn := dialProtocol(t, env)
@@ -174,7 +176,7 @@ func TestProtocolAgentRegisterRoundTrip(t *testing.T) {
 
 	info := waitRegistry(t, env, "proto-register-1",
 		func(i *agent.AgentInfo) bool { return i.Status == agent.StatusOnline },
-		"agent 注册后 online")
+		"agent online after register")
 	if info.Hostname != "cpp-host" {
 		t.Errorf("registry hostname = %q, want cpp-host", info.Hostname)
 	}
@@ -182,14 +184,14 @@ func TestProtocolAgentRegisterRoundTrip(t *testing.T) {
 
 // ---------- 2. agent.heartbeat ----------
 
-// 心跳帧更新 registry 状态/资源/链路统计；PING 保活帧回 PONG 并刷新心跳时间。
+// The heartbeat frame updates registry status/resources/link stats; the PING keepalive frame gets a PONG and refreshes the heartbeat time.
 func TestProtocolAgentHeartbeatUpdatesRegistry(t *testing.T) {
 	env := newTestEnv(t)
 	conn := dialProtocol(t, env)
 	registerRawAgent(t, conn, "proto-heartbeat-1", "cpp-host")
 
-	// 与 remote_client.cpp 一致的 heartbeat 字段：status/resources/link
-	// （resources 按 agent.ResourceStats 嵌套结构：cpu/memory/disk/network/system）
+	// Heartbeat fields matching remote_client.cpp: status/resources/link
+	// (resources nested per agent.ResourceStats: cpu/memory/disk/network/system)
 	writeCppJSONFrame(t, conn, cppNotify, 0, map[string]any{
 		"type":   "agent.heartbeat",
 		"status": "online",
@@ -210,7 +212,7 @@ func TestProtocolAgentHeartbeatUpdatesRegistry(t *testing.T) {
 		func(i *agent.AgentInfo) bool {
 			return i.Resources.CPU.Usage == 42.5 && i.Resources.Memory.Usage == 61.0 && i.Link.Reconnects == 3
 		},
-		"heartbeat 写入 resources 与 link 统计")
+		"heartbeat wrote resources and link stats")
 	if info.Resources.CPU.Cores != 8 || info.Resources.CPU.Model != "i7" {
 		t.Errorf("cpu stats = %+v, want cores=8 model=i7", info.Resources.CPU)
 	}
@@ -221,7 +223,7 @@ func TestProtocolAgentHeartbeatUpdatesRegistry(t *testing.T) {
 		t.Errorf("link stats = %+v, want reason=connection_reset uptime=95000", info.Link)
 	}
 
-	// PING 保活帧（Notify + 4 字节 "PING"）→ 应回 PONG
+	// PING keepalive frame (Notify + 4-byte "PING") -> should reply PONG
 	writeCppFrame(t, conn, cppNotify, 0, []byte("PING"))
 	header, msgType, _, body := readCppFrame(t, conn, 3*time.Second)
 	if msgType != cppNotify || string(body) != "PONG" {
@@ -230,17 +232,17 @@ func TestProtocolAgentHeartbeatUpdatesRegistry(t *testing.T) {
 	assertHeaderLayout(t, header, cppNotify, 0, 4)
 }
 
-// ---------- 3. command dispatch / result（Request + Response） ----------
+// ---------- 3. command dispatch / result (Request + Response) ----------
 
-// server 下发命令：字节布局为 Request 帧（sequence 配对）；runtime 回 Response 帧
-// 后 SendCommand 解析得到结果——即架构文档 command.run_script → command.result 的
-// wire 形式。
+// The server dispatches a command: wire layout is a Request frame (paired by sequence); after
+// the runtime replies with a Response frame, SendCommand resolves the result -- the wire form
+// of the architecture doc's command.run_script -> command.result.
 func TestProtocolCommandDispatchResult(t *testing.T) {
 	env := newTestEnv(t)
 	conn := dialProtocol(t, env)
 	registerRawAgent(t, conn, "proto-command-1", "cpp-host")
 
-	// server 侧异步下发命令（SendCommandWithTimeout 会阻塞等待 Response）
+	// Server side dispatches the command asynchronously (SendCommandWithTimeout blocks waiting for the Response)
 	type result struct {
 		resp map[string]any
 		err  error
@@ -259,7 +261,7 @@ func TestProtocolCommandDispatchResult(t *testing.T) {
 		cmdCh <- result{resp: resp, err: err}
 	}()
 
-	// C++ 视角读命令帧：type=Request(1)、sequence、body 含 method
+	// Read the command frame from the C++ viewpoint: type=Request(1), sequence, body carries the method
 	header, msgType, seq, body := readCppFrame(t, conn, 3*time.Second)
 	if msgType != cppRequest {
 		t.Fatalf("command frame type = %d, want Request(1)", msgType)
@@ -276,7 +278,7 @@ func TestProtocolCommandDispatchResult(t *testing.T) {
 	}
 	assertHeaderLayout(t, header, cppRequest, seq, len(body))
 
-	// runtime 回 Response 帧（同 sequence）——command.result
+	// The runtime replies with a Response frame (same sequence) -- command.result
 	writeCppJSONFrame(t, conn, cppResponse, seq, map[string]any{
 		"command_id": "cmd-42",
 		"success":    true,
@@ -300,10 +302,10 @@ func TestProtocolCommandDispatchResult(t *testing.T) {
 	}
 }
 
-// ---------- 4. event report（agent.event） ----------
+// ---------- 4. event report (agent.event) ----------
 
-// runtime 上报事件帧（agent.event/script_output）：server 解析后经
-// ScriptOutputHandler 持久化到 ExecutionLog（dashboard 经 WebSocket 收广播）。
+// The runtime reports an event frame (agent.event/script_output): the server parses it and
+// persists it to ExecutionLog via ScriptOutputHandler (dashboard receives the broadcast over WebSocket).
 func TestProtocolEventReportPersisted(t *testing.T) {
 	env := newTestEnv(t)
 	conn := dialProtocol(t, env)
@@ -319,17 +321,17 @@ func TestProtocolEventReportPersisted(t *testing.T) {
 		},
 	})
 
-	waitUntil(t, 3*time.Second, "script_output 事件持久化", func() bool {
+	waitUntil(t, 3*time.Second, "script_output event persisted", func() bool {
 		var logs []models.ExecutionLog
 		env.db.Where("script_id = ?", "proto-event-script").Find(&logs)
 		return len(logs) == 1 && logs[0].Output == "hello from cpp runtime" && logs[0].Level == "warn"
 	})
 }
 
-// ---------- 5. 边界：超大 payload ----------
+// ---------- 5. Edge: oversized payload ----------
 
-// header.length 超过 16 MiB 上限：server 必须断开连接（不分配巨型缓冲），
-// 且监听器存活可接受新连接。
+// A header.length above the 16 MiB cap: the server must drop the connection (no giant buffer
+// allocation), and the listener must stay alive and accept new connections.
 func TestProtocolOversizedPayloadRejected(t *testing.T) {
 	env := newTestEnv(t)
 
@@ -344,47 +346,47 @@ func TestProtocolOversizedPayloadRejected(t *testing.T) {
 		t.Fatalf("write oversized header: %v", err)
 	}
 
-	// server 应关闭连接（读到 EOF）；给读设置 deadline 防挂死
+	// The server should close the connection (read hits EOF); set a read deadline to avoid hanging
 	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if _, err := conn.Read(make([]byte, 16)); err == nil {
 		t.Fatal("expected connection close after oversized frame header")
 	} else if err != io.EOF {
-		// TCP RST 也视作断开
+		// A TCP RST also counts as a disconnect
 		t.Logf("connection terminated with: %v", err)
 	}
 	conn.Close()
 
-	// 监听器仍应健康：新连接可正常注册
+	// The listener should still be healthy: new connections can register normally
 	refresh := dialProtocol(t, env)
 	registerRawAgent(t, refresh, "proto-oversize-recover", "cpp-host")
 }
 
-// ---------- 6. 边界：非法 frame ----------
+// ---------- 6. Edge: malformed frames ----------
 
-// 三类非法输入不应崩溃监听器：
-// a) Notify body 非法 JSON → 记日志跳过，连接保持可用
-// b) 未知 MessageType（如 200）→ 记日志跳过，连接保持可用
-// c) 截断 header（8 字节后断开）→ 连接关闭，无 panic
+// Three classes of malformed input must not crash the listener:
+// a) Notify body with invalid JSON -> log and skip, connection stays usable
+// b) Unknown MessageType (e.g. 200) -> log and skip, connection stays usable
+// c) Truncated header (disconnect after 8 bytes) -> connection closed, no panic
 func TestProtocolMalformedFramesTolerated(t *testing.T) {
 	env := newTestEnv(t)
 	conn := dialProtocol(t, env)
 
-	// a) 非 JSON body 的 Notify
+	// a) Notify with a non-JSON body
 	writeCppFrame(t, conn, cppNotify, 0, []byte("not-json{{"))
 
-	// b) 未知消息类型
+	// b) Unknown message type
 	writeCppJSONFrame(t, conn, byte(200), 0, map[string]any{"type": "whatever"})
 
-	// c) Error 类型（枚举已定义但无 handler 分支）也应只跳过
+	// c) The Error type (enum defined but no handler branch) should also just be skipped
 	writeCppJSONFrame(t, conn, cppError, 0, map[string]any{"type": "err"})
 
-	// 连接应仍然可用：补一个合法 register 成功
+	// The connection should still be usable: a subsequent valid register succeeds
 	ack := registerRawAgent(t, conn, "proto-malformed-1", "cpp-host")
 	if ack["agentId"] != "proto-malformed-1" {
 		t.Fatalf("connection unusable after malformed frames: %v", ack)
 	}
 
-	// 截断 header：写 8 字节后关闭 → server 读 header 失败断开，不 panic
+	// Truncated header: write 8 bytes then close -> the server fails reading the header and disconnects, no panic
 	trunc, err := net.DialTimeout("tcp", env.agentAddr, 2*time.Second)
 	if err != nil {
 		t.Fatalf("dial truncated-header conn: %v", err)
@@ -392,15 +394,16 @@ func TestProtocolMalformedFramesTolerated(t *testing.T) {
 	trunc.Write([]byte{0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07})
 	trunc.Close()
 
-	// 监听器存活
+	// Listener alive
 	after := dialProtocol(t, env)
 	registerRawAgent(t, after, "proto-malformed-2", "cpp-host")
 }
 
-// ---------- 7. 边界：断线重连 ----------
+// ---------- 7. Edge: disconnect/reconnect ----------
 
-// runtime 断开后 server 应将 agent 标记 offline；重连并重新 register 后
-// registry 恢复 online 且命令通道可用（C++ RemoteClient 重连语义）。
+// After the runtime disconnects the server should mark the agent offline; after reconnecting
+// and re-registering, the registry returns to online and the command channel works again
+// (C++ RemoteClient reconnect semantics).
 func TestProtocolReconnectAfterDisconnect(t *testing.T) {
 	env := newTestEnv(t)
 
@@ -411,20 +414,20 @@ func TestProtocolReconnectAfterDisconnect(t *testing.T) {
 	registerRawAgent(t, conn1, "proto-reconnect-1", "cpp-host")
 	waitRegistry(t, env, "proto-reconnect-1",
 		func(i *agent.AgentInfo) bool { return i.Status == agent.StatusOnline },
-		"首次注册 online")
+		"online after first register")
 
-	// 断开 → server Unregister → offline（条目保留，状态翻转）
+	// Disconnect -> server Unregister -> offline (entry kept, status flipped)
 	conn1.Close()
 	waitRegistry(t, env, "proto-reconnect-1",
 		func(i *agent.AgentInfo) bool { return i.Status == agent.StatusOffline },
-		"断开后 offline")
+		"offline after disconnect")
 
-	// 重连 → register → 恢复 online，命令通道重新可用
+	// Reconnect -> register -> back online, command channel usable again
 	conn2 := dialProtocol(t, env)
 	registerRawAgent(t, conn2, "proto-reconnect-1", "cpp-host")
 	waitRegistry(t, env, "proto-reconnect-1",
 		func(i *agent.AgentInfo) bool { return i.Status == agent.StatusOnline },
-		"重连注册后恢复 online")
+		"online again after re-register")
 
 	cmdDone := make(chan error, 1)
 	go func() {
@@ -437,7 +440,7 @@ func TestProtocolReconnectAfterDisconnect(t *testing.T) {
 		cmdDone <- err
 	}()
 
-	// 读到 Request 帧即证明重连后的命令通道恢复；回 Response 完成往返
+	// Receiving a Request frame proves the post-reconnect command channel works; reply with a Response to complete the round trip
 	_, msgType, seq, _ := readCppFrame(t, conn2, 3*time.Second)
 	if msgType != cppRequest {
 		t.Fatalf("post-reconnect frame type = %d, want Request(1)", msgType)

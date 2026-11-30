@@ -68,9 +68,9 @@ func TestLoginUpdatesLastLoginAt(t *testing.T) {
 	}
 }
 
-// 登录成功必须复位限流中间件的纯 IP 计数（中间件是封禁的唯一裁决者）。
-// 回归锁定：早先成功路径传 ip:username 组合键，封禁计数永不清零——
-// 4 次失败 + 1 次成功后，第 5 次失败请求会被直接 429。
+// A successful login must reset the rate-limit middleware's pure-IP counter (the middleware is the sole ban arbiter).
+// Regression lock: an earlier successful path passed an ip:username composite key, so the ban counter never reset —
+// after 4 failures + 1 success, the 5th failing request would be 429'd directly.
 func TestLoginSuccessResetsRateLimitCounter(t *testing.T) {
 	t.Setenv("WINGMAN_JWT_SECRET", "0123456789abcdef0123456789abcdef")
 	gin.SetMode(gin.TestMode)
@@ -87,7 +87,7 @@ func TestLoginSuccessResetsRateLimitCounter(t *testing.T) {
 		middleware.RateLimitMiddleware(middleware.GetRateLimiter()),
 		NewAuthHandler(db).HandleLogin)
 
-	// 固定客户端地址，隔离全局限流器的其他测试条目
+	// Fix the client address, isolating the global rate limiter's other test entries
 	const remoteAddr = "10.77.31.9:40123"
 	login := func(password string) int {
 		var buf bytes.Buffer
@@ -108,13 +108,13 @@ func TestLoginSuccessResetsRateLimitCounter(t *testing.T) {
 	if code := login("Str0ng!pw"); code != http.StatusOK {
 		t.Fatalf("successful login: got %d, want 200", code)
 	}
-	// 成功后计数清零：接下来 5 次失败仍应拿到 401 而非 429
+	// Counter resets after success: the next 5 failures should still get 401, not 429
 	for i := 0; i < 5; i++ {
 		if code := login("wrong-password"); code != http.StatusUnauthorized {
 			t.Fatalf("post-success failure %d: got %d, want 401 (success must reset the counter)", i+1, code)
 		}
 	}
-	// 第 6 次失败越过 maxAttempts，封禁生效
+	// The 6th failure crosses maxAttempts and the ban takes effect
 	if code := login("wrong-password"); code != http.StatusTooManyRequests {
 		t.Fatalf("overflow failure: got %d, want 429", code)
 	}

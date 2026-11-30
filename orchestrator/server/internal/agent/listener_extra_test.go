@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// ---------- 捕获型 mock ----------
+// ---------- Capturing mocks ----------
 
 type recordingRegistry struct {
 	mu           sync.Mutex
@@ -101,7 +101,7 @@ func (b *recordingBroadcaster) BroadcastEvent(eventType string, data any) {
 	b.events = append(b.events, eventType)
 }
 
-// ---------- 帧读取辅助 ----------
+// ---------- Frame reading helpers ----------
 
 type frame struct {
 	msgType  MessageType
@@ -162,7 +162,7 @@ func dialAndRegister(t *testing.T, addr, agentID string) net.Conn {
 	t.Cleanup(func() { conn.Close() })
 	sendMessage(t, conn, Notify, 0, map[string]any{"type": "agent.register", "agentId": agentID, "hostname": "h"})
 
-	// 消费 register_ack，避免污染后续帧读取
+	// Consume register_ack so it does not pollute subsequent frame reads
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	ack := readFrame(t, conn)
 	var payload map[string]any
@@ -187,7 +187,7 @@ func waitForCond(t *testing.T, timeout time.Duration, fn func() bool, msg string
 	t.Fatal(msg)
 }
 
-// ---------- 监听器与连接管理 ----------
+// ---------- Listener and connection management ----------
 
 func TestListenerTeamManagerAccessors(t *testing.T) {
 	listener := NewFrameListener(newRecordingRegistry(), &recordingBroadcaster{})
@@ -217,7 +217,7 @@ func TestListenerStartOnBusyPortFails(t *testing.T) {
 
 func TestListenerStopWithoutStart(t *testing.T) {
 	listener := NewFrameListener(newRecordingRegistry(), &recordingBroadcaster{})
-	listener.Stop() // 不应 panic
+	listener.Stop() // should not panic
 }
 
 func TestListenerStopCleansConns(t *testing.T) {
@@ -253,7 +253,8 @@ func TestAcceptLoopSurvivesListenerClose(t *testing.T) {
 	t.Cleanup(listener.Stop)
 	_ = addr
 
-	// 直接关闭底层 listener：acceptLoop 记录错误并继续；随后 Stop 收尾
+	// Close the underlying listener directly: acceptLoop logs the error and
+	// continues; Stop then cleans up
 	ln := listener.getListener()
 	if ln == nil {
 		t.Fatal("listener not set")
@@ -267,7 +268,7 @@ func TestAcceptLoopSurvivesListenerClose(t *testing.T) {
 	}
 }
 
-// ---------- 注册与心跳 ----------
+// ---------- Registration and heartbeat ----------
 
 func TestRegisterGeneratesAgentIDFromAddrWhenMissing(t *testing.T) {
 	registry := newRecordingRegistry()
@@ -279,10 +280,10 @@ func TestRegisterGeneratesAgentIDFromAddrWhenMissing(t *testing.T) {
 	}
 	defer conn.Close()
 
-	// 无 agentId → 使用 remote addr 生成
+	// Missing agentId -> generate one from the remote addr
 	sendMessage(t, conn, Notify, 0, map[string]any{"type": "agent.register", "hostname": "auto-id"})
 
-	// 期待 register_ack
+	// Expect register_ack
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	ack := readFrame(t, conn)
 	var payload map[string]any
@@ -303,7 +304,7 @@ func TestPingPongAndHeartbeat(t *testing.T) {
 	_, addr := startTestListener(t, registry, &recordingBroadcaster{})
 	conn := dialAndRegister(t, addr, "ping-agent")
 
-	// PING notify（4 字节 body）→ PONG + 心跳更新
+	// PING notify (4-byte body) -> PONG + heartbeat update
 	writeMessageHeader(t, conn, 4, Notify, 0)
 	if _, err := conn.Write([]byte("PING")); err != nil {
 		t.Fatal(err)
@@ -344,7 +345,7 @@ func TestPingBeforeRegisterSkipsHeartbeat(t *testing.T) {
 		t.Fatalf("expected PONG, got %q", pong.body)
 	}
 
-	// 未注册 → 不应记录心跳
+	// Not registered -> heartbeat must not be recorded
 	time.Sleep(100 * time.Millisecond)
 	_, _, hb, _ := registry.snapshot()
 	if len(hb) != 0 {
@@ -386,7 +387,7 @@ func TestAgentHeartbeatWithoutRegistrationIgnored(t *testing.T) {
 	}
 }
 
-// ---------- agent.event 分发 ----------
+// ---------- agent.event dispatch ----------
 
 func TestAgentEventScriptOutputInvokesHandler(t *testing.T) {
 	registry := newRecordingRegistry()
@@ -419,7 +420,7 @@ func TestAgentEventScriptOutputInvokesHandler(t *testing.T) {
 		return len(broadcast.events) > 0 && broadcast.events[0] == "script"
 	}, "script broadcast missing")
 
-	// data 非 map → handler 收到空 map
+	// Non-map data -> handler receives an empty map
 	sendMessage(t, conn, Notify, 0, map[string]any{
 		"type": "agent.event", "event": "script_output", "data": "raw-text",
 	})
@@ -462,12 +463,12 @@ func TestAgentEventOtherKinds(t *testing.T) {
 		return len(broadcast.events) >= 1
 	}, "script_state not broadcast")
 
-	// 未知事件仅记录日志，不应 panic
+	// Unknown events only log, must not panic
 	sendMessage(t, conn, Notify, 0, map[string]any{"type": "agent.event", "event": "mystery"})
 	time.Sleep(100 * time.Millisecond)
 }
 
-// ---------- 请求响应与畸形消息 ----------
+// ---------- Request/response and malformed messages ----------
 
 func TestRequestFrameGetsResponse(t *testing.T) {
 	registry := newRecordingRegistry()
@@ -499,20 +500,20 @@ func TestUnknownMessageTypeAndBadJSON(t *testing.T) {
 	_, addr := startTestListener(t, registry, &recordingBroadcaster{})
 	conn := dialAndRegister(t, addr, "junk-agent")
 
-	// Error 类型（4）→ handleMessage default 分支
+	// Error type (4) -> handleMessage default branch
 	body := []byte(`{}`)
 	writeMessageHeader(t, conn, uint32(len(body)), Error, 0)
 	conn.Write(body)
 
-	// 非法 JSON notify
+	// Invalid JSON notify
 	badJSON := []byte("{bad :")
 	writeMessageHeader(t, conn, uint32(len(badJSON)), Notify, 0)
 	conn.Write(badJSON)
 
-	// 未知 notify 类型
+	// Unknown notify type
 	sendMessage(t, conn, Notify, 0, map[string]any{"type": "mystery.notify"})
 
-	// 连接应仍然存活：再发一次 PING 能收到 PONG
+	// The connection should still be alive: another PING gets a PONG
 	writeMessageHeader(t, conn, 4, Notify, 0)
 	conn.Write([]byte("PING"))
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -532,12 +533,12 @@ func TestTruncatedBodyClosesConnection(t *testing.T) {
 	}
 	defer conn.Close()
 
-	// 声明 100 字节但只写 10 字节即断开 → ReadFull 失败
+	// Declare 100 bytes but write only 10, then disconnect -> ReadFull fails
 	writeMessageHeader(t, conn, 100, Notify, 0)
 	conn.Write(make([]byte, 10))
 	conn.Close()
 
-	// 服务端 readLoop 应退出并清理连接
+	// The server-side readLoop should exit and clean up the connection
 	waitForCond(t, time.Second, func() bool {
 		listener.mu.RLock()
 		defer listener.mu.RUnlock()
@@ -545,7 +546,7 @@ func TestTruncatedBodyClosesConnection(t *testing.T) {
 	}, "connection not cleaned after truncated body")
 }
 
-// ---------- SendCommand 往返 ----------
+// ---------- SendCommand round-trip ----------
 
 func findAgentConn(t *testing.T, listener *FrameListener, agentID string) *agentConn {
 	t.Helper()
@@ -580,7 +581,7 @@ func TestSendCommandRoundTrip(t *testing.T) {
 		done <- result{resp, err}
 	}()
 
-	// 读取请求帧并回复 Response（sequence 匹配）
+	// Read the request frame and reply with a Response (matching sequence)
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	req := readFrame(t, conn)
 	if req.msgType != Request {
@@ -644,7 +645,7 @@ func TestOrphanResponseLoggedOnly(t *testing.T) {
 	_, addr := startTestListener(t, registry, &recordingBroadcaster{})
 	conn := dialAndRegister(t, addr, "orphan-agent")
 
-	// 无 pending 命令时发送 Response → 仅记录，不影响后续
+	// Send a Response with no pending command -> logged only, no effect on later traffic
 	body, _ := json.Marshal(map[string]any{"success": true})
 	writeMessageHeader(t, conn, uint32(len(body)), Response, 999)
 	conn.Write(body)
@@ -690,7 +691,7 @@ func TestAgentConnClose(t *testing.T) {
 	ac := findAgentConn(t, listener, "close-agent")
 
 	ac.Close()
-	// 客户端应观察到连接关闭
+	// The client should observe the connection closing
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	buf := make([]byte, 16)
 	if _, err := conn.Read(buf); err == nil {

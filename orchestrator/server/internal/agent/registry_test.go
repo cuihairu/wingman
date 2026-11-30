@@ -58,10 +58,10 @@ func TestRegistryHeartbeatTimeout(t *testing.T) {
 	reg, _ := newTestRegistry(t)
 	reg.Register("a1", "host1", "10.0.0.1", nil)
 
-	// 将心跳阈值缩短，模拟超时
+	// Shorten the heartbeat threshold to simulate a timeout.
 	reg.mu.Lock()
 	reg.heartbeat = 50 * time.Millisecond
-	reg.agents["a1"].LastSeen = time.Now().Add(-1 * time.Second) // 1 秒前
+	reg.agents["a1"].LastSeen = time.Now().Add(-1 * time.Second) // one second ago
 	reg.mu.Unlock()
 
 	reg.checkHeartbeats()
@@ -76,7 +76,7 @@ func TestRegistryHeartbeatFreshNotTimedOut(t *testing.T) {
 	reg, _ := newTestRegistry(t)
 	reg.Register("a1", "host1", "10.0.0.1", nil)
 
-	reg.UpdateHeartbeat("a1") // 刚心跳
+	reg.UpdateHeartbeat("a1") // fresh heartbeat
 
 	reg.mu.Lock()
 	reg.heartbeat = 1 * time.Second
@@ -93,7 +93,7 @@ func TestRegistryHeartbeatFreshNotTimedOut(t *testing.T) {
 func TestRegistryStopIsIdempotent(t *testing.T) {
 	reg, _ := newTestRegistry(t)
 	reg.Stop()
-	reg.Stop() // 不应 panic（重复 close 由 stopOnce 保护）
+	reg.Stop() // should not panic (repeated close is guarded by stopOnce)
 }
 
 func TestRegistrySetTags(t *testing.T) {
@@ -104,19 +104,19 @@ func TestRegistrySetTags(t *testing.T) {
 		t.Fatal("SetTags should succeed for existing agent")
 	}
 	info, _ := reg.Get("a1")
-	// 去重 + 去空白：prod, gpu
+	// Dedup + whitespace trim: prod, gpu
 	if len(info.Tags) != 2 || info.Tags[0] != "prod" || info.Tags[1] != "gpu" {
 		t.Errorf("unexpected tags: %+v", info.Tags)
 	}
 
-	// ToJSON 应包含 tags（非 nil）
+	// ToJSON should include tags (non-nil)
 	j := info.ToJSON()
 	tags, ok := j["tags"].([]string)
 	if !ok || len(tags) != 2 {
 		t.Errorf("ToJSON tags missing/wrong: %+v", j["tags"])
 	}
 
-	// 不存在的 agent
+	// Non-existent agent
 	if reg.SetTags("ghost", []string{"x"}) {
 		t.Error("SetTags should fail for unknown agent")
 	}

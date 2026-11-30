@@ -10,14 +10,14 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// wsMsg 对应 Hub 广播的 Message JSON 结构。
+// wsMsg mirrors the JSON structure of a Hub broadcast Message.
 type wsMsg struct {
 	Type  string
 	Event string
 	Data  map[string]any
 }
 
-// dashClient 模拟 dashboard 浏览器客户端：带 JWT 连接 /ws，后台持续收消息。
+// dashClient simulates a dashboard browser client: connects to /ws with a JWT and keeps receiving messages in the background.
 type dashClient struct {
 	t    *testing.T
 	conn *websocket.Conn
@@ -25,7 +25,7 @@ type dashClient struct {
 	msgs []wsMsg
 }
 
-// newDashClient 用指定用户 token 建立 dashboard WebSocket 连接，并等待欢迎消息。
+// newDashClient establishes a dashboard WebSocket connection with the given user token and waits for the welcome message.
 func newDashClient(t *testing.T, httpURL, token string) *dashClient {
 	t.Helper()
 	wsURL := strings.Replace(httpURL, "http://", "ws://", 1) + "/ws?token=" + token
@@ -36,7 +36,7 @@ func newDashClient(t *testing.T, httpURL, token string) *dashClient {
 	c := &dashClient{t: t, conn: conn}
 	t.Cleanup(func() { conn.Close() })
 	go c.readLoop()
-	c.waitFor(3*time.Second, "connected 欢迎消息", func(m wsMsg) bool {
+	c.waitFor(3*time.Second, "connected welcome message", func(m wsMsg) bool {
 		return m.Type == "connected"
 	})
 	return c
@@ -69,11 +69,12 @@ func (c *dashClient) snapshot() []wsMsg {
 	return out
 }
 
-// waitFor 在历史消息中轮询匹配（历史保留，可断言早于当前时刻的事件）。
+// waitFor polls accumulated history for a match (history is retained, so events earlier
+// than the current moment can still be asserted).
 func (c *dashClient) waitFor(timeout time.Duration, desc string, match func(wsMsg) bool) wsMsg {
 	c.t.Helper()
 	var result *wsMsg
-	waitUntil(c.t, timeout, "等待 WS 消息: "+desc, func() bool {
+	waitUntil(c.t, timeout, "waiting for WS message: "+desc, func() bool {
 		msgs := c.snapshot()
 		for i := range msgs {
 			if match(msgs[i]) {
@@ -84,12 +85,12 @@ func (c *dashClient) waitFor(timeout time.Duration, desc string, match func(wsMs
 		return false
 	})
 	if result == nil {
-		c.t.Fatalf("WS 消息未到达: %s", desc)
+		c.t.Fatalf("WS message never arrived: %s", desc)
 	}
 	return *result
 }
 
-// waitForAgentEvent 匹配 BroadcastAgentEvent 产生的 type=agent&event=<event> 消息。
+// waitForAgentEvent matches the type=agent&event=<event> messages produced by BroadcastAgentEvent.
 func (c *dashClient) waitForAgentEvent(timeout time.Duration, event string, pred func(map[string]any) bool) wsMsg {
 	return c.waitFor(timeout, "agent."+event, func(m wsMsg) bool {
 		if m.Type != "agent" || m.Event != event {
@@ -99,8 +100,8 @@ func (c *dashClient) waitForAgentEvent(timeout time.Duration, event string, pred
 	})
 }
 
-// workflowEvent 匹配引擎 BroadcastEvent("workflow", {event, data}) 消息，
-// pred 收到的是内层 data（workflowToJSON / status / progress 载荷）。
+// workflowEvent matches the engine's BroadcastEvent("workflow", {event, data}) messages;
+// pred receives the inner data (workflowToJSON / status / progress payloads).
 func workflowEvent(event string, pred func(inner map[string]any) bool) func(wsMsg) bool {
 	return func(m wsMsg) bool {
 		if m.Type != "workflow" || m.Data["event"] != event {

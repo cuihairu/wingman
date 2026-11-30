@@ -33,7 +33,7 @@ func TestStoreSaveListGetDelete(t *testing.T) {
 		t.Fatalf("get: content=%q meta=%+v err=%v", content, got, err)
 	}
 
-	// 同名覆盖：内容与 sha256 更新
+	// Same-name overwrite: content and sha256 updated
 	meta2, err := store.Save("login_button.png", []byte("v2"))
 	if err != nil {
 		t.Fatalf("overwrite: %v", err)
@@ -93,7 +93,7 @@ func TestStoreRejectsBadNameAndOversize(t *testing.T) {
 	if _, err := store.Save("big.png", big); !errors.Is(err, ErrAssetTooLarge) {
 		t.Errorf("oversize should be rejected, got %v", err)
 	}
-	// 恰好在上限内可存
+	// Exactly at the limit should save
 	if _, err := store.Save("edge.png", make([]byte, MaxAssetSize)); err != nil {
 		t.Errorf("max-size asset should save, got %v", err)
 	}
@@ -112,7 +112,7 @@ func TestStoreConcurrentSaveSameName(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
-	// 最终状态：内容文件与 sidecar 均存在且可读
+	// Final state: content file and sidecar both exist and are readable
 	if _, _, err := store.Get("race.png"); err != nil {
 		t.Errorf("get after concurrent saves: %v", err)
 	}

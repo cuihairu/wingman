@@ -6,13 +6,14 @@ import (
 	"time"
 )
 
-// TestRegistryUpdateLinkHealth 覆盖 agent.heartbeat 携带的链路统计解析：
-// 各数值类型（float64/int/int64/json.Number）、字符串字段、无效输入保持原值。
+// TestRegistryUpdateLinkHealth covers parsing of link stats carried by
+// agent.heartbeat: numeric types (float64/int/int64/json.Number), string
+// fields, and invalid input keeping previous values.
 func TestRegistryUpdateLinkHealth(t *testing.T) {
 	reg, _ := newTestRegistry(t)
 	reg.Register("link-a", "host", "10.0.0.1", nil)
 
-	// nil map 与未知 agent：不生效、不 panic
+	// nil map and unknown agent: no effect, no panic
 	reg.UpdateLinkHealth("link-a", nil)
 	reg.UpdateLinkHealth("ghost", map[string]any{"reconnects": 1.0})
 	info, _ := reg.Get("link-a")
@@ -21,7 +22,7 @@ func TestRegistryUpdateLinkHealth(t *testing.T) {
 	}
 
 	reg.UpdateLinkHealth("link-a", map[string]any{
-		"reconnects":           3.0, // float64（JSON 数字默认类型）
+		"reconnects":           3.0, // float64 (default type for JSON numbers)
 		"dropped":              2,   // int
 		"outboxPending":        int64(7),
 		"lastDisconnectReason": "network reset",
@@ -44,13 +45,13 @@ func TestRegistryUpdateLinkHealth(t *testing.T) {
 		t.Errorf("sessionUptimeMs: got %d want 123456", info.Link.SessionUptimeMs)
 	}
 
-	// 非数字 / 非法 json.Number：宽容解析，保持原值
+	// Non-numbers / invalid json.Number: lenient parsing, previous values kept
 	reg.UpdateLinkHealth("link-a", map[string]any{
 		"reconnects":      "not-a-number",
 		"dropped":         true,
 		"outboxPending":   json.Number("oops"),
 		"sessionUptimeMs": []any{1},
-		// lastDisconnectReason 非字符串也保持原值
+		// Non-string lastDisconnectReason also keeps the previous value
 		"lastDisconnectReason": 42,
 	})
 	info, _ = reg.Get("link-a")
@@ -59,7 +60,7 @@ func TestRegistryUpdateLinkHealth(t *testing.T) {
 		t.Errorf("invalid types should keep previous values, got %+v", info.Link)
 	}
 
-	// ToJSON 应透出 link 统计与 server 实测 heartbeatAgeMs
+	// ToJSON should expose link stats plus the server-measured heartbeatAgeMs
 	j := info.ToJSON()
 	link, ok := j["link"].(map[string]any)
 	if !ok {
@@ -73,7 +74,7 @@ func TestRegistryUpdateLinkHealth(t *testing.T) {
 	}
 }
 
-// TestToIntAndToInt64 直接覆盖宽容整数解析的全部类型分支。
+// TestToIntAndToInt64 directly covers all type branches of the lenient integer parsing.
 func TestToIntAndToInt64(t *testing.T) {
 	cases := []struct {
 		in     any
@@ -102,8 +103,9 @@ func TestToIntAndToInt64(t *testing.T) {
 	}
 }
 
-// TestStartHeartbeatCheckLoop 覆盖 StartHeartbeatCheck 的周期巡检分支：
-// 缩短巡检间隔后，后台 goroutine 应将过期 agent 置 offline，随后 Stop 退出。
+// TestStartHeartbeatCheckLoop covers StartHeartbeatCheck's periodic sweep
+// branch: with a shortened interval, the background goroutine should mark
+// stale agents offline and exit on Stop.
 func TestStartHeartbeatCheckLoop(t *testing.T) {
 	reg, _ := newTestRegistry(t)
 	reg.Register("hb-loop", "host", "10.0.0.1", nil)
@@ -120,7 +122,7 @@ func TestStartHeartbeatCheckLoop(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if info, _ := reg.Get("hb-loop"); info.Status == StatusOffline {
-			reg.Stop() // 同时覆盖 stopCh 退出分支
+			reg.Stop() // also covers the stopCh exit branch
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -128,16 +130,16 @@ func TestStartHeartbeatCheckLoop(t *testing.T) {
 	t.Fatal("periodic check should mark stale agent offline within 2s")
 }
 
-// TestStartHeartbeatCheckIntervalFallback 覆盖非正巡检周期的兜底分支（回退 30s）。
+// TestStartHeartbeatCheckIntervalFallback covers the fallback branch for a non-positive interval (falls back to 30s).
 func TestStartHeartbeatCheckIntervalFallback(t *testing.T) {
 	reg, _ := newTestRegistry(t)
 
 	reg.mu.Lock()
-	reg.checkInterval = -1 * time.Second // 非正 → 兜底为 30s
+	reg.checkInterval = -1 * time.Second // non-positive -> falls back to 30s
 	reg.mu.Unlock()
 
 	go reg.StartHeartbeatCheck()
-	// 兜底分支执行后 goroutine 正常阻塞在 30s ticker / stopCh；Stop 退出
+	// After the fallback branch the goroutine blocks on the 30s ticker / stopCh; Stop makes it exit
 	time.Sleep(50 * time.Millisecond)
 	reg.Stop()
 }

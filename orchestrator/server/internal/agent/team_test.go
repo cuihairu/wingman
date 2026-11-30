@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// ---------- TeamManager 直接单测 ----------
+// ---------- TeamManager direct unit tests ----------
 
 func TestTeamLifecycle(t *testing.T) {
 	tm := NewTeamManager()
@@ -20,20 +20,20 @@ func TestTeamLifecycle(t *testing.T) {
 		t.Fatal("leader should be a member")
 	}
 
-	// 加入
+	// Join
 	if err := tm.JoinTeam(team.TeamID, "m1", "agent-m1"); err != nil {
 		t.Fatalf("join: %v", err)
 	}
-	// 重复加入
+	// Duplicate join
 	if err := tm.JoinTeam(team.TeamID, "m1", "agent-m1"); err == nil {
 		t.Error("duplicate join should fail")
 	}
-	// 未知团队
+	// Unknown team
 	if err := tm.JoinTeam("team_999", "m2", "a"); err == nil {
 		t.Error("unknown team join should fail")
 	}
 
-	// 新成员与老成员都应收到 inbox 消息
+	// New member and old member should both receive inbox messages
 	if msgs := tm.GetMessages("agent-m1", 10); len(msgs) == 0 {
 		t.Error("new member should receive join confirmation")
 	}
@@ -41,7 +41,7 @@ func TestTeamLifecycle(t *testing.T) {
 		t.Error("leader should be notified of new member")
 	}
 
-	// 团队信息
+	// Team info
 	info, err := tm.GetTeamInfo(team.TeamID)
 	if err != nil {
 		t.Fatalf("team info: %v", err)
@@ -54,7 +54,7 @@ func TestTeamLifecycle(t *testing.T) {
 		t.Errorf("expected 2 members, got %v", members)
 	}
 
-	// 离开
+	// Leave
 	if err := tm.LeaveTeam(team.TeamID, "m1"); err != nil {
 		t.Fatalf("leave: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestTeamLifecycle(t *testing.T) {
 		t.Error("unknown team leave should fail")
 	}
 
-	// 最后一个成员离开 → 团队解散
+	// Last member leaving → team disbands
 	if err := tm.LeaveTeam(team.TeamID, "leader"); err != nil {
 		t.Fatalf("leader leave: %v", err)
 	}
@@ -81,11 +81,11 @@ func TestVoteLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 非成员不能发起投票
+	// Non-members cannot start a vote
 	if _, err := tm.CreateVote(team.TeamID, "outsider", "topic", time.Minute); err == nil {
 		t.Error("outsider should not create vote")
 	}
-	// 未知团队
+	// Unknown team
 	if _, err := tm.CreateVote("team_404", "leader", "topic", time.Minute); err == nil {
 		t.Error("unknown team should not create vote")
 	}
@@ -98,13 +98,13 @@ func TestVoteLifecycle(t *testing.T) {
 		t.Errorf("unexpected vote id: %s", vote.VoteID)
 	}
 
-	// 团队进入 voting 状态
+	// Team enters voting state
 	info, _ := tm.GetTeamInfo(team.TeamID)
 	if info["state"] != "voting" {
 		t.Errorf("expected voting state, got %v", info["state"])
 	}
 
-	// 投票信息
+	// Vote info
 	voteInfo, err := tm.GetVoteInfo(vote.VoteID)
 	if err != nil {
 		t.Fatalf("vote info: %v", err)
@@ -116,12 +116,12 @@ func TestVoteLifecycle(t *testing.T) {
 		t.Error("unknown vote should not resolve")
 	}
 
-	// 未知投票
+	// Unknown vote
 	if err := tm.CastVote("vote_404", "m1", "yes"); err == nil {
 		t.Error("unknown vote cast should fail")
 	}
 
-	// 两票全投 → 自动结束并回到 idle
+	// Both votes cast → auto-end and return to idle
 	if err := tm.CastVote(vote.VoteID, "leader", "yes"); err != nil {
 		t.Fatalf("cast leader: %v", err)
 	}
@@ -133,16 +133,16 @@ func TestVoteLifecycle(t *testing.T) {
 	if info["state"] != "idle" {
 		t.Errorf("expected idle after vote ended, got %v", info["state"])
 	}
-	// 已删除的投票
+	// Deleted vote
 	if _, err := tm.GetVoteInfo(vote.VoteID); err == nil {
 		t.Error("ended vote should be cleaned up")
 	}
-	// 再投票 → vote not found
+	// Voting again → vote not found
 	if err := tm.CastVote(vote.VoteID, "m1", "yes"); err == nil {
 		t.Error("casting on removed vote should fail")
 	}
 
-	// 成员应收到投票开始/结束消息
+	// Members should receive vote start/end messages
 	if msgs := tm.GetMessages("agent-m1", 100); len(msgs) < 2 {
 		t.Errorf("member should receive vote notifications, got %d", len(msgs))
 	}
@@ -152,7 +152,7 @@ func TestVoteExpired(t *testing.T) {
 	tm := NewTeamManager()
 	team := tm.CreateTeam("leader", "agent-leader")
 
-	// 已过期的 deadline
+	// Already-expired deadline
 	vote, err := tm.CreateVote(team.TeamID, "leader", "expired?", -time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestVoteExpired(t *testing.T) {
 	if err := tm.CastVote(vote.VoteID, "leader", "yes"); err == nil {
 		t.Error("expired vote should reject casting")
 	}
-	// 投票被置为 inactive 后再投 → not active
+	// Voting again after the vote is set inactive → not active
 	if err := tm.CastVote(vote.VoteID, "leader", "yes"); err == nil {
 		t.Error("inactive vote should reject casting")
 	}
@@ -181,11 +181,11 @@ func TestMonitorVoteEndsOnTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// monitorVote 在 timeout+100ms 后结束投票
+	// monitorVote ends the vote after timeout+100ms
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := tm.GetVoteInfo(vote.VoteID); err != nil {
-			break // 投票已被清理
+			break // vote was cleaned up
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -196,7 +196,7 @@ func TestMonitorVoteEndsOnTimeout(t *testing.T) {
 
 func TestCastVoteTeamMissing(t *testing.T) {
 	tm := NewTeamManager()
-	// 手工放入一个指向不存在团队的投票
+	// Manually insert a vote pointing to a non-existent team
 	tm.mu.Lock()
 	vote := &VoteInfo{
 		VoteID: "vote_orphan", TeamID: "team_404", ProposerID: "p",
@@ -206,7 +206,7 @@ func TestCastVoteTeamMissing(t *testing.T) {
 	tm.votes["vote_orphan"] = vote
 	tm.mu.Unlock()
 
-	// 全员投票判定时找不到团队 → 直接返回 nil
+	// Team not found during unanimous-vote check → return nil directly
 	if err := tm.CastVote("vote_orphan", "p", "yes"); err != nil {
 		t.Errorf("missing team should not error: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestCastVoteTeamMissing(t *testing.T) {
 func TestInboxOperations(t *testing.T) {
 	tm := NewTeamManager()
 
-	// 未知 agent → 空列表
+	// Unknown agent → empty list
 	if msgs := tm.GetMessages("ghost", 10); len(msgs) != 0 {
 		t.Errorf("unknown agent should have no messages, got %v", msgs)
 	}
@@ -231,7 +231,7 @@ func TestInboxOperations(t *testing.T) {
 		t.Fatalf("expected 2 messages, got %d", len(msgs))
 	}
 
-	// limit 截断
+	// limit truncation
 	if msgs := tm.GetMessages("a1", 1); len(msgs) != 1 {
 		t.Errorf("limit should cap results, got %d", len(msgs))
 	}
@@ -247,13 +247,13 @@ func TestInboxOperations(t *testing.T) {
 		t.Error("unknown agent ack should fail")
 	}
 
-	// 已 ack 的消息不再返回
+	// Acked messages are no longer returned
 	msgs = tm.GetMessages("a1", 10)
 	if len(msgs) != 1 {
 		t.Fatalf("acked message should be hidden, got %d", len(msgs))
 	}
 
-	// report 删除
+	// Report deletes the message
 	if err := tm.ReportMessage("a1", msgs[0]["msgId"].(string), map[string]any{"done": true}); err != nil {
 		t.Fatalf("report: %v", err)
 	}
@@ -265,7 +265,7 @@ func TestInboxOperations(t *testing.T) {
 	}
 }
 
-// ---------- 经 listener 的 inbox/team 处理器 ----------
+// ---------- inbox/team handlers via the listener ----------
 
 func TestInboxHandlersViaListener(t *testing.T) {
 	registry := newRecordingRegistry()
@@ -273,7 +273,7 @@ func TestInboxHandlersViaListener(t *testing.T) {
 	conn := dialAndRegister(t, addr, "inbox-agent")
 	tm := listener.GetTeamManager()
 
-	// inbox.register（无 agentId → 回退到连接注册的 agentID）
+	// inbox.register (no agentId → falls back to the connection's registered agentID)
 	sendMessage(t, conn, Notify, 0, map[string]any{"type": "inbox.register"})
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	ack := readFrame(t, conn)
@@ -281,7 +281,7 @@ func TestInboxHandlersViaListener(t *testing.T) {
 		t.Fatalf("unexpected register ack: %s", got)
 	}
 
-	// inbox.heartbeat（携带 agentId）→ 心跳更新 + ack
+	// inbox.heartbeat (with agentId) → heartbeat update + ack
 	sendMessage(t, conn, Notify, 0, map[string]any{"type": "inbox.heartbeat", "agentId": "inbox-agent"})
 	ack = readFrame(t, conn)
 	if !contains(string(ack.body), "inbox.heartbeat_ack") {
@@ -297,7 +297,7 @@ func TestInboxHandlersViaListener(t *testing.T) {
 		return false
 	}, "inbox.heartbeat should update registry heartbeat")
 
-	// inbox.heartbeat 无 agentId → 仅 ack
+	// inbox.heartbeat without agentId → ack only
 	sendMessage(t, conn, Notify, 0, map[string]any{"type": "inbox.heartbeat"})
 	ack = readFrame(t, conn)
 	if !contains(string(ack.body), "inbox.heartbeat_ack") {
@@ -323,11 +323,11 @@ func TestTeamHandlersViaListener(t *testing.T) {
 	conn := dialAndRegister(t, addr, "team-agent")
 	tm := listener.GetTeamManager()
 
-	// 预建团队：leader = team-agent
+	// Pre-create team: leader = team-agent
 	team := tm.CreateTeam("team-agent", "team-agent")
 	teamID := team.TeamID
 
-	// team.join：另一成员加入
+	// team.join: another member joins
 	sendMessage(t, conn, Notify, 0, map[string]any{
 		"type": "team.join", "teamId": teamID, "memberId": "m2", "agentId": "agent-m2",
 	})
@@ -340,20 +340,20 @@ func TestTeamHandlersViaListener(t *testing.T) {
 		return len(members) == 2
 	}, "team.join not processed")
 
-	// team.join 失败（未知团队）→ team.error 回执
-	// 注：m2 加入成功会让在线的 team-agent 先收到一条 member_joined 推送，
-	// 用 readNonPushFrame 跳过消息推送帧再断言回执。
+	// team.join failure (unknown team) → team.error reply
+	// Note: m2's successful join causes the online team-agent to first receive a
+	// member_joined push; use readNonPushFrame to skip the push frame before asserting the reply.
 	sendMessage(t, conn, Notify, 0, map[string]any{"type": "team.join", "teamId": "team_404", "memberId": "x", "agentId": "y"})
 	errReply := readNonPushFrame(t, conn, "team.error")
 	if !contains(string(errReply.body), "team.error") {
 		t.Fatalf("expected team.error reply, got %s", string(errReply.body))
 	}
 
-	// team.vote_create：leader 发起（成功仅记录日志）
+	// team.vote_create: started by leader (success only logs)
 	sendMessage(t, conn, Notify, 0, map[string]any{
 		"type": "team.vote_create", "teamId": teamID, "proposerId": "team-agent", "subject": "lunch?", "timeout": 5000,
 	})
-	// team.vote_create 失败（非成员发起）→ team.error
+	// team.vote_create failure (started by non-member) → team.error
 	sendMessage(t, conn, Notify, 0, map[string]any{
 		"type": "team.vote_create", "teamId": teamID, "proposerId": "outsider", "subject": "x",
 	})
@@ -362,7 +362,7 @@ func TestTeamHandlersViaListener(t *testing.T) {
 		t.Fatalf("expected team.error for outsider vote, got %s", string(errReply.body))
 	}
 
-	// team.vote_cast：leader 投票（未知 voteId 仅记录）
+	// team.vote_cast: leader votes (unknown voteId only logs)
 	sendMessage(t, conn, Notify, 0, map[string]any{
 		"type": "team.vote_cast", "voteId": "vote_404", "memberId": "team-agent", "response": "yes",
 	})
@@ -374,7 +374,7 @@ func TestTeamHandlersViaListener(t *testing.T) {
 	})
 	time.Sleep(100 * time.Millisecond)
 
-	// team.broadcast：m2 应收到消息（memberId → agentId 同值映射）
+	// team.broadcast: m2 should receive the message (memberId → agentId same-value mapping)
 	sendMessage(t, conn, Notify, 0, map[string]any{
 		"type": "team.broadcast", "teamId": teamID, "memberId": "team-agent", "message": map[string]any{"text": "hello"},
 	})
@@ -392,7 +392,7 @@ func TestTeamHandlersViaListener(t *testing.T) {
 		return false
 	}, "team.broadcast not delivered to other member")
 
-	// team.leave：m2 离开（memberId 缺省 = agentID）
+	// team.leave: m2 leaves (memberId defaults to agentID)
 	sendMessage(t, conn, Notify, 0, map[string]any{"type": "team.leave", "teamId": teamID, "agentId": "agent-m2"})
 	waitForCond(t, time.Second, func() bool {
 		info, err := tm.GetTeamInfo(teamID)
@@ -403,7 +403,7 @@ func TestTeamHandlersViaListener(t *testing.T) {
 		return len(members) == 1
 	}, "team.leave not processed")
 
-	// team.leave 失败（未知团队）
+	// team.leave failure (unknown team)
 	sendMessage(t, conn, Notify, 0, map[string]any{"type": "team.leave", "teamId": "team_404", "memberId": "x"})
 	time.Sleep(100 * time.Millisecond)
 }
@@ -413,7 +413,7 @@ func TestTeamBroadcastUnknownTeam(t *testing.T) {
 	_, addr := startTestListener(t, registry, &recordingBroadcaster{})
 	conn := dialAndRegister(t, addr, "bcast-agent")
 
-	// 未知团队 / 未知成员 → 仅记录
+	// Unknown team / unknown member → log only
 	sendMessage(t, conn, Notify, 0, map[string]any{
 		"type": "team.broadcast", "teamId": "team_404", "memberId": "x", "message": map[string]any{"a": 1},
 	})
@@ -422,7 +422,7 @@ func TestTeamBroadcastUnknownTeam(t *testing.T) {
 	})
 	time.Sleep(100 * time.Millisecond)
 
-	// 连接仍应存活
+	// Connection should still be alive
 	writeMessageHeader(t, conn, 4, Notify, 0)
 	conn.Write([]byte("PING"))
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -432,7 +432,7 @@ func TestTeamBroadcastUnknownTeam(t *testing.T) {
 	}
 }
 
-// ---------- 并发 ----------
+// ---------- Concurrency ----------
 
 func TestTeamManagerConcurrent(t *testing.T) {
 	tm := NewTeamManager()

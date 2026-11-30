@@ -57,8 +57,8 @@ func TestLoadOverrides(t *testing.T) {
 	}
 }
 
-// TestLoadAgentTokens agent 注册 token 白名单解析：多 token / 空白过滤 /
-// 未设置时为 nil（关闭鉴权）。docs/agent-token-auth-design.md §3。
+// TestLoadAgentTokens agent registration token whitelist parsing: multiple tokens /
+// whitespace filtering / nil when unset (auth disabled). docs/agent-token-auth-design.md §3.
 func TestLoadAgentTokens(t *testing.T) {
 	t.Setenv("WINGMAN_JWT_SECRET", testSecret)
 
@@ -115,7 +115,7 @@ func TestLoadInvalidValues(t *testing.T) {
 			"WINGMAN_PORT":       "-1",
 		}},
 	}
-	// 每轮先清空所有相关变量，避免上一个 case 的残留干扰
+	// Clear all relevant vars each round to avoid residue from the previous case
 	resetKeys := []string{"WINGMAN_JWT_SECRET", "WINGMAN_HOST", "WINGMAN_PORT"}
 	for _, tc := range cases {
 		for _, k := range resetKeys {
@@ -142,11 +142,14 @@ func TestLoadInvalidPortFallsBack(t *testing.T) {
 	}
 }
 
-// TestLoadScriptsDirAbsFails 验证 ScriptsDir 绝对化失败时 Load 透传错误。
+// TestLoadScriptsDirAbsFails verifies Load passes through the error when ScriptsDir
+// absolutization fails.
 //
-// 不再用"删除 cwd"的真实文件系统手法：该行为平台差异大——Linux 的 getcwd
-// 在目录删除后返回 ENOENT，macOS 仍能重建已删除目录路径，Windows 则因
-// 进程持有 cwd 句柄而无法删除目录。改为注入 filepathAbs 失败，跨平台确定。
+// No longer uses the "delete cwd" real-filesystem trick: that behavior varies widely
+// across platforms — Linux getcwd returns ENOENT after the directory is deleted,
+// macOS can still reconstruct the deleted directory path, and Windows cannot delete
+// the directory because the process holds a cwd handle. Instead, inject a filepathAbs
+// failure, which is deterministic across platforms.
 func TestLoadScriptsDirAbsFails(t *testing.T) {
 	t.Setenv("WINGMAN_JWT_SECRET", testSecret)
 
@@ -173,7 +176,7 @@ func TestVaultProviderConfig(t *testing.T) {
 	if got := cfg.VaultProviderConfig["LOCAL_SESSION_TTL"]; got != "5m" {
 		t.Errorf("provider config section: %v", cfg.VaultProviderConfig)
 	}
-	// 选择项本身不进配置节
+	// The selection itself must not enter the provider config section
 	if _, ok := cfg.VaultProviderConfig["PROVIDER"]; ok {
 		t.Errorf("WINGMAN_VAULT_PROVIDER must not leak into the section: %v", cfg.VaultProviderConfig)
 	}

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// SendCommand 的 JSON 序列化失败分支：payload 含不可序列化类型。
+// SendCommand JSON marshalling failure branch: payload contains a non-serializable type.
 func TestSendCommandMarshalFailure(t *testing.T) {
 	registry := newRecordingRegistry()
 	listener, addr := startTestListener(t, registry, &recordingBroadcaster{})
@@ -20,7 +20,7 @@ func TestSendCommandMarshalFailure(t *testing.T) {
 	}
 }
 
-// SendCommand 的写失败分支：连接关闭后写入报错。
+// SendCommand write failure branch: writing on a closed connection errors.
 func TestSendCommandWriteFailure(t *testing.T) {
 	registry := newRecordingRegistry()
 	listener, addr := startTestListener(t, registry, &recordingBroadcaster{})
@@ -45,7 +45,7 @@ func TestSendCommandWriteFailure(t *testing.T) {
 	}
 }
 
-// readLoop defer：连接断开时未决命令应收到 "connection closed" 错误。
+// readLoop defer: pending commands should receive the "connection closed" error when the connection drops.
 func TestReadLoopFailsPendingOnDisconnect(t *testing.T) {
 	registry := newRecordingRegistry()
 	listener, addr := startTestListener(t, registry, &recordingBroadcaster{})
@@ -58,7 +58,7 @@ func TestReadLoopFailsPendingOnDisconnect(t *testing.T) {
 		done <- err
 	}()
 
-	// 等命令挂起后断开客户端连接
+	// Disconnect the client once the command is pending
 	time.Sleep(150 * time.Millisecond)
 	conn.Close()
 
@@ -72,22 +72,22 @@ func TestReadLoopFailsPendingOnDisconnect(t *testing.T) {
 	}
 }
 
-// readLoop 的 body 读取失败分支：header 声明的长度大于实际发送。
+// readLoop body read failure branch: header-declared length exceeds what was actually sent.
 func TestReadLoopTruncatedBody(t *testing.T) {
 	registry := newRecordingRegistry()
 	_, addr := startTestListener(t, registry, &recordingBroadcaster{})
 	conn := dialAndRegister(t, addr, "truncate-agent")
 
-	// 声明 16 字节 body，只写 4 字节即关闭
+	// Declare a 16-byte body but write only 4 bytes, then close
 	writeMessageHeader(t, conn, 16, Notify, 0)
 	if _, err := conn.Write([]byte("abcd")); err != nil {
 		t.Fatalf("partial write: %v", err)
 	}
 	conn.Close()
-	time.Sleep(150 * time.Millisecond) // 服务器侧 ReadFull 报错并清理
+	time.Sleep(150 * time.Millisecond) // server-side ReadFull errors and cleans up
 }
 
-// handleInboxReport 的失败日志分支：上报未知消息 ID。
+// handleInboxReport failure logging branch: report for an unknown message ID.
 func TestInboxReportUnknownMessageLogsError(t *testing.T) {
 	registry := newRecordingRegistry()
 	listener, addr := startTestListener(t, registry, &recordingBroadcaster{})
@@ -103,7 +103,7 @@ func TestInboxReportUnknownMessageLogsError(t *testing.T) {
 	}, "unknown report should not create messages")
 }
 
-// GetVoteInfo：含已投票 responses 的快照路径。
+// GetVoteInfo: snapshot path including cast-vote responses.
 func TestGetVoteInfoWithResponses(t *testing.T) {
 	tm := NewTeamManager()
 	team := tm.CreateTeam("leader", "agent-leader")
@@ -114,7 +114,7 @@ func TestGetVoteInfoWithResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 只投一票（未全员）→ vote 仍存活
+	// Cast a single vote (not everyone) -> vote stays alive
 	if err := tm.CastVote(vote.VoteID, "leader", "yes"); err != nil {
 		t.Fatal(err)
 	}

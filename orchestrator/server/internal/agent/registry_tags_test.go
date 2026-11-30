@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-// fakeTagStore map 版 TagStore，无需 DB。
+// fakeTagStore is a map-backed TagStore; no DB needed.
 type fakeTagStore struct {
 	mu    sync.Mutex
 	store map[string][]string
-	err   error // 非 nil 时 SaveTags 返回该错误
+	err   error // when non-nil, SaveTags returns it
 }
 
 func newFakeTagStore() *fakeTagStore {
@@ -61,12 +61,12 @@ func TestRegisterReconnectKeepsInMemoryTags(t *testing.T) {
 
 	reg.Register("a1", "host1", "10.0.0.1", nil)
 	reg.SetTags("a1", []string{"fresh"})
-	// 模拟 DB 仍是旧值（SetTags 失败未写穿）
+	// Simulate the DB still holding the old value (SetTags failed to write through)
 	store.mu.Lock()
 	store.store["a1"] = []string{"stale"}
 	store.mu.Unlock()
 
-	reg.Register("a1", "host1", "10.0.0.1", nil) // 重连
+	reg.Register("a1", "host1", "10.0.0.1", nil) // reconnect
 
 	info, _ := reg.Get("a1")
 	if len(info.Tags) != 1 || info.Tags[0] != "fresh" {
@@ -114,7 +114,7 @@ func TestSetTagsSaveFailureDoesNotRollback(t *testing.T) {
 func TestRegistryWithoutTagStore(t *testing.T) {
 	reg, _ := newTestRegistry(t)
 
-	reg.Register("a1", "host1", "10.0.0.1", nil) // 无 store，不应 panic
+	reg.Register("a1", "host1", "10.0.0.1", nil) // no store, should not panic
 	if !reg.SetTags("a1", []string{"prod"}) {
 		t.Fatal("SetTags should work without store")
 	}
@@ -129,7 +129,7 @@ func TestToJSONTagsAfterRestore(t *testing.T) {
 	store := newFakeTagStore()
 	reg.SetTagStore(store)
 
-	// DB 无记录 → tags 归一为 []
+	// No DB record -> tags normalized to []
 	reg.Register("a1", "host1", "10.0.0.1", nil)
 	info, _ := reg.Get("a1")
 	data := info.ToJSON()
@@ -141,7 +141,7 @@ func TestToJSONTagsAfterRestore(t *testing.T) {
 		t.Errorf("expected empty tags, got %v", tags)
 	}
 
-	// DB 有记录 → 恢复
+	// DB record exists -> restored
 	store.store["a2"] = []string{"prod"}
 	reg.Register("a2", "host2", "10.0.0.2", nil)
 	info2, _ := reg.Get("a2")
@@ -152,5 +152,5 @@ func TestToJSONTagsAfterRestore(t *testing.T) {
 	}
 }
 
-// 编译期保证 fakeTagStore 实现接口
+// Compile-time assertion that fakeTagStore implements the interface
 var _ TagStore = (*fakeTagStore)(nil)

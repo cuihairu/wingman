@@ -10,9 +10,10 @@ import (
 	"time"
 )
 
-// TestWorkflowSubmitAgentExecuteResultChain 覆盖完整链路：
-// Dashboard 提交 DAG 工作流 → 引擎按依赖调度 → agent 顺序执行 run_script →
-// 结果回传（成功/失败）→ 步骤状态落库 → WS 进度广播 → script_output 日志持久化。
+// TestWorkflowSubmitAgentExecuteResultChain covers the full chain:
+// Dashboard submits a DAG workflow -> engine schedules by dependency -> agent
+// executes run_script in order -> results flow back (success/failure) -> step
+// status persisted -> WS progress broadcast -> script_output log persisted.
 func TestWorkflowSubmitAgentExecuteResultChain(t *testing.T) {
 	env := newTestEnv(t)
 	admin := env.login(t, "admin")
@@ -23,78 +24,80 @@ func TestWorkflowSubmitAgentExecuteResultChain(t *testing.T) {
 	})
 	env.waitForAgentStatus(t, admin, "it-worker-1", "online")
 
-	// run_script 内联下发读取真实脚本文件（与单发/批量一致），先落盘
+	// run_script inline dispatch reads the real script file (same as
+	// single/batch sends), so write it to disk first
 	if err := os.WriteFile(filepath.Join(env.scriptsDir, "e2e.lua"),
 		[]byte("print('e2e')"), 0o644); err != nil {
 		t.Fatalf("write e2e.lua: %v", err)
 	}
 
-	// 1) 提交 s1 → s2（依赖串行）工作流
+	// 1) Submit the s1 -> s2 (serial dependency) workflow
 	wfID := env.createWorkflow(t, admin, "e2e-chain", []map[string]any{
-		{"id": "s1", "name": "第一步", "script": "e2e.lua"},
-		{"id": "s2", "name": "第二步", "script": "e2e.lua", "dependsOn": []string{"s1"}},
+		{"id": "s1", "name": "第一步", "script": "e2e.lua"},                              // i18n-keep
+		{"id": "s2", "name": "第二步", "script": "e2e.lua", "dependsOn": []string{"s1"}}, // i18n-keep
 	})
 
-	// 2) 引擎完成执行（agent 回传 success → 步骤 completed → 工作流 completed）
+	// 2) Engine finishes execution (agent returns success -> step completed -> workflow completed)
 	env.waitForWorkflowStatus(t, admin, wfID, "completed")
 
-	// 3) 两条 run_script 命令按依赖顺序到达 agent
+	// 3) Both run_script commands reach the agent in dependency order
 	cmds := a.waitForCommands(t, "run_script", 2, 3*time.Second)
 	if len(cmds) > 2 {
-		t.Errorf("run_script 命令数: got %d want 2", len(cmds))
+		t.Errorf("run_script command count: got %d want 2", len(cmds))
 	}
 	for i, c := range cmds {
 		path, _ := c.Data["path"].(string)
 		if !strings.HasSuffix(path, "e2e.lua") || !strings.HasPrefix(path, env.scriptsDir) {
-			t.Errorf("cmd[%d] path 应为 scripts 目录下的 e2e.lua, got %q", i, path)
+			t.Errorf("cmd[%d] path should be e2e.lua under the scripts dir, got %q", i, path)
 		}
 		if _, ok := c.Data["timeout"]; !ok {
-			t.Errorf("cmd[%d] run_script 应携带 timeout", i)
+			t.Errorf("cmd[%d] run_script should carry timeout", i)
 		}
 		if c.Data["content"] != "print('e2e')" {
-			t.Errorf("cmd[%d] run_script 应内联 content, got %v", i, c.Data["content"])
+			t.Errorf("cmd[%d] run_script should inline content, got %v", i, c.Data["content"])
 		}
 		if c.Data["language"] != "lua" {
-			t.Errorf("cmd[%d] run_script 应携带 language=lua, got %v", i, c.Data["language"])
+			t.Errorf("cmd[%d] run_script should carry language=lua, got %v", i, c.Data["language"])
 		}
 	}
-	// At 为 agent 侧 time.Now() 记录，Windows 时钟粒度可能同刻，断言非严格序
+	// At is the agent-side time.Now(); Windows clock granularity may collide,
+	// so assert non-strict ordering
 	if cmds[1].At.Before(cmds[0].At) {
-		t.Errorf("s2 的命令不应早于 s1: s1@%v s2@%v", cmds[0].At, cmds[1].At)
+		t.Errorf("s2 command should not precede s1: s1@%v s2@%v", cmds[0].At, cmds[1].At)
 	}
 
-	// 4) 步骤状态落库：completed + worker 归属
+	// 4) Step status persisted: completed + worker ownership
 	for _, stepID := range []string{"s1", "s2"} {
 		status := env.getStepStatus(t, admin, wfID, stepID)
 		if status["status"] != "completed" {
-			t.Errorf("步骤 %s 状态: got %v want completed", stepID, status["status"])
+			t.Errorf("step %s status: got %v want completed", stepID, status["status"])
 		}
 		if status["workerId"] != "it-worker-1" {
-			t.Errorf("步骤 %s worker: got %v want it-worker-1", stepID, status["workerId"])
+			t.Errorf("step %s worker: got %v want it-worker-1", stepID, status["workerId"])
 		}
 	}
 
-	// 5) dashboard 收到 submitted / progress / status_changed 事件链
+	// 5) Dashboard receives the submitted / progress / status_changed event chain
 	dash.waitFor(3*time.Second, "workflow submitted", workflowEvent("submitted", func(inner map[string]any) bool {
 		return inner["name"] == "e2e-chain"
 	}))
-	dash.waitFor(3*time.Second, "s1 completed 进度", workflowEvent("progress", func(inner map[string]any) bool {
+	dash.waitFor(3*time.Second, "s1 completed progress", workflowEvent("progress", func(inner map[string]any) bool {
 		return inner["stepId"] == "s1" && inner["status"] == "completed"
 	}))
-	dash.waitFor(3*time.Second, "workflow completed 状态", workflowEvent("status_changed", func(inner map[string]any) bool {
+	dash.waitFor(3*time.Second, "workflow completed status", workflowEvent("status_changed", func(inner map[string]any) bool {
 		return inner["status"] == "completed" && inner["workflowId"] == float64(wfID)
 	}))
 
-	// 6) agent 推送 script_output → 落库 + script/output WS 广播 + 日志 API 可查
+	// 6) Agent pushes script_output -> persisted + script/output WS broadcast + queryable via logs API
 	a.pushEvent("script_output", map[string]any{
 		"scriptId": "e2e",
 		"message":  "hello from agent",
 		"level":    "info",
 	})
-	dash.waitFor(3*time.Second, "script output 广播", func(m wsMsg) bool {
+	dash.waitFor(3*time.Second, "script output broadcast", func(m wsMsg) bool {
 		return m.Type == "script" && m.Data["event"] == "output"
 	})
-	waitUntil(t, 3*time.Second, "script_output 持久化后可经 logs API 查询", func() bool {
+	waitUntil(t, 3*time.Second, "script_output queryable via logs API after persistence", func() bool {
 		res := env.do(t, "POST", "/api/scripts/logs", admin, map[string]any{"executionId": "e2e"})
 		if res.Status != http.StatusOK {
 			return false
@@ -111,7 +114,7 @@ func TestWorkflowSubmitAgentExecuteResultChain(t *testing.T) {
 		return len(resp.Data) == 1 && resp.Data[0].Message == "hello from agent" && resp.Data[0].Level == "info"
 	})
 
-	// 7) 失败回传：agent 返回 success=false → 步骤 failed → 工作流 failed
+	// 7) Failure path: agent returns success=false -> step failed -> workflow failed
 	a.setHandler(func(method string, data map[string]any) map[string]any {
 		return map[string]any{"success": false, "message": "boom from agent"}
 	})
@@ -121,12 +124,12 @@ func TestWorkflowSubmitAgentExecuteResultChain(t *testing.T) {
 	env.waitForWorkflowStatus(t, admin, failID, "failed")
 	failed := env.getStepStatus(t, admin, failID, "f1")
 	if failed["status"] != "failed" {
-		t.Errorf("f1 步骤状态: got %v want failed", failed["status"])
+		t.Errorf("f1 step status: got %v want failed", failed["status"])
 	}
 	if msg, _ := failed["message"].(string); !strings.Contains(msg, "boom from agent") {
-		t.Errorf("f1 失败消息应包含 agent 回传错误, got %q", msg)
+		t.Errorf("f1 failure message should contain the agent-returned error, got %q", msg)
 	}
-	dash.waitFor(3*time.Second, "f1 failed 进度", workflowEvent("progress", func(inner map[string]any) bool {
+	dash.waitFor(3*time.Second, "f1 failed progress", workflowEvent("progress", func(inner map[string]any) bool {
 		return inner["stepId"] == "f1" && inner["status"] == "failed"
 	}))
 }

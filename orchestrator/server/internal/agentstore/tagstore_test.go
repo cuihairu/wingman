@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// setupStoreDB 内存 sqlite + AutoMigrate，沿用 handlers 包的单连接惯例。
+// setupStoreDB in-memory sqlite + AutoMigrate, following the single-connection convention of the handlers package.
 func setupStoreDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:agentstore_%d?mode=memory&cache=shared", rand.Int())), &gorm.Config{})
@@ -99,7 +99,7 @@ func TestTagStoreEmptyTagsRoundtrip(t *testing.T) {
 		t.Errorf("expected empty list, got %v", tags)
 	}
 
-	// nil 归一为 "[]"，同样可 roundtrip
+	// nil is normalized to "[]" and also roundtrips
 	_ = store.SaveTags("a2", "host2", "ip", nil)
 	tags2, ok2 := store.LoadTags("a2")
 	if !ok2 || len(tags2) != 0 {

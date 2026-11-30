@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// newSimAgentWithToken newSimAgent 的带 token 变体：register payload 携带
-// 顶层 token 字段（docs/agent-token-auth-design.md §2.1）。
+// newSimAgentWithToken is the token-carrying variant of newSimAgent: the register payload
+// carries a top-level token field (docs/agent-token-auth-design.md §2.1).
 func newSimAgentWithToken(t *testing.T, addr, agentID, hostname, token string, handler func(string, map[string]any) map[string]any) *simAgent {
 	t.Helper()
 	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
@@ -29,7 +29,7 @@ func newSimAgentWithToken(t *testing.T, addr, agentID, hostname, token string, h
 	return a
 }
 
-// agentListContains 查询 /api/agents 是否包含指定 agentId。
+// agentListContains checks whether /api/agents contains the given agentId.
 func agentListContains(t *testing.T, env *testEnv, token, agentID string) bool {
 	t.Helper()
 	res := env.do(t, "GET", "/api/agents", token, nil)
@@ -52,23 +52,24 @@ func agentListContains(t *testing.T, env *testEnv, token, agentID string) bool {
 	return false
 }
 
-// TestAgentRegisterTokenAuthEndToEnd 真实链路：开启 token 白名单后，
-// 正确 token 的 agent 正常上线并可被下发命令；错误 token 的 agent 收到
-// success:false ack，且不出现在 agent 列表。
+// TestAgentRegisterTokenAuthEndToEnd real link: once the token whitelist is on, an agent with
+// a correct token comes online normally and can receive dispatched commands; an agent with a
+// wrong token receives a success:false ack, then gets disconnected, and never appears in the
+// agent list.
 func TestAgentRegisterTokenAuthEndToEnd(t *testing.T) {
 	env := newTestEnvWithTokens(t, "it-token-valid", "it-token-rotating")
 	admin := env.login(t, "admin")
 
-	// 正确 token：上线（走完整 register/ack/heartbeat 链路）
+	// Correct token: comes online (through the full register/ack/heartbeat path)
 	valid := newSimAgentWithToken(t, env.agentAddr, "it-token-ok", "tk-host", "it-token-valid", nil)
 	env.waitForAgentStatus(t, admin, "it-token-ok", "online")
 
-	// 轮换期第二个 token 同样有效
+	// The second token, valid during rotation, works as well
 	rotating := newSimAgentWithToken(t, env.agentAddr, "it-token-rot", "tk-host", "it-token-rotating", nil)
 	env.waitForAgentStatus(t, admin, "it-token-rot", "online")
 
-	// 错误 token：收到拒绝 ack（waitForNotify 收到 success:false），
-	// 随后连接被断开；agent 不出现在列表
+	// Wrong token: receives a rejection ack (waitForNotify observes success:false),
+	// then the connection is dropped; the agent never appears in the list
 	bad := newSimAgentWithToken(t, env.agentAddr, "it-token-bad", "tk-host", "wrong", nil)
 	bad.conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	buf := make([]byte, 1)
@@ -87,13 +88,13 @@ func TestAgentRegisterTokenAuthEndToEnd(t *testing.T) {
 		t.Errorf("rejected agent must not appear in /api/agents")
 	}
 
-	// 已上线 agent 不受影响，仍可下发命令（shutdown 真实到达）
+	// Already-online agents are unaffected and can still receive commands (shutdown really arrives)
 	valid.notify("agent.heartbeat", map[string]any{})
 	_ = rotating
 }
 
-// TestAgentRegisterTokenAuthOffDefault 关闭开关（默认部署）：不带 token 的
-// 既有 agent 完全兼容上线。
+// TestAgentRegisterTokenAuthOffDefault with the switch off (default deployment): existing
+// agents without a token come online with full compatibility.
 func TestAgentRegisterTokenAuthOffDefault(t *testing.T) {
 	env := newTestEnv(t)
 	admin := env.login(t, "admin")

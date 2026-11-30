@@ -11,12 +11,12 @@ import (
 	"github.com/cuihaitao/wingman/orchestrator/server/internal/models"
 )
 
-// simOK 命令统一成功应答
+// simOK answers every command with a uniform success response
 func simOK(method string, data map[string]any) map[string]any {
 	return map[string]any{"success": true}
 }
 
-// batchSummary 批量响应解析
+// batchSummary parses a batch response
 type batchSummary struct {
 	Total     int `json:"total"`
 	Succeeded int `json:"succeeded"`
@@ -41,14 +41,14 @@ func decodeBatchSummary(t *testing.T, body []byte) (bool, batchSummary) {
 	return resp.Success, resp.Data
 }
 
-// 端到端：打标（持久化）→ 按标签批量运行（含失败台）→ 批量下发触发器 → RBAC。
+// End to end: tagging (persisted) -> batch run by tags (incl. a failing agent) -> batch trigger dispatch -> RBAC.
 func TestIntegrationBatchRunScriptByTags(t *testing.T) {
 	env := newTestEnv(t)
 	admin := env.login(t, "admin")
 	operator := env.login(t, "operator")
 	viewer := env.login(t, "viewer")
 
-	// 三台 sim agent；B 台对 run_script 上报失败
+	// Three sim agents; B reports a failure for run_script
 	handlerB := func(method string, data map[string]any) map[string]any {
 		if method == "run_script" {
 			return map[string]any{"success": false, "message": "script busy"}
@@ -59,7 +59,7 @@ func TestIntegrationBatchRunScriptByTags(t *testing.T) {
 	b := newSimAgent(t, env.agentAddr, "it-batch-b", "host-b", handlerB)
 	c := newSimAgent(t, env.agentAddr, "it-batch-c", "host-c", simOK)
 
-	// 打标：a/c → it-prod，b → it-dev（同时回归标签持久化：models.Agent 行应落库）
+	// Tag: a/c -> it-prod, b -> it-dev (also regression-covers tag persistence: the models.Agent row should be persisted)
 	for id, tags := range map[string][]string{
 		"it-batch-a": {"it-prod"},
 		"it-batch-b": {"it-dev"},
@@ -70,18 +70,18 @@ func TestIntegrationBatchRunScriptByTags(t *testing.T) {
 			t.Fatalf("set tags %s: %d %s", id, res.Status, res.Body)
 		}
 	}
-	waitUntil(t, 3*time.Second, "标签落库", func() bool {
+	waitUntil(t, 3*time.Second, "tags persisted to DB", func() bool {
 		var count int64
 		env.db.Model(&models.Agent{}).Where("tags LIKE ?", "%it-prod%").Count(&count)
 		return count == 2
 	})
 
-	// 写脚本文件（批量 run 前服务端要 Resolve）
+	// Write the script file (the server resolves it before a batch run)
 	if err := os.WriteFile(filepath.Join(env.scriptsDir, "it_batch.lua"), []byte("-- it"), 0644); err != nil {
 		t.Fatalf("write script: %v", err)
 	}
 
-	// RBAC：viewer 无 scripts:run → 403
+	// RBAC: viewer lacks scripts:run -> 403
 	res := env.do(t, "POST", "/api/agents/batch/run-script", viewer, map[string]any{
 		"tags": []string{"it-prod"},
 		"path": "it_batch.lua",
@@ -90,7 +90,7 @@ func TestIntegrationBatchRunScriptByTags(t *testing.T) {
 		t.Fatalf("viewer batch run: expected 403, got %d %s", res.Status, res.Body)
 	}
 
-	// operator（内置角色含 scripts:run）→ 200
+	// operator (built-in role includes scripts:run) -> 200
 	res = env.do(t, "POST", "/api/agents/batch/run-script", operator, map[string]any{
 		"tags": []string{"it-prod"},
 		"path": "it_batch.lua",
@@ -103,16 +103,16 @@ func TestIntegrationBatchRunScriptByTags(t *testing.T) {
 		t.Fatalf("unexpected summary: %+v", summary)
 	}
 
-	// a/c 都应收到 run_script 命令
+	// Both a and c should receive the run_script command
 	a.waitForCommands(t, "run_script", 1, 5*time.Second)
 	c.waitForCommands(t, "run_script", 1, 5*time.Second)
 
-	// b（不在选择器内）不应收到
+	// b (not in the selector) should not receive it
 	if len(b.commandsOf("run_script")) != 0 {
 		t.Errorf("it-batch-b should not receive run_script")
 	}
 
-	// 失败台语义：按 tags 只选 it-prod，全部成功；再对 it-dev 单独验证失败文案
+	// Failure semantics: tags select only it-prod and all succeed; then verify the failure text against it-dev alone
 	res = env.do(t, "POST", "/api/agents/batch/run-script", admin, map[string]any{
 		"agentIds": []string{"it-batch-b"},
 		"path":     "it_batch.lua",
@@ -125,7 +125,7 @@ func TestIntegrationBatchRunScriptByTags(t *testing.T) {
 		t.Errorf("error should propagate runtime message, got %q", summary.Results[0].Error)
 	}
 
-	// 审计落库
+	// Audit persisted
 	var runLogs int64
 	env.db.Model(&models.AuditLog{}).Where("kind = ?", "script.batch_run").Count(&runLogs)
 	if runLogs < 2 {
@@ -146,7 +146,7 @@ func TestIntegrationBatchTrigger(t *testing.T) {
 		t.Fatalf("set tags: %d %s", res.Status, res.Body)
 	}
 
-	// viewer 无 agents:manage → 403
+	// viewer lacks agents:manage -> 403
 	res = env.do(t, "POST", "/api/agents/batch/trigger", viewer, map[string]any{
 		"tags": []string{"it-trig"},
 		"name": "it-batch-trigger",
@@ -168,7 +168,7 @@ func TestIntegrationBatchTrigger(t *testing.T) {
 		t.Fatalf("unexpected summary: %+v", summary)
 	}
 
-	// sim 收到的命令携带 config
+	// The command the sim agent received carries the config
 	cmds := sim.waitForCommands(t, "trigger.add", 1, 5*time.Second)
 	if len(cmds) != 1 {
 		t.Fatalf("expected one trigger.add, got %d", len(cmds))
