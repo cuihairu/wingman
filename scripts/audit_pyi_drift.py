@@ -12,7 +12,7 @@ reports:
 
 Exit 0 when no gating drift remains; nonzero otherwise. Runs in the
 pre-push guard alongside check_platform_boundary.sh (development-todo
-「统一 Lua / Python API 形状与文档」).
+"unified Lua / Python API shape and docs").
 """
 
 import re
@@ -24,13 +24,13 @@ SRC = ROOT / "lib" / "wingman" / "src"
 PYI = ROOT / "libs" / "python" / "typing" / "wingman"
 
 NAME_RE = re.compile(r'mod\.name\s*=\s*"(\w+)"')
-# 签名串可含 \" 转义引号（如 ml.loadModel 的 ep?:string=\"cpu\"）
+# Signature strings may contain \" escaped quotes (e.g. ml.loadModel's ep?:string=\"cpu\")
 REG_RE = re.compile(r'mod\.functions\.push_back\(\{"(\w+)",.*?"((?:\\.|[^"\\])*)"\s*\}\);', re.DOTALL)
 DEF_RE = re.compile(r'^def (\w+)\(')
 
 
 def camel_to_snake(name: str) -> str:
-    # 与 python_script_engine.cpp 的 camelToSnake 同口径
+    # Same rules as camelToSnake in python_script_engine.cpp
     out = []
     for i, c in enumerate(name):
         if c.isupper() and i > 0:
@@ -47,9 +47,9 @@ def scan_cpp_sigs():
 
     Registration has two layouts, both matched by REG_RE over the whole file:
       push_back({"fn", [](args) {...}, "sig"});   (lambda body spans lines)
-      push_back({"fn", fnRef, "sig"});            (db 模块等命名函数一行式)
-    单文件可定义多个模块（misc_modules.cpp 五个），按源码位置归口到最近
-    的 mod.name。
+      push_back({"fn", fnRef, "sig"});            (one-liner with a named function, db module etc.)
+    A single file may define several modules (five in misc_modules.cpp); each
+    registration is attributed to the nearest preceding mod.name.
     """
     modules = {}
     for path in sorted(SRC.rglob("*.cpp")):
@@ -77,7 +77,7 @@ def scan_cpp():
 
 
 def scan_pyi():
-    """module -> set of function names（仅顶层 def，docstring 内缩进例不算）。"""
+    """module -> set of function names (top-level def only; indented examples inside docstrings do not count)."""
     modules = {}
     for path in sorted(PYI.glob("*.pyi")):
         name = path.stem
@@ -95,7 +95,7 @@ def scan_pyi():
 
 
 def scan_init():
-    """__init__.pyi 导入/导出的模块名集合。"""
+    """Set of module names imported/exported by __init__.pyi."""
     text = (PYI / "__init__.pyi").read_text(encoding="utf-8")
     names = set()
     m = re.search(r"^from \. import (.+)$", text, re.MULTILINE)
@@ -146,7 +146,7 @@ def main():
             failures += 1
             print(f"  {m}: C++ only ({len(missing)}): {', '.join(missing)}")
         if extra:
-            # pythonic 手写别名（after/cancel 等）不算漂移，仅提示
+            # hand-written pythonic aliases (after/cancel etc.) are not drift, informational only
             print(f"  {m}: pyi-only aliases ({len(extra)}): {', '.join(extra)}")
 
     print(

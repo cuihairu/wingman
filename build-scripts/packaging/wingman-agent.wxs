@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Wingman Agent MSI（nightly 资产 wingman-agent-<version>-windows-<arch>.msi）。
-     WiX v3 工程：candle/light 由 build-agent.yml windows 腿驱动（WiX 3.14 在
-     windows runner 预装）。InstallScope=perMachine 装到 Program Files\Wingman Agent。
-     ProductVersion 取 agent 二进制自身上报的版本（CI 从 `wingman-agent version`
-     解析后注入，与 CMake PROJECT_VERSION 同源不漂移）。MSI 版本属性按位宽强约束
-     （major<256 / minor<256 / build<65536），日历式 YYYY.MM.DD 的 major=年份
-     越界（candle CNDL0242），故 nightly 日期不进 MSI 版本，只留在资产文件名里。
-     -dProductVersion / -dAgentExe 由 CI 在 candle 命令行注入。 -->
+<!-- Wingman Agent MSI (nightly asset wingman-agent-<version>-windows-<arch>.msi).
+     WiX v3 project: candle/light are driven by the windows leg of build-agent.yml
+     (WiX 3.14 is preinstalled on windows runners). InstallScope=perMachine installs
+     into Program Files\Wingman Agent. ProductVersion is the version the agent binary
+     itself reports (CI parses `wingman-agent version` and injects it; same source as
+     CMake PROJECT_VERSION, so no drift). MSI version fields are width-constrained
+     (major<256 / minor<256 / build<65536); a calendar-style YYYY.MM.DD overflows major
+     with the year (candle CNDL0242), so the nightly date stays out of the MSI version
+     and lives only in the asset filename. -dProductVersion / -dAgentExe are injected
+     by CI on the candle command line. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*"
            Name="Wingman Agent"
@@ -20,11 +22,14 @@
              Description="Wingman Agent runtime (nightly build)"
              Comments="Wingman agent - anonymous nightly build"/>
 
-    <!-- nightly 滚动覆盖安装：ProductVersion 跟随 agent 版本（每日重建间不变），
-         每日重装即同版本升级。AllowDowngrades 直接跳过版本比较检查，同版本与
-         降级均放行、不弹阻止；选它而非 AllowSameVersionUpgrades 是因为后者强制
-         配 DowngradeErrorMessage（candle CNDL0010），而这里没有"降级"语义要说。
-         agent 版本真升级（0.1.2→0.1.3）走默认升级路径，同样放行。 -->
+    <!-- Nightly rolling overwrite installs: ProductVersion follows the agent version
+         (unchanged between daily rebuilds), so each daily reinstall is a same-version
+         upgrade. AllowDowngrades skips the version comparison check outright —
+         same-version and downgrade installs are both allowed with no blocking dialog;
+         chosen over AllowSameVersionUpgrades because the latter mandates pairing with
+         DowngradeErrorMessage (candle CNDL0010), and there is no "downgrade" semantics
+         to message here. A real agent version bump (0.1.2->0.1.3) takes the default
+         upgrade path and is likewise allowed. -->
     <MajorUpgrade AllowDowngrades="yes"/>
 
     <MediaTemplate EmbedCab="yes"/>

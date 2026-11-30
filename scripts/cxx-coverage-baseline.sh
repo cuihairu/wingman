@@ -1,27 +1,30 @@
 #!/usr/bin/env bash
-# C++ 行覆盖率基线采集（lcov 1.16 本地安装于 ~/.local/opt/lcov-1.16）
+# C++ line-coverage baseline capture (lcov 1.16 installed locally at ~/.local/opt/lcov-1.16)
 #
-# 前置：build-cov 已以 --coverage 全局插桩（CMAKE_CXX_FLAGS="--coverage -O0"——
-#       仅 CODE_COVERAGE 选项只插桩 core_tests 测试代码自身，库对象无 gcda，
-#       数字虚高无意义）。
-# 用法：scripts/cxx-coverage-baseline.sh   # 在仓库根执行
-#       DISPLAY 指向 Xvfb/桌面可多覆盖 X11 正向路径；无 X 用例自动 skip。
+# Prerequisite: build-cov was configured with global --coverage instrumentation
+#       (CMAKE_CXX_FLAGS="--coverage -O0" — the CODE_COVERAGE option alone only
+#       instruments the core_tests test code itself, leaving library objects
+#       without gcda and inflating the numbers into meaninglessness).
+# Usage: scripts/cxx-coverage-baseline.sh   # run from the repo root
+#       Point DISPLAY at Xvfb/a desktop to also cover X11 happy paths; no-X cases skip automatically.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 LC=~/.local/opt/lcov-1.16/bin
 BIN=build-cov/lib/wingman/tests/core_tests
 
-[[ -x "$BIN" ]] || { echo "core_tests 不存在，先构建 build-cov"; exit 1; }
+[[ -x "$BIN" ]] || { echo "core_tests missing, build build-cov first"; exit 1; }
 
-echo "==> 全量测试（DISPLAY=${DISPLAY:-无}）"
-# 个别用例失败（含在案 flaky）不中断采集：gcda 按已执行代码写出，依然有效
-"$BIN" 2>&1 | tail -3 || echo "（测试存在失败，继续采集）"
+echo "==> full test run (DISPLAY=${DISPLAY:-none})"
+# Individual case failures (including known-flaky ones) do not abort the capture:
+# gcda is written for whatever code actually ran and stays valid
+"$BIN" 2>&1 | tail -3 || echo "(some tests failed, continuing the capture)"
 
-echo "==> lcov 捕获（gcda 于进程退出时已写出）"
-# 按子树三路并行 capture 后合并：148 个 gcda（大量模板头派生 SF）单线程
-# capture 实测 >1h，三路并行墙钟约 1/3；--add-tracefile 逐 SF 求和，与单次
-# 全量 capture 等价
+echo "==> lcov capture (gcda files were flushed at process exit)"
+# Capture in three parallel subtree jobs, then merge: 148 gcda files (many SFs
+# derived from template headers) took >1h single-threaded in practice; three-way
+# parallelism cuts wall time to about 1/3. --add-tracefile sums per SF, equivalent
+# to a single full capture
 "$LC/lcov" --capture --directory build-cov/libs --output-file /tmp/cxx-base-libs.info \
 	--gcov-tool "$(command -v gcov)" >/dev/null 2>&1 &
 P1=$!
@@ -36,7 +39,7 @@ wait $P1 $P2 $P3
 	--add-tracefile /tmp/cxx-base-tests.info --output-file /tmp/cxx-base.info >/dev/null
 "$LC/lcov" --extract /tmp/cxx-base.info "$PWD/lib/wingman/*" "$PWD/apps/*" \
 	--output-file /tmp/cxx-prod.info >/dev/null
-# tests 目录是测试代码自身，不计生产覆盖口径
+# the tests directory is test code itself, excluded from the production-coverage scope
 "$LC/lcov" --remove /tmp/cxx-prod.info "*/tests/*" \
 	--output-file /tmp/cxx-final.info >/dev/null
 "$LC/lcov" --list /tmp/cxx-final.info

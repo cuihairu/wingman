@@ -1,28 +1,32 @@
-# Wingman 演示部署栈（docker compose，全部走 GHCR 预构建镜像，无本地构建）
+# Wingman demo deployment stack (docker compose, all images prebuilt on GHCR, no local build)
 #
-# 用途：在部署机上起一套"活的"wingman.cuihairu.site 演示环境 ——
-# Go server（API + agent 接入）+ dashboard（nginx 托管前端，同源反代 /api、
-# /ws 到 server）。Cloudflare 隧道 → 宿主 nginx → 宿主 8080（dashboard）。
+# Purpose: stand up a "live" wingman.cuihairu.site demo environment on the deploy host:
+# Go server (API + agent ingress) + dashboard (nginx-served frontend, same-origin reverse
+# proxy of /api and /ws to the server). Cloudflare tunnel -> host nginx -> host 8080 (dashboard).
 #
-# 与 .github/workflows/deploy-server.yml 的配合：
-#   - 镜像 tag 经 .env 的 WINGMAN_TAG 插值（sha-<full>，回滚即滚回上一组 tag）；
-#   - WINGMAN_JWT_SECRET / WINGMAN_ADMIN_PASSWORD 不写进 .env（不落盘），
-#     由部署工作流以进程环境变量传入 compose 插值；
-#   - wingman-net / wingman-data / wingman-scripts 声明为 external：直接接管
-#     旧 docker run 部署留下的同名网络与数据卷（不重建、不清数据），
-#     部署腿负责 create-if-missing 与卷属主迁移（uid 10001）。
+# How it pairs with .github/workflows/deploy-server.yml:
+#   - Image tags are interpolated from WINGMAN_TAG in .env (sha-<full>; a rollback rolls
+#     back to the previous set of tags);
+#   - WINGMAN_JWT_SECRET / WINGMAN_ADMIN_PASSWORD are not written into .env (never on
+#     disk); the deploy workflow passes them into compose interpolation as process env vars;
+#   - wingman-net / wingman-data / wingman-scripts are declared external: they take over
+#     the same-named network and data volumes left by the old docker run deployment (no
+#     rebuild, no data wipe); the deploy leg handles create-if-missing and volume owner
+#     migration (uid 10001).
 #
-# 用法（部署目录内只有本文件与 .env）：
+# Usage (the deploy directory holds only this file and .env):
 #   docker compose --env-file .env -f docker-compose.yml pull
 #   WINGMAN_JWT_SECRET=... WINGMAN_ADMIN_PASSWORD=... \
 #     docker compose --env-file .env -f docker-compose.yml up -d
 #
-# 端口（.env 可改；缺省与旧 docker run 部署一致，宿主 nginx 反代无感知）：
-#   WINGMAN_HTTP_PORT        API（宿主 nginx/直连调试）        缺省 9527
-#   WINGMAN_AGENT_PORT       agent TCP 接入（runtime 主动外连）  缺省 8888
-#   WINGMAN_DASHBOARD_PORT   dashboard（Cloudflare 隧道入口）    缺省 8080
-#   WINGMAN_DASHBOARD_TARGET 容器内监听口；回滚到旧的 root 镜像
-#                           （listen 80）时由部署腿改为 80        缺省 8080
+# Ports (overridable via .env; defaults match the old docker run deployment so the host
+# nginx reverse proxy notices nothing):
+#   WINGMAN_HTTP_PORT        API (host nginx / direct debugging)      default 9527
+#   WINGMAN_AGENT_PORT       agent TCP ingress (runtime dials out)    default 8888
+#   WINGMAN_DASHBOARD_PORT   dashboard (Cloudflare tunnel entry)      default 8080
+#   WINGMAN_DASHBOARD_TARGET in-container listen port; the deploy leg
+#                           flips it to 80 when rolling back to the
+#                           old root image (listen 80)                default 8080
 
 name: wingman
 
@@ -47,7 +51,7 @@ services:
       - wingman-data:/app/data
       - wingman-scripts:/app/scripts
     healthcheck:
-      # 同镜像内 HEALTHCHECK：gin 路由 '/' 返回 404，用确定存在的 swagger 页探测
+      # Mirrors the in-image HEALTHCHECK: the gin route '/' returns 404, so probe the swagger page which is known to exist
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "--spider", "http://localhost:9527/swagger/index.html"]
       interval: 10s
       timeout: 3s
@@ -65,11 +69,13 @@ services:
     ports:
       - "${WINGMAN_DASHBOARD_PORT:-8080}:${WINGMAN_DASHBOARD_TARGET:-8080}"
     healthcheck:
-      # alpine 容器里 localhost 先解析 ::1，而 nginx 只听 IPv4 —— 健康探测必须
-      # 走 127.0.0.1，否则服务正常也报 connection refused。
-      # 探测端口跟随 WINGMAN_DASHBOARD_TARGET（compose 解析本文件时插值）：
-      # 正常新镜像（nginx-unprivileged）listen 8080；回滚到旧 root 镜像 listen 80
-      # 时由部署腿把 TARGET 写成 80，健康检查随之改探 80，不会对新端口误报 unhealthy
+      # In alpine containers localhost resolves to ::1 first while nginx only listens on
+      # IPv4 — the health probe must go to 127.0.0.1, otherwise even a healthy service
+      # reports connection refused.
+      # The probed port follows WINGMAN_DASHBOARD_TARGET (interpolated when compose parses
+      # this file): current new images (nginx-unprivileged) listen on 8080; when rolling
+      # back to the old root image listening on 80, the deploy leg writes TARGET as 80 and
+      # the health check probes 80 accordingly — no false unhealthy against the new port
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${WINGMAN_DASHBOARD_TARGET:-8080}/ >/dev/null"]
       interval: 15s
       timeout: 3s

@@ -1,13 +1,15 @@
-# Android NDK 构建：libwingman_agent.so（A1 §6.2；A2 能力闭环 §5.6）
+# Android NDK build: libwingman_agent.so (A1 §6.2; A2 capability loop §5.6)
 #
-# 由 AGP externalNativeBuild 调起，vcpkg 工具链经 gradle 参数叠加：
+# Invoked by AGP externalNativeBuild, with the vcpkg toolchain layered in via gradle
+# arguments:
 #   -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake
 #   -DVCPKG_TARGET_TRIPLET=arm64-android
-# 依赖（vcpkg arm64-android：asio lua sol2 spdlog nlohmann-json opencv4）与
-# 桌面同源。本目录只保留 Android 壳（JNI 桥 + agent 装配 + 截图命令）：
-#   libs/agentcore                       远程链路（桌面 runtime 同源链接）
-#   libs/androidagent                    ScriptRunner + 脚本能力 API + core 子集
-#   libs/transport                       帧协议 + 出站 TCP 客户端
+# Dependencies (vcpkg arm64-android: asio lua sol2 spdlog nlohmann-json opencv4) come
+# from the same source as desktop. This directory keeps only the Android shell
+# (JNI bridge + agent assembly + screenshot command):
+#   libs/agentcore                       remote link (same source as the desktop runtime)
+#   libs/androidagent                    ScriptRunner + script capability API + core subset
+#   libs/transport                       frame protocol + outbound TCP client
 
 cmake_minimum_required(VERSION 3.22)
 project(wingman_agent LANGUAGES CXX)
@@ -16,7 +18,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# 仓库根（gradle 传入；缺省按 apps/android/cpp 的三层上级推算）
+# Repo root (passed by gradle; defaults to three levels up from apps/android/cpp)
 if(NOT WINGMAN_REPO_ROOT)
     get_filename_component(WINGMAN_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 endif()
@@ -27,9 +29,10 @@ find_package(nlohmann_json CONFIG REQUIRED)
 find_package(unofficial-lua CONFIG REQUIRED)
 find_package(OpenCV CONFIG REQUIRED)
 
-# vcpkg 的 spdlog port 在 INTERFACE_COMPILE_DEFINITIONS 硬编码
-# SPDLOG_FWRITE_UNLOCKED（glibc 扩展 ::fwrite_unlocked），bionic 没有
-# 该函数——Android 上剥离宏，spdlog 回退到 std::fwrite（语义等价）
+# The vcpkg spdlog port hardcodes SPDLOG_FWRITE_UNLOCKED in its
+# INTERFACE_COMPILE_DEFINITIONS (the glibc extension ::fwrite_unlocked), which bionic
+# does not provide — strip the macro on Android so spdlog falls back to std::fwrite
+# (semantically equivalent)
 foreach(_spd_target spdlog::spdlog spdlog::spdlog_header_only)
     if(TARGET ${_spd_target})
         get_target_property(_spd_defs ${_spd_target} INTERFACE_COMPILE_DEFINITIONS)
@@ -40,8 +43,9 @@ foreach(_spd_target spdlog::spdlog spdlog::spdlog_header_only)
     endif()
 endforeach()
 
-# transport（独立库自带 platform 薄层，§8.4；Android 走 socket_compat POSIX 分支）
-# agentcore 断言其先于自身出现
+# transport (standalone library with its own thin platform layer, §8.4; Android uses the
+# socket_compat POSIX branch)
+# agentcore asserts that transport is added before itself
 set(BUILD_TRANSPORT_TESTS OFF)
 add_subdirectory("${WINGMAN_REPO_ROOT}/libs/transport" transport_build)
 add_subdirectory("${WINGMAN_REPO_ROOT}/libs/agentcore" agentcore_build)

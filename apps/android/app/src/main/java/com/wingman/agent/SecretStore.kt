@@ -6,15 +6,17 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 
 /**
- * serverToken 存储抽象（A3-P2 安全演进：token 迁移 Android Keystore，
- * docs/agent-token-auth-design.md §4.3）。
+ * serverToken storage abstraction (A3-P2 security evolution: token moved to the
+ * Android Keystore, docs/agent-token-auth-design.md §4.3).
  *
- * - [EncryptedSecretStore]：Keystore 主密钥 + EncryptedSharedPreferences，
- *   明文不再落普通 prefs（M1 形态，SharedPreferences 信任级别偏低）；
- * - [PlainSecretStore]：旧「wingman」prefs 明文键，仅作迁移来源；
- * - [migrateToken]：纯函数（JVM 单测覆盖），语义为「确保 secure 持有
- *   值后即清除明文残留」——legacy 非空时先迁移（secure 空才写入，
- *   不覆盖用户在 secure 侧的新值），随后无条件清 legacy。
+ * - [EncryptedSecretStore]: Keystore master key + EncryptedSharedPreferences;
+ *   plaintext no longer lands in regular prefs (the M1 shape had a low trust level).
+ * - [PlainSecretStore]: the legacy plaintext key in the "wingman" prefs, kept only
+ *   as the migration source.
+ * - [migrateToken]: pure function (covered by JVM unit tests); semantics are
+ *   "once secure holds a value, clear the plaintext residue" — when legacy is
+ *   non-empty, migrate first (write only if secure is empty, never overwriting a
+ *   newer value the user set on the secure side), then unconditionally clear legacy.
  */
 interface SecretStore {
     fun read(): String
@@ -22,7 +24,7 @@ interface SecretStore {
     fun clear()
 }
 
-/** 旧版明文存储（迁移来源；JVM 测试以 fake 实现代替）。 */
+/** Legacy plaintext store (migration source; JVM tests use a fake implementation instead). */
 class PlainSecretStore(private val prefs: SharedPreferences) : SecretStore {
     override fun read(): String = prefs.getString(AgentPrefs.KEY_SERVER_TOKEN, "") ?: ""
     override fun write(value: String) {
@@ -33,7 +35,7 @@ class PlainSecretStore(private val prefs: SharedPreferences) : SecretStore {
     }
 }
 
-/** Keystore 加密存储（真机验证项：首启生成主密钥，卸载即销毁）。 */
+/** Keystore-encrypted store (on-device verification item: the master key is created on first launch and destroyed on uninstall). */
 class EncryptedSecretStore(context: Context) : SecretStore {
     private val prefs: SharedPreferences = run {
         val masterKey = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
@@ -57,9 +59,11 @@ class EncryptedSecretStore(context: Context) : SecretStore {
 
 object SecretStores {
     /**
-     * 装配 token 存储：Keystore 加密库 + 一次性迁移旧明文键。
-     * 幂等（secure 已有值时迁移为纯清理）；EncryptedSharedPreferences
-     * 初始化失败时回退明文库（保持可用性，日志侧可见），与 P1 行为一致。
+     * Assembles the token store: the Keystore-encrypted store + a one-time migration
+     * of the legacy plaintext key.
+     * Idempotent (migration is pure cleanup when secure already holds a value); if
+     * EncryptedSharedPreferences fails to initialize, fall back to the plain store
+     * (keeps availability, visible in logs), same behavior as P1.
      */
     fun tokenStore(context: Context, prefs: SharedPreferences): SecretStore {
         val secure = try {
@@ -73,7 +77,7 @@ object SecretStores {
         return secure
     }
 
-    /** 迁移语义见文件头注释；对两个 store 的实现无框架依赖，可 JVM 单测。 */
+    /** Migration semantics are documented in the file header; no framework dependency on either store implementation, JVM-unit-testable. */
     fun migrateToken(legacy: SecretStore, secure: SecretStore) {
         val value = legacy.read()
         if (value.isEmpty()) return

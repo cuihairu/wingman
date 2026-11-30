@@ -3,8 +3,8 @@ package com.wingman.agent
 import android.app.Application
 
 /**
- * A3：进程入口，安装进程级崩溃处理器（崩溃自重启路径，
- * docs/android-agent-design.md §7）。无其他初始化职责。
+ * A3: process entry point; installs the process-level crash handler (crash
+ * self-restart path, docs/android-agent-design.md §7). No other init duties.
  */
 class WingmanApplication : Application() {
     override fun onCreate() {

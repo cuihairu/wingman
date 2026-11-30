@@ -1,26 +1,29 @@
 #!/usr/bin/env bash
-# Wingman Agent 一键安装脚本（Linux / macOS）
+# Wingman Agent one-click installer (Linux / macOS)
 #
-# 一条命令安装（匿名下载，无需登录 GitHub）：
+# One command installs (anonymous download, no GitHub login needed):
 #   curl -fsSL https://raw.githubusercontent.com/cuihairu/wingman/main/scripts/install.sh | bash
 #
-# 从 GitHub Releases（nightly / 正式版）下载与本机 OS + CPU 架构匹配的
-# wingman-agent 单二进制产物，安装到用户 bin 目录并验证。重跑 = 覆盖升级（幂等）。
+# Downloads the wingman-agent single-binary artifact matching this machine's
+# OS + CPU architecture from GitHub Releases (nightly / stable), installs it
+# into a user bin directory and verifies it. Re-run = in-place upgrade (idempotent).
 #
-# 选项：
-#   --prefix DIR     安装目录（默认 ~/.local/bin）
-#   --version TAG    指定 release tag（默认：最新含 agent 产物的 release；
-#                    正式版优先于 nightly 预发布，按 release 时间倒序取第一个命中）
-#   --os OS          覆盖 OS 检测（linux / macos，测试用）
-#   --arch ARCH      覆盖架构检测（x64 / arm64，测试用）
-#   --service        安装后注册为常驻服务（Linux: systemd user unit；
-#                    macOS: launchd LaunchAgent）
-#   --token TOKEN    GitHub API token（仅用于查询 API 提升限流额度；
-#                    下载走 release 资产匿名直链，无需 token）
-#   -h, --help       显示帮助
+# Options:
+#   --prefix DIR     install directory (default ~/.local/bin)
+#   --version TAG    pin a release tag (default: the latest release shipping an
+#                    agent artifact; stable preferred over nightly prereleases,
+#                    first hit in reverse release-time order)
+#   --os OS          override OS detection (linux / macos, for testing)
+#   --arch ARCH      override architecture detection (x64 / arm64, for testing)
+#   --service        register a resident service after install (Linux: systemd
+#                    user unit; macOS: launchd LaunchAgent)
+#   --token TOKEN    GitHub API token (only raises the API rate limit for
+#                    queries; the download uses an anonymous release asset URL,
+#                    no token needed)
+#   -h, --help       show help
 #
-# 环境变量：GITHUB_TOKEN / WINGMAN_INSTALL_TOKEN 可替代 --token；
-#           WINGMAN_INSTALL_REPO 可覆盖仓库（默认 cuihairu/wingman）。
+# Environment: GITHUB_TOKEN / WINGMAN_INSTALL_TOKEN replace --token;
+#           WINGMAN_INSTALL_REPO overrides the repo (default cuihairu/wingman).
 set -euo pipefail
 
 REPO="${WINGMAN_INSTALL_REPO:-cuihairu/wingman}"
@@ -48,7 +51,7 @@ https://github.com (release asset download) to be reachable." ;;
     esac
 }
 
-# 内联帮助（curl | bash 时 $0 不是文件路径，无法回读脚本头）
+# Inline help (under curl | bash, $0 is not a file path, so the script header cannot be read back)
 usage() {
     cat <<'EOF'
 Usage: install.sh [options]
@@ -79,17 +82,17 @@ while [[ $# -gt 0 ]]; do
         --service) ENABLE_SERVICE=1; shift ;;
         --token)   [[ $# -ge 2 ]] || die "--token requires a value"; TOKEN="$2"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
-        *) die "Unknown option: $1 (see https://github.com/${REPO}#一键安装-agent)" ;;
+        *) die "Unknown option: $1 (see https://github.com/${REPO}#one-line-agent-install)" ;;
     esac
 done
 
 command -v curl >/dev/null 2>&1 || die "curl is required but not installed"
 command -v tar  >/dev/null 2>&1 || die "tar is required but not installed"
 
-# ---------- OS / 架构检测 ----------
+# ---------- OS / architecture detection ----------
 UNAME_S="$(uname -s)"
 UNAME_M="$(uname -m)"
-# 报错必须引用用户实际见到的输入（override 值优先于 uname 值）
+# Error messages must quote the input the user actually saw (override value wins over the uname value)
 OS_INPUT="${OS_OVERRIDE:-$UNAME_S}"
 ARCH_INPUT="${ARCH_OVERRIDE:-$UNAME_M}"
 
@@ -120,7 +123,7 @@ ASSET_EXT="tar.gz"
 ASSET_PATTERN="wingman-agent-.+-${OS}-${ARCH}\.${ASSET_EXT}"
 info "Detected: OS=${OS} ARCH=${ARCH} (uname: ${UNAME_S} ${UNAME_M})"
 
-# ---------- 解析下载地址（GitHub API，匿名可访问；下载走资产匿名直链） ----------
+# ---------- Resolve the download URL (GitHub API, anonymously reachable; the download uses an anonymous asset URL) ----------
 api_curl() {
     if [[ -n "$TOKEN" ]]; then
         curl -fsSL --retry 3 --retry-delay 2 -H "Authorization: Bearer ${TOKEN}" "$@"
@@ -129,8 +132,9 @@ api_curl() {
     fi
 }
 
-# 从 JSON 提取全部 browser_download_url（无需 jq/python，grep/cut 即可；
-# 紧凑与缩进两种 JSON 形态下 URL 都落在按双引号切分的第 4 个字段）
+# Extract all browser_download_url values from the JSON (no jq/python needed,
+# grep/cut suffice; in both compact and indented JSON the URL lands in the 4th
+# double-quote-delimited field)
 extract_urls() {
     grep -oE '"browser_download_url": *"[^"]+"' | cut -d'"' -f4
 }
@@ -153,8 +157,9 @@ else
         ${TOKEN:+-H "Authorization: Bearer ${TOKEN}"} \
         "${API_BASE}/releases?per_page=30")" || true
     [[ "$http_code" == "200" ]] || api_die "the release list (HTTP ${http_code})"
-    # release 列表按时间倒序：取第一个含本平台 agent 资产的 release
-    # （正式版在前；正式版尚无 agent 产物时自然落到 nightly 预发布）
+    # Release list is newest-first: take the first release shipping an agent
+    # asset for this platform (stable releases first; before stable ships agent
+    # builds this naturally falls through to a nightly prerelease)
     DOWNLOAD_URL="$(extract_urls < "$api_json" | grep -E "/${ASSET_PATTERN}$" | head -1 || true)"
     rm -f "$api_json"
     [[ -n "$DOWNLOAD_URL" ]] || die "No release in ${REPO} provides wingman-agent for ${OS}-${ARCH}.
@@ -166,7 +171,7 @@ TAG="$(printf '%s' "$DOWNLOAD_URL" | sed -E 's#^.*/releases/download/([^/]+)/.*$
 ASSET_NAME="$(printf '%s' "$DOWNLOAD_URL" | sed -E 's#^.*/##')"
 info "Selected: ${TAG} → ${ASSET_NAME}"
 
-# ---------- 下载（release 资产匿名直链） ----------
+# ---------- Download (anonymous release asset URL) ----------
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
@@ -174,14 +179,14 @@ info "Downloading ${DOWNLOAD_URL}"
 curl -fL --retry 3 --retry-delay 2 --progress-bar -o "${TMP_DIR}/asset.${ASSET_EXT}" "$DOWNLOAD_URL" \
     || die "Download failed: ${DOWNLOAD_URL}"
 
-# ---------- 解包 ----------
+# ---------- Extract ----------
 mkdir -p "${TMP_DIR}/extract"
 tar -xzf "${TMP_DIR}/asset.${ASSET_EXT}" -C "${TMP_DIR}/extract" \
     || die "Failed to extract ${ASSET_NAME}"
 BIN_SRC="$(find "${TMP_DIR}/extract" -type f -name 'wingman-agent' | head -1)"
 [[ -n "$BIN_SRC" ]] || die "No 'wingman-agent' binary found inside ${ASSET_NAME} (unexpected package layout)"
 
-# ---------- 安装（重跑 = 覆盖升级） ----------
+# ---------- Install (re-run = in-place upgrade) ----------
 mkdir -p "$PREFIX"
 [[ -w "$PREFIX" ]] || die "Install directory is not writable: ${PREFIX}
 Re-run with --prefix pointing to a writable directory, e.g.:
@@ -192,18 +197,19 @@ if [[ -x "${PREFIX}/wingman-agent" ]]; then
     OLD_VERSION="$("${PREFIX}/wingman-agent" --version 2>/dev/null | head -1 || true)"
 fi
 
-# 先 rm 再 install：目标正被运行中的 agent 占用时 Linux 会对覆盖写入报
-# ETXTBSY；--service 场景服务已在下方重启逻辑中先停（此处置零风险兜底）
+# rm before install: when the target is held by a running agent, Linux rejects
+# the in-place overwrite with ETXTBSY; under --service the service is stopped
+# first by the restart logic below (this is a zero-risk belt-and-braces)
 rm -f "${PREFIX}/wingman-agent"
 install -m 0755 "$BIN_SRC" "${PREFIX}/wingman-agent" \
     || die "Failed to install binary to ${PREFIX}/wingman-agent"
 
-# macOS：清除可能残留的 quarantine 属性（curl 下载一般不带，幂等防御）
+# macOS: scrub any leftover quarantine attribute (curl downloads usually carry none; idempotent defense)
 if [[ "$OS" == "macos" ]] && command -v xattr >/dev/null 2>&1; then
     xattr -c "${PREFIX}/wingman-agent" >/dev/null 2>&1 || true
 fi
 
-# ---------- 验证 ----------
+# ---------- Verify ----------
 NEW_VERSION="$("${PREFIX}/wingman-agent" --version 2>/dev/null | head -1 || true)"
 if [[ -z "$NEW_VERSION" ]]; then
     ERR_MSG="Installed binary at ${PREFIX}/wingman-agent failed to run (--version produced no output)."
@@ -226,7 +232,7 @@ else
 fi
 info "Location: ${PREFIX}/wingman-agent"
 
-# PATH 提示（不代改 rc 文件）
+# PATH hint (rc files are not edited on the user's behalf)
 case ":${PATH}:" in
     *":${PREFIX}:"*) ;;
     *)
@@ -234,7 +240,7 @@ case ":${PATH}:" in
         info "  export PATH=\"${PREFIX}:\$PATH\"   # add to ~/.bashrc or ~/.zshrc" ;;
 esac
 
-# ---------- 可选：注册常驻服务 ----------
+# ---------- Optional: register a resident service ----------
 register_service() {
     local bin="${PREFIX}/wingman-agent"
     if [[ "$OS" == "linux" ]]; then
@@ -256,7 +262,7 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 EOF
-        # 幂等：先停旧实例（未注册时忽略）
+        # Idempotent: stop the old instance first (ignored when not registered)
         systemctl --user disable --now wingman-agent.service >/dev/null 2>&1 || true
         systemctl --user daemon-reload
         systemctl --user enable --now wingman-agent.service

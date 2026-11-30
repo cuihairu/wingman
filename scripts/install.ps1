@@ -59,8 +59,8 @@ if (-not $onWindows) {
     Stop-Install "This script targets Windows. On Linux/macOS use:
   curl -fsSL https://raw.githubusercontent.com/$Repo/main/scripts/install.sh | bash"
 }
-# Prefix 默认值惰性求值：param 绑定阶段 $env:LOCALAPPDATA 在非 Windows 会话
-# 为 null，Join-Path 会先于 OS 防御分支抛错
+# The Prefix default is evaluated lazily: during param binding $env:LOCALAPPDATA
+# is null in a non-Windows session, and Join-Path would throw before the OS guard
 if (-not $Prefix) {
     if (-not $env:LOCALAPPDATA) {
         Stop-Install "LOCALAPPDATA is not set; pass -Prefix <dir> explicitly"
@@ -104,9 +104,9 @@ function Get-ApiHeaders {
     $headers
 }
 
-# 查询走 Invoke-WebRequest + ConvertFrom-Json：pwsh 7.4 的 Invoke-RestMethod
-# 对 JSON 数组响应返回嵌套数组（@(irm) 只收 1 个元素），5.1 又是平铺展开，
-# IWR+ConvertFrom-Json 在两版行为一致
+# Queries use Invoke-WebRequest + ConvertFrom-Json: pwsh 7.4's Invoke-RestMethod
+# returns nested arrays for JSON array responses (@(irm) only collects 1 element)
+# while 5.1 flattens them; IWR + ConvertFrom-Json behaves the same on both
 try {
     $headers = Get-ApiHeaders
     if ($Version) {

@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# 密钥保险箱接入点扫描（todo.md 2026-10-11「密码箱抽象」验收② 的可重跑口径）：
-# server 业务代码不得直读 env/配置里的明文凭据——一律经 internal/vault 的
-# Provider。白名单（自举层）之外的 os.Getenv 凭据形直读即报错退出 1。
+# Secret-vault touchpoint scan (the re-runnable check for todo.md 2026-10-11
+# "vault abstraction" acceptance item 2): server business code must not read
+# plaintext credentials straight from env/config — everything goes through the
+# internal/vault Provider. Any credential-shaped os.Getenv read outside the
+# allowlist (bootstrap tier) errors out with exit 1.
 #
-# 自举层白名单（先于保险箱存在，结构性不可改走保险箱，论证见
-# docs/vault-provider-design.md §5）：
-#   WINGMAN_JWT_SECRET      JWT 签名密钥（保险箱自身鉴权的前提）
-#   WINGMAN_AGENT_TOKENS    agent 注册白名单（连接鉴权先于保险箱）
-#   WINGMAN_ADMIN_PASSWORD  首个管理员引导（尚无用户，无保险箱可查）
+# Bootstrap-tier allowlist (predates the vault, structurally cannot be routed
+# through it; rationale in docs/vault-provider-design.md §5):
+#   WINGMAN_JWT_SECRET      JWT signing key (precondition for the vault's own auth)
+#   WINGMAN_AGENT_TOKENS    agent registration allowlist (connection auth precedes the vault)
+#   WINGMAN_ADMIN_PASSWORD  first-admin bootstrap (no users yet, nothing for the vault to look up)
 #
-# bash 3.2 兼容（macOS CI）：仅用 POSIX 构造，不用关联数组/映射。
+# bash 3.2 compatible (macOS CI): POSIX constructs only, no associative arrays/maps.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

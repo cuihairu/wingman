@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# 构建（按需）并运行全部基准，输出带机器上下文的结果。
-# 用法：scripts/run-benchmarks.sh [build-dir]（默认 build-ml；需已按常规
-#   vcpkg 工具链配置，本脚本只负责追加 -DWINGMAN_BUILD_BENCHMARKS=ON 重配）
-# 注意：vision_bench 需要可用显示面（本机跑法：Xvfb :99 + DISPLAY=:99）。
-#   绝对数值受宿主负载影响大（共享机上 wall/CPU 比即负载系数），横向对比
-#   须同机同负载成对测；基线记录见 docs/benchmarks.md。
+# Build (on demand) and run all benchmarks, printing results with machine context.
+# Usage: scripts/run-benchmarks.sh [build-dir] (default build-ml; it must already
+#   be configured with the usual vcpkg toolchain — this script only reconfigures
+#   by appending -DWINGMAN_BUILD_BENCHMARKS=ON)
+# Note: vision_bench needs a usable display (local recipe: Xvfb :99 + DISPLAY=:99).
+#   Absolute numbers are highly host-load sensitive (on a shared machine the
+#   wall/CPU ratio is the load factor); compare laterally only in same-machine,
+#   same-load pairs; baseline records live in docs/benchmarks.md.
 set -euo pipefail
 
 BUILD_DIR="${1:-build-ml}"
@@ -41,7 +43,7 @@ if command -v lscpu >/dev/null 2>&1; then
     echo "cpu: $(lscpu | awk '/Model name/ {$1=$2=""; sub(/^  */, ""); print}')"
 fi
 echo "cpu cores: $(nproc)"
-# matcher_bench 读数随并行度变化（未设置=自动档=cpu cores；0/1=串行；N>=2=强制 N 线程）
+# matcher_bench readings vary with the parallelism (unset=auto=cpu cores; 0/1=serial; N>=2=forces N threads)
 echo "matcher threads: ${WINGMAN_MATCHER_THREADS:-<unset=auto>}"
 
 for t in "${TARGETS[@]}"; do

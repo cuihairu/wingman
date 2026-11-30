@@ -16,24 +16,29 @@ import androidx.core.app.ServiceCompat
 import org.json.JSONObject
 
 /**
- * 前台服务（A1，docs/android-agent-design.md §5.4；A2 投屏扩展 §5.6）：
- * 托管 C++ 核心生命周期与投屏采集。
+ * Foreground service (A1, docs/android-agent-design.md §5.4; A2 screen-capture
+ * extension §5.6): hosts the C++ core lifecycle and screen capture.
  *
- * 保活三层（A3 落地，§7）：
- * - 前台服务优先级 + START_STICKY（系统保证的拉起路径，null intent 走
- *   startCore 重建链路，配置来自持久化 prefs）；
- * - 崩溃加速重启：CrashRestartHandler（进程级）+ CrashAlarmReceiver，
- *   带指数退避与崩溃串放弃上限；本服务只在「服务确实在跑」时被复活；
- * - 核心看门狗：服务存活但 C++ 核心不在跑（nativeStart 失败/核心异常
- *   退出）时周期性重拉 nativeStart（幂等）。网络断开不在看门狗职责内
- *   ——RemoteClient 自带指数退避重连与 outbox 冲刷。
+ * Three keep-alive layers (A3, §7):
+ * - foreground service priority + START_STICKY (system-guaranteed restart path;
+ *   a null intent goes through startCore to rebuild the link, config from
+ *   persisted prefs);
+ * - accelerated crash restart: CrashRestartHandler (process level) +
+ *   CrashAlarmReceiver, with exponential backoff and a cap for giving up on a
+ *   crash streak; this service is only revived when it was actually running;
+ * - core watchdog: when the service is alive but the C++ core is not running
+ *   (nativeStart failure / core exited abnormally), periodically re-issuing
+ *   nativeStart (idempotent). Network disconnection is out of the watchdog's
+ *   scope — RemoteClient has its own exponential-backoff reconnect and outbox
+ *   flush.
  *
- * A2 时序硬约束（API 34）：ACTION_START_CAPTURE 分支必须先以 mediaProjection
- * 类型 startForeground，之后才能 getMediaProjection + createVirtualDisplay，
- * 否则 SecurityException。反向约束同样成立：未取得投屏授权（用户没走过
- * createScreenCaptureIntent 同意流）时以 mediaProjection 类型 startForeground
- * 同样 SecurityException——纯核心启动只带 dataSync 类型（2026-09-30 API 34
- * 模拟器实测修复）。
+ * A2 hard timing constraint (API 34): the ACTION_START_CAPTURE branch must call
+ * startForeground with the mediaProjection type before getMediaProjection +
+ * createVirtualDisplay, or a SecurityException is thrown. The reverse constraint
+ * also holds: calling startForeground with the mediaProjection type without
+ * screen-capture consent (the user did not complete the createScreenCaptureIntent
+ * consent flow) also throws SecurityException — core-only startup carries only
+ * the dataSync type (fix verified on an API 34 emulator on 2026-09-30).
  */
 class WingmanService : Service() {
 
@@ -45,7 +50,7 @@ class WingmanService : Service() {
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
 
-        /** 崩溃闹钟重启路径携带：启动时不清零崩溃退避串（区别于用户/开机启动）。 */
+        /** Carried on the crash-alarm restart path: do not clear the crash-backoff streak on startup (unlike user/boot starts). */
         const val EXTRA_FROM_CRASH_RESTART = "fromCrashRestart"
         private const val CHANNEL_ID = "wingman_agent"
         private const val NOTIFICATION_ID = 1
@@ -54,8 +59,8 @@ class WingmanService : Service() {
     }
 
     private lateinit var prefs: SharedPreferences
-    // serverToken 走 Keystore 加密库（A3-P2；SecretStores.tokenStore 装配时
-    // 一次性迁移旧明文键）
+    // serverToken uses the Keystore-encrypted store (A3-P2; SecretStores.tokenStore
+    // performs a one-time migration of the legacy plaintext key during assembly)
     private lateinit var tokenStore: SecretStore
     private var captureManager: ScreenCaptureManager? = null
     private val watchdogHandler = Handler(Looper.getMainLooper())
@@ -63,8 +68,9 @@ class WingmanService : Service() {
     @Volatile
     private var expectCoreRunning = false
 
-    // 看门狗（A3 断连/进程内自愈）：服务期望核心在跑而 nativeStatus 报告
-    // 否时重拉 startCore；判定逻辑在 WatchdogPolicy（纯逻辑，单测直测）
+    // Watchdog (A3 disconnect / in-process self-heal): when the service expects the
+    // core to be running but nativeStatus says otherwise, re-issue startCore;
+    // decision logic lives in WatchdogPolicy (pure logic, unit-tested directly)
     private val coreWatchdog = object : Runnable {
         override fun run() {
             if (!expectCoreRunning) return
@@ -101,25 +107,29 @@ class WingmanService : Service() {
                 stopCapture()
             }
             else -> {
-                // 纯核心启动（A1）不带投屏授权：mediaProjection 类型要求
-                // 用户授权投屏后系统才放行（appop project_media），未授权时
-                // 一律 SecurityException 崩溃——API 34 模拟器实测。只用
-                // dataSync 类型即可承载核心托管
+                // Core-only startup (A1) has no screen-capture consent: the
+                // mediaProjection type is allowed by the system only after the user
+                // grants capture (appop project_media); without consent it always
+                // crashes with SecurityException — verified on an API 34 emulator.
+                // The dataSync type alone is enough to host the core
                 startForegroundWithTypes(mediaProjection = false)
-                // 用户/开机/系统 sticky 重建的显式启动清零崩溃退避串；
-                // 崩溃闹钟路径（EXTRA_FROM_CRASH_RESTART）保持退避累积
+                // Explicit starts from the user / boot / system sticky rebuild clear
+                // the crash-backoff streak; the crash-alarm path
+                // (EXTRA_FROM_CRASH_RESTART) keeps the accumulated backoff
                 if (intent?.getBooleanExtra(EXTRA_FROM_CRASH_RESTART, false) != true) {
                     CrashRestartHandler.clearCrashState(this)
                 }
                 startCore()
             }
         }
-        // START_STICKY：进程被杀后系统以 null intent 重启，走 startCore 重建链路
+        // START_STICKY: after the process is killed, the system restarts it with a
+        // null intent and startCore rebuilds the link
         return START_STICKY
     }
 
     override fun onDestroy() {
-        // 顺序约束：先停投屏（释放 VirtualDisplay/帧流）再停 C++ 核心
+        // Ordering constraint: stop capture first (releases VirtualDisplay/frame
+        // stream), then stop the C++ core
         stopCapture()
         stopCore()
         super.onDestroy()
@@ -130,8 +140,10 @@ class WingmanService : Service() {
     private fun startForegroundWithTypes(mediaProjection: Boolean) {
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            // mediaProjection 类型仅投屏分支叠加（见 onStartCommand 注释）；
-            // 服务已前台时再次 startForeground 会原地更新类型集，升级路径安全
+            // The mediaProjection type is added only on the capture branch (see
+            // onStartCommand comment); calling startForeground again when the
+            // service is already in the foreground updates the type set in place,
+            // so the upgrade path is safe
             var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             if (mediaProjection) {
                 types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
@@ -162,14 +174,16 @@ class WingmanService : Service() {
     }
 
     private fun startCore() {
-        // 崩溃恢复门控：进程死掉时 CrashRestartHandler 据此判断服务是否在跑
+        // Crash-recovery gate: when the process dies, CrashRestartHandler uses this
+        // to decide whether the service was running
         prefs.edit().putBoolean(AgentPrefs.KEY_CORE_RUNNING, true).apply()
         startWatchdog()
         val capabilities = JSONObject().apply {
             put("apiLevel", Build.VERSION.SDK_INT)
             put("abi", Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown")
             put("model", Build.MODEL)
-            // A2：注入/采集能力状态随注册上报（Dashboard 可见）
+            // A2: injection/capture capability status is reported with registration
+            // (visible in the Dashboard)
             put("hasAccessibility", isAccessibilityEnabled())
         }
         val config = JSONObject().apply {
@@ -179,11 +193,14 @@ class WingmanService : Service() {
             put("hostname", Build.MODEL)
             put("platform", "android")
             put("capabilitiesJson", capabilities.toString())
-            // 注册鉴权 token（可空；server 开启鉴权时必填；Keystore 加密库读）
+            // Registration auth token (nullable; required when the server enables
+            // auth; read from the Keystore-encrypted store)
             put("authToken", tokenStore.read())
-            // challenge-response 注册鉴权（A3-P2；默认关 = P1 明文兼容）
+            // challenge-response registration auth (A3-P2; default off = P1 plaintext
+            // compatibility)
             put("challengeAuth", prefs.getBoolean(AgentPrefs.KEY_CHALLENGE_AUTH, false))
-            // A2：模板图根目录（wingman.vision.findImage 相对路径解析根）
+            // A2: template image root directory (base for resolving relative paths
+            // in wingman.vision.findImage)
             put("filesDir", getExternalFilesDir(null)?.absolutePath ?: "")
         }
         val started = WingmanJni.nativeStart(config.toString())

@@ -1,20 +1,23 @@
 #!/usr/bin/env node
 /**
- * 生成最小可回放的 Guacamole 会话录像样例（.mjs，写入 recordings/ 卷）。
+ * Generate a minimal replayable Guacamole session recording sample (.mjs, written to the
+ * recordings/ volume).
  *
- * 录像格式 = 裸 Guacamole 协议指令流（服务端→客户端方向，无额外封装），
- * 帧以 `sync,<毫秒时间戳>;` 指令分帧（guacamole-common-js 1.5.0
- * SessionRecording 实测：非 sync 指令累积、sync 收口为一帧，回放位置
- * 以首帧时间戳为原点）。画面指令用 size/rect/cfill 画一块移动色带，
- * 足以肉眼验证播放/拖动进度。
+ * Recording format = a raw Guacamole protocol instruction stream (server-to-client
+ * direction, no extra wrapper). Frames are delimited by `sync,<millisecond timestamp>;`
+ * instructions (verified with guacamole-common-js 1.5.0 SessionRecording: non-sync
+ * instructions accumulate, sync closes one frame, and playback position uses the first
+ * frame's timestamp as the origin). The picture uses size/rect/cfill instructions to draw
+ * a moving color band — enough to verify playback and seeking by eye.
  *
- * 用途：compose 栈的 recordings/ 目录挂给 guacd（/recordings），server
- * 侧 WINGMAN_RECORDING_DIR 指向同一目录经 /api/remote/recordings 列出；
- * 放一份样例让本地栈启动后回放面板即有真实条目可放（此前目录恒空，
- * 回放功能没有可验证数据）。浏览器内回放入口见 dashboard
- * RemoteRecordingPlayer（设计 §16「回放」）。
+ * Purpose: the compose stack mounts the recordings/ directory into guacd (/recordings),
+ * and the server's WINGMAN_RECORDING_DIR points at the same directory for listing via
+ * /api/remote/recordings; dropping in a sample means the playback panel has a real entry
+ * to play once the local stack starts (previously the directory was always empty and the
+ * playback feature had no data to verify against). See the dashboard RemoteRecordingPlayer
+ * for the in-browser playback entry point (design §16 "Playback").
  *
- * 用法：node gen-sample-recording.js [--frames 12] [--gap 400] [--out recordings/sample-session.mjs]
+ * Usage: node gen-sample-recording.js [--frames 12] [--gap 400] [--out recordings/sample-session.mjs]
  */
 'use strict';
 
@@ -29,31 +32,33 @@ function parseArgs(argv) {
     else if (key === '--gap') out.gap = parseInt(argv[++i], 10);
     else if (key === '--out') out.out = path.resolve(argv[++i]);
     else {
-      console.error('未知参数：%s（支持 --frames/--gap/--out）', key);
+      console.error('unknown argument: %s (supports --frames/--gap/--out)', key);
       process.exit(2);
     }
   }
   if (!(out.frames >= 1) || !(out.gap >= 1)) {
-    console.error('--frames/--gap 必须为正整数');
+    console.error('--frames/--gap must be positive integers');
     process.exit(2);
   }
   return out;
 }
 
-/** 一条 Guacamole 指令：元素按「长度.内容」编码，逗号分隔，分号收尾 */
+/** One Guacamole instruction: elements are encoded as "length.content", comma-separated, terminated by a semicolon */
 function instruction(opcode, args) {
   const head = `${opcode.length}.${opcode}`;
   const tail = args.map((a) => `,${String(a).length}.${String(a)}`).join('');
   return `${head}${tail};`;
 }
 
-// 1280x720 画面：深色底 + 底部一条随帧移动的色带（色轮循环，肉眼可辨进度）
+// 1280x720 picture: dark background plus a band near the bottom that moves with each
+// frame (cycles through colors so progress is obvious by eye)
 const WIDTH = 1280;
 const HEIGHT = 720;
-// 时间戳基线取非零：SessionRecording.isPlaying() 用 !!startVideoTimestamp
-// 判真值，首帧 timestamp=0 会让 play() 后仍显示「未在播放」（真实录像的
-// sync 时间戳是 guacd 侧 epoch 毫秒，天然非零；位置计算对基线不敏感——
-// 回放位置统一减去首帧时间戳）
+// Non-zero timestamp baseline: SessionRecording.isPlaying() tests !!startVideoTimestamp
+// for truthiness, so a first frame with timestamp=0 would still show "not playing" after
+// play() (real recordings have non-zero guacd epoch-millisecond sync timestamps; position
+// math is insensitive to the baseline — playback position always subtracts the first
+// frame's timestamp)
 const TIMESTAMP_BASE = 1000;
 const PALETTE = [
   [66, 133, 244],
@@ -69,16 +74,17 @@ function frame(k, frames, gap) {
   if (k === 0) {
     parts.push(instruction('size', [0, WIDTH, HEIGHT]));
   }
-  // 整幅重刷：rect 定路径，cfill 填色（mask 0xC = SRC，覆盖写）
+  // Full refresh: rect defines the path, cfill fills it (mask 0xC = SRC, overwrite)
   parts.push(instruction('rect', [0, 0, 0, WIDTH, HEIGHT]));
   parts.push(instruction('cfill', [0xc, 0, 0x1e, 0x24, 0x30, 0xff]));
-  // 移动色带
+  // Moving color band
   const bandWidth = 96;
   const x = Math.round((k / (frames - 1)) * (WIDTH - bandWidth - 8)) + 4;
   const [r, g, b] = PALETTE[k % PALETTE.length];
   parts.push(instruction('rect', [0, x, HEIGHT - 80, bandWidth, 60]));
   parts.push(instruction('cfill', [0xc, 0, r, g, b, 0xff]));
-  // sync 收口：时间戳 = 基线 + 帧序 * 间隔（绝对毫秒，回放时相对首帧）
+  // sync closes the frame: timestamp = baseline + frame index * gap (absolute
+  // milliseconds; relative to the first frame during playback)
   parts.push(instruction('sync', [TIMESTAMP_BASE + k * gap]));
   return parts.join('');
 }
@@ -89,7 +95,7 @@ function main() {
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, body, 'utf8');
   const duration = ((frames - 1) * gap) / 1000;
-  console.log('已生成 %s（%d 帧，时长 %s 秒，%d 字节）', out, frames, duration.toFixed(1), body.length);
+  console.log('generated %s (%d frames, %s seconds, %d bytes)', out, frames, duration.toFixed(1), body.length);
 }
 
 main();

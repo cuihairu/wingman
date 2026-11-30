@@ -206,7 +206,7 @@ func TestGuacdE2EScriptSkipsWhenEngineLacksCompose(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("exit=%d want 2 (SKIP)\n%s", code, out.String())
 	}
-	if !strings.Contains(out.String(), "不支持 'compose'") {
+	if !strings.Contains(out.String(), "does not support the 'compose'") {
 		t.Errorf("应明确指出引擎缺 compose 子命令:\n%s", out.String())
 	}
 	// 绝不能出现 compose 步骤的原始报错（说明是提前拦下的）
@@ -268,7 +268,7 @@ func TestGuacdE2EScriptRejectsUnknownSubcommand(t *testing.T) {
 	if got.code != 2 {
 		t.Fatalf("exit=%d want 2\n%s", got.code, got.output())
 	}
-	if !strings.Contains(got.output(), "未知子命令") {
+	if !strings.Contains(got.output(), "unknown subcommand") {
 		t.Errorf("应报未知子命令:\n%s", got.output())
 	}
 	// 用法里必须列出四个子命令

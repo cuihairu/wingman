@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- A1 实际使用 -->
+    <!-- Actually used by A1 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- A2 实际使用：投屏采集（MediaProjection） -->
+    <!-- Actually used by A2: screen capture (MediaProjection) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-    <!-- A3 实际使用：开机自启（BootCompletedReceiver） -->
+    <!-- Actually used by A3: start on boot (BootCompletedReceiver) -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
@@ -27,14 +27,15 @@
             </intent-filter>
         </activity>
 
-        <!-- 前台服务：托管 C++ 核心生命周期与长链接保活（§5.4）；
-             A2 追加 mediaProjection 类型承载投屏采集（§5.6） -->
+        <!-- Foreground service: hosts the C++ core lifecycle and keeps the long-lived
+             connection alive (§5.4); A2 adds the mediaProjection type for screen
+             capture (§5.6) -->
         <service
             android:name=".WingmanService"
             android:exported="false"
             android:foregroundServiceType="dataSync|mediaProjection" />
 
-        <!-- A2：无障碍手势注入（dispatchGesture，§5.6） -->
+        <!-- A2: accessibility gesture injection (dispatchGesture, §5.6) -->
         <service
             android:name=".WingmanAccessibilityService"
             android:exported="false"
@@ -48,8 +49,9 @@
                 android:resource="@xml/accessibility_config" />
         </service>
 
-        <!-- A3：开机自启 / 覆盖安装后自启（放行判定 BootStartGate，
-             两者均在系统后台 FGS 启动豁免名单内） -->
+        <!-- A3: start on boot / auto-start after an in-place app update (admission
+             decided by BootStartGate; both intents are on the system's background
+             FGS start exemption list) -->
         <receiver
             android:name=".BootCompletedReceiver"
             android:exported="false">
@@ -59,7 +61,8 @@
             </intent-filter>
         </receiver>
 
-        <!-- A3：崩溃自重启的闹钟腿（CrashRestartHandler 调度，显式组件无过滤器） -->
+        <!-- A3: alarm leg of the crash self-restart (scheduled by CrashRestartHandler,
+             explicit component so no intent filter) -->
         <receiver
             android:name=".CrashAlarmReceiver"
             android:exported="false" />

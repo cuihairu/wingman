@@ -6,10 +6,11 @@ generator="${2:-Ninja}"
 build_dir="${3:-build}"
 build_type="${4:-Release}"
 version_suffix="${5:-}"
-# 兼容模式开关：默认 ON（历史行为——整包/CI 用，跳过 agent 多模块目标）。
-# agent 单二进制矩阵必须传 OFF：COMPAT=ON 时根 CMakeLists 显式跳过
-# apps/agent，wingman-agent 目标不存在（Build Agent 矩阵六腿中
-# unix 三腿 unknown target 的根因）
+# Compat-mode switch: default ON (historical behavior — for full-package/CI builds,
+# skips the agent multi-module targets). The agent single-binary matrix must pass OFF:
+# with COMPAT=ON the root CMakeLists explicitly skips apps/agent, so the wingman-agent
+# target does not exist (root cause of the "unknown target" errors on the three unix
+# legs of the six-leg Build Agent matrix)
 compat_build="${6:-ON}"
 
 vcpkg_root="${VCPKG_ROOT:-$PWD/vcpkg}"
@@ -33,7 +34,7 @@ if [[ "$OSTYPE" == "darwin"* ]]; then
   if [ -n "${MACOSX_DEPLOYMENT_TARGET:-}" ]; then
     cmake_args+=(-DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET")
   fi
-  # 确保使用 Homebrew 的 ninja（如果存在）
+  # Make sure Homebrew's ninja is used (if present)
   if command -v ninja &> /dev/null; then
     NINJA_PATH=$(command -v ninja)
     cmake_args+=(-DCMAKE_MAKE_PROGRAM="$NINJA_PATH")

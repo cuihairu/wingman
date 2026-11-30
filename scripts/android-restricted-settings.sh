@@ -1,52 +1,53 @@
 #!/usr/bin/env bash
-# Android 13+ 受限设置（ACCESS_RESTRICTED_SETTINGS）预授权工具（A3 部署体验）。
+# Android 13+ restricted settings (ACCESS_RESTRICTED_SETTINGS) pre-grant tool (A3 deployment experience).
 #
-# 背景：Android 13（API 33）起，侧载（非应用商店安装）App 的无障碍等服务被
-#       「受限设置」默认屏蔽——用户去系统设置打不开开关，是端侧 Agent 最高
-#       的开箱失败来源（mobile-support-feasibility.md §5.2，风险表评级：高）。
-#       本脚本把三档解法中的「adb 预授权」做成幂等命令；手动允许与 Device
-#       Owner 批量部署见 docs/guides/android-restricted-settings.md。
+# Background: since Android 13 (API 33), sideloaded apps have accessibility and
+#       similar services blocked by "restricted settings" — the toggle cannot be
+#       flipped in system settings, the top out-of-box failure source for the
+#       on-device agent (mobile-support-feasibility.md §5.2, risk: high).
+#       This script idempotently automates the "adb pre-grant" tier of the fix.
 #
-# 边界（设计决策 mobile-automation-design.md D7）：adb 只出现在部署/一次性
-#       授权路径——本脚本与文档即是全部，不出现在任何运行时链路里。
+# Boundary (design decision mobile-automation-design.md D7): adb exists only on
+#       the deployment/one-time grant path — this script plus the doc, never at
+#       runtime.
 #
-# 三态约定（同 verify-*.sh）：PASS=0 / FAIL=1 / SKIP(未验证)=2。
-#       「没跑成」（无 adb / 无设备）判 SKIP，绝不与「检查不通过」混同。
+# Tri-state convention (same as verify-*.sh): PASS=0 / FAIL=1 / SKIP (unverified)=2.
+#       "Could not run" (no adb / no device) is SKIP, never conflated with "check failed".
 #
-# 用法：
-#   scripts/android-restricted-settings.sh check    # 检查预授权状态（默认）
-#   scripts/android-restricted-settings.sh allow    # 幂等预授权（allow 后复核）
-#   scripts/android-restricted-settings.sh revoke   # 还原为 default
-#   scripts/android-restricted-settings.sh status   # 只打印当前状态
-# 环境变量：
-#   WINGMAN_ANDROID_PKG  目标包名（默认 com.wingman.agent）
-#   ANDROID_SERIAL       多设备选串号（adb 原生识别，本脚本无需处理）
+# Usage:
+#   scripts/android-restricted-settings.sh check    # check pre-grant status (default)
+#   scripts/android-restricted-settings.sh allow    # idempotent pre-grant (re-verified after allow)
+#   scripts/android-restricted-settings.sh revoke   # restore to default
+#   scripts/android-restricted-settings.sh status   # print current status only
+# Environment variables:
+#   WINGMAN_ANDROID_PKG  target package name (default com.wingman.agent)
+#   ANDROID_SERIAL       pick a serial among multiple devices (native adb; this script ignores it)
 #
-# 手动允许（单台）与 Device Owner（批量纳管）步骤见手册：
+# Manual allow (single device) and Device Owner (fleet enrollment) steps are in the guide:
 #   docs/guides/android-restricted-settings.md
 set -euo pipefail
 
 PKG="${WINGMAN_ANDROID_PKG:-com.wingman.agent}"
 
-# usage 打印用法。显式求助（-h/--help/help）算成功（exit 0），
-# 用法错误（未知子命令/多余参数）算 exit 2——与三态的 SKIP(2) 区分：
-# 这里是「用法错」，不是「验证没跑成」。
+# usage prints the usage text. Explicit help (-h/--help/help) counts as success
+# (exit 0); usage errors (unknown subcommand/extra args) exit 2 — kept distinct
+# from the tri-state SKIP(2): this is "bad usage", not "verification could not run".
 usage() {
 	local code="${1:-2}"
 	sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
 	exit "$code"
 }
 
-# 引擎探测：只认 command -v（本脚本对 adb 没有子命令级探测需求，
-# get-state 的设备态探测在 require_device 里做）。
+# Engine detection: command -v only (this script needs no subcommand-level
+# probing of adb; the get-state device check happens in require_device).
 ADB_BIN=""
 if command -v adb >/dev/null 2>&1; then
 	ADB_BIN="$(command -v adb)"
 fi
 
 skip_no_adb() {
-	echo "SKIP: 未找到 adb——本脚本只做部署期一次性预授权（不进运行时）"
-	echo "      装 platform-tools 后重试；无 adb 时按手册手动允许：docs/guides/android-restricted-settings.md"
+	echo "SKIP: adb not found — this script only does the one-time deployment pre-grant (never in the runtime)"
+	echo "      install platform-tools and retry; without adb, allow manually per the guide: docs/guides/android-restricted-settings.md"
 	exit 2
 }
 
@@ -56,41 +57,43 @@ require_adb() {
 	fi
 }
 
-# device_state 输出 adb get-state 结果（失败输出空）。
+# device_state prints the adb get-state result (empty on failure).
 device_state() {
 	"$ADB_BIN" get-state 2>/dev/null || true
 }
 
-# require_device：无已授权设备属「环境未就绪」→ SKIP(2)，不判 FAIL——
-# 「没跑成」既不算通过也不算不通过（同 verify-guacd-e2e.sh 的引擎缺位口径）。
+# require_device: no authorized device means "environment not ready" -> SKIP(2),
+# not FAIL — "could not run" is neither pass nor fail (same engine-absence stance
+# as verify-guacd-e2e.sh).
 require_device() {
 	require_adb
 	if [[ "$(device_state)" != "device" ]]; then
-		echo "SKIP: adb 已装但无已授权设备（adb devices 查看；真机需开 USB 调试并授权弹窗，模拟器需先启动）"
+		echo "SKIP: adb is installed but no authorized device found (see adb devices; a physical device needs USB debugging plus the authorization prompt, an emulator needs to be started first)"
 		exit 2
 	fi
 }
 
-# device_sdk 输出 API level（读不到输出 0，不作为 SKIP 依据——prop 读取
-# 失败时 appops 结果仍然有效，继续往下查）。
+# device_sdk prints the API level (0 when unreadable; not a SKIP basis — when the
+# prop read fails the appops result is still valid, keep checking).
 device_sdk() {
 	local sdk
 	sdk="$("$ADB_BIN" shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r' | grep -E '^[0-9]+$' || true)"
 	echo "${sdk:-0}"
 }
 
-# require_installed：包未装是部署前提不满足 → FAIL(1)（可行动：先装 APK）。
+# require_installed: package not installed means an unmet deploy prerequisite -> FAIL(1) (actionable: install the APK first).
 require_installed() {
 	local out
 	if ! out="$("$ADB_BIN" shell pm path "$PKG" 2>/dev/null)" || [[ "$out" != *"package:"* ]]; then
-		echo "FAIL: 设备上未安装 ${PKG}（先安装 APK 再预授权；批量部署路径见 docs/guides/android-restricted-settings.md）"
+		echo "FAIL: ${PKG} is not installed on the device (install the APK before pre-granting; fleet deployment path in docs/guides/android-restricted-settings.md)"
 		return 1
 	fi
 }
 
-# appops_value 输出 ACCESS_RESTRICTED_SETTINGS 当前值（allow/default/ignore；
-# 读不到输出空串，按「未授权」处理）。tr 去 \r：部分宿主机的 adb shell 输出
-# 带 CRLF 行尾。取值用参数展开而非 sed——避免行前缀解析问题（见 e8dc57c）。
+# appops_value prints the current ACCESS_RESTRICTED_SETTINGS value (allow/default/ignore;
+# empty string when unreadable, treated as "not granted"). tr strips \r: adb shell
+# output carries CRLF line endings on some hosts. The value is extracted via
+# parameter expansion rather than sed — avoids line-prefix parsing issues (see e8dc57c).
 appops_value() {
 	local raw
 	raw="$("$ADB_BIN" shell appops get "$PKG" ACCESS_RESTRICTED_SETTINGS 2>/dev/null |
@@ -107,18 +110,18 @@ do_check() {
 	local sdk
 	sdk="$(device_sdk)"
 	if ((sdk > 0 && sdk < 33)); then
-		echo "PASS: 设备 API $sdk < 33（Android 12-），不受限设置约束"
+		echo "PASS: device API $sdk < 33 (Android 12-), not subject to restricted settings"
 		return 0
 	fi
 	require_installed || return 1
 	local value
 	value="$(appops_value)"
 	if [[ "$value" == "allow" ]]; then
-		echo "PASS: $PKG 的 ACCESS_RESTRICTED_SETTINGS 已预授权（allow）——无障碍等受限服务可在设置中直接开启"
+		echo "PASS: ACCESS_RESTRICTED_SETTINGS for $PKG is pre-granted (allow) — restricted services such as accessibility can be enabled directly in settings"
 		return 0
 	fi
-	echo "FAIL: $PKG 未预授权（当前 ${value:-default}）——Android 13+ 侧载默认屏蔽受限设置，无障碍开关会打不开"
-	echo "      修复：scripts/android-restricted-settings.sh allow；或手动允许（应用信息 → ⋮ → 允许受限制的设置）"
+	echo "FAIL: $PKG is not pre-granted (current ${value:-default}) — Android 13+ blocks restricted settings for sideloaded apps by default; the accessibility toggle will not open"
+	echo "      fix: scripts/android-restricted-settings.sh allow; or allow manually (App info -> ⋮ -> Allow restricted settings)"
 	return 1
 }
 
@@ -129,10 +132,10 @@ do_allow() {
 	local value
 	value="$(appops_value)"
 	if [[ "$value" == "allow" ]]; then
-		echo "PASS: 已预授权并复核通过（幂等，重复执行安全）：appops set $PKG ACCESS_RESTRICTED_SETTINGS allow"
+		echo "PASS: pre-granted and re-verified (idempotent, safe to re-run): appops set $PKG ACCESS_RESTRICTED_SETTINGS allow"
 		return 0
 	fi
-	echo "FAIL: 预授权后复核仍为 ${value:-default}——部分 ROM 不支持该 appop，改走手动允许（docs/guides/android-restricted-settings.md）"
+	echo "FAIL: post-grant re-check is still ${value:-default} — some ROMs do not support this appop; fall back to manual allow (docs/guides/android-restricted-settings.md)"
 	return 1
 }
 
@@ -140,7 +143,7 @@ do_revoke() {
 	require_device
 	require_installed || return 1
 	set_appops default
-	echo "PASS: 已还原 default（appops set $PKG ACCESS_RESTRICTED_SETTINGS default）"
+	echo "PASS: restored to default (appops set $PKG ACCESS_RESTRICTED_SETTINGS default)"
 	return 0
 }
 
@@ -150,11 +153,11 @@ do_status() {
 	local sdk value
 	sdk="$(device_sdk)"
 	value="$(appops_value)"
-	echo "包名     : $PKG"
-	echo "API level: ${sdk:-未知}"
-	echo "受限设置 : ${value:-未知（appops 无输出）}"
+	echo "package : $PKG"
+	echo "API level: ${sdk:-unknown}"
+	echo "restricted setting: ${value:-unknown (no appops output)}"
 	if ((sdk > 0 && sdk < 33)); then
-		echo "说明     : API < 33，不受限设置约束"
+		echo "note     : API < 33, not subject to restricted settings"
 	fi
 	return 0
 }
@@ -171,7 +174,7 @@ main() {
 		status) do_status ;;
 		-h | --help | help) usage 0 ;;
 		*)
-			echo "未知子命令：$action"
+			echo "unknown subcommand: $action"
 			usage
 			;;
 	esac

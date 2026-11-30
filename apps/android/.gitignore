@@ -1,4 +1,4 @@
-# Gradle 项目本地产物（JVM 单测/构建生成）
+# Gradle project local artifacts (JVM unit tests / build output)
 .gradle/
 local.properties
 .cxx/

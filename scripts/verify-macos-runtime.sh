@@ -1,25 +1,27 @@
 #!/usr/bin/env bash
-# macOS runtime 平台功能真机验证（development-todo 剩余项的自动化入口）
+# macOS runtime platform-feature on-device verification (automation entry for the remaining development-todo items)
 #
-# 覆盖 development-todo 中 macOS 真机验证五项里可自动化的部分：
-#   UDS IPC（UnixSocketChannelTest）、剪贴板（ClipboardTest）、
-#   CGWindowList 截图（ScreenTest）、FileWatcher（FileWatcherTest）、
-#   CGEvent 输入（InputTest）。
+# Covers the automatable part of the five macOS on-device verification items in
+# development-todo:
+#   UDS IPC (UnixSocketChannelTest), clipboard (ClipboardTest),
+#   CGWindowList screenshots (ScreenTest), FileWatcher (FileWatcherTest),
+#   CGEvent input (InputTest).
 #
-# 环境要求：macOS + vcpkg（VCPKG_ROOT 已设置）。依赖一律走 vcpkg
-#           manifest，找不到 VCPKG_ROOT 时明确报错，不回退系统库。
+# Environment: macOS + vcpkg (VCPKG_ROOT set). All dependencies come from the
+#           vcpkg manifest; a missing VCPKG_ROOT is an explicit error, with no
+#           fallback to system libraries.
 #
-# 用法：scripts/verify-macos-runtime.sh [--build]
-#       --build  强制重新配置并编译 core_tests（默认缺二进制时才构建）
+# Usage: scripts/verify-macos-runtime.sh [--build]
+#       --build  force reconfigure and rebuild of core_tests (by default it builds only when the binary is missing)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
-	echo "SKIP: 本脚本仅用于 macOS（当前 $(uname -s)）"; exit 2
+	echo "SKIP: this script is for macOS only (current $(uname -s))"; exit 2
 fi
 if [[ -z "${VCPKG_ROOT:-}" ]]; then
-	echo "FAIL: 未设置 VCPKG_ROOT——本仓库依赖一律由 vcpkg 管理，不回退系统库。"
-	echo "      请先安装 vcpkg 并 export VCPKG_ROOT=<路径>"; exit 1
+	echo "FAIL: VCPKG_ROOT is not set — this repo's dependencies are managed by vcpkg, with no fallback to system libraries."
+	echo "      install vcpkg first and export VCPKG_ROOT=<path>"; exit 1
 fi
 
 ARCH="$(uname -m)"
@@ -30,7 +32,7 @@ esac
 
 BIN=build/lib/wingman/tests/core_tests
 if [[ ! -x "$BIN" || "${1:-}" == "--build" ]]; then
-	echo "==> 构建 core_tests（首次或 --build，triplet=${TRIPLET}）"
+	echo "==> building core_tests (first run or --build, triplet=${TRIPLET})"
 	cmake -B build \
 		-DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
 		-DVCPKG_TARGET_TRIPLET="$TRIPLET" \
@@ -39,15 +41,15 @@ if [[ ! -x "$BIN" || "${1:-}" == "--build" ]]; then
 fi
 
 FILTER='ClipboardTest.*:FileWatcherTest.*:ScreenTest.*:InputTest.*:UnixSocketChannelTest.*'
-echo "==> 运行 macOS 平台套件（${FILTER}）"
+echo "==> running the macOS platform suites (${FILTER})"
 set +e
 "$BIN" --gtest_filter="$FILTER"
 RC=$?
 set -e
 
 if [[ $RC -ne 0 ]]; then
-	echo "FAIL: macOS 平台套件存在失败用例（exit=${RC}）"; exit 1
+	echo "FAIL: the macOS platform suites have failing cases (exit=${RC})"; exit 1
 fi
-echo "PASS: macOS 可自动化验证项全部通过。"
-echo "提示: 以下仍属人工观察项——CGEvent 注入的焦点/权限手感（辅助功能授权）、"
-echo "      录屏授权弹窗行为、通知/系统休眠交互等，需真机桌面会话中人工确认。"
+echo "PASS: all automatable macOS verification items passed."
+echo "NOTE: the following still require manual observation — CGEvent injection focus/permission feel (accessibility grant),"
+echo "      screen-recording permission prompt behavior, notification/system-sleep interactions etc.; confirm them in a real desktop session."

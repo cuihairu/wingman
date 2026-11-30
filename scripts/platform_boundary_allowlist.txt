@@ -1,8 +1,12 @@
-# 平台边界守卫迁移清单（只减不增）
+# Platform boundary guard migration allowlist (shrink-only, never grows)
 #
-# 政策：本清单是 P0 冻结时的历史欠账（见 docs/platform-abstraction-design.md §8）。
-#  - P1/P2 迁移完成后，对应行必须删除（每删一行跑一次本守卫验证）；
-#  - 新增文件不允许加入本清单；确需例外须经维护者批准并在 PR 中说明理由；
-#  - 行格式：仓库相对路径，一行一个，# 开头为注释。
-#  - P0 冻结时的全部欠账行已迁移清零；本清单保留作为政策载体。
+# Policy: this list is the legacy debt frozen at P0
+# (see docs/platform-abstraction-design.md §8).
+#  - Once the P1/P2 migration lands, the corresponding lines must be deleted
+#    (re-run this guard once per deleted line to verify);
+#  - New files may not be added to this list; a genuine exception needs
+#    maintainer approval with the rationale stated in the PR;
+#  - Line format: one repo-relative path per line; lines starting with # are comments.
+#  - All debt lines frozen at P0 have been migrated to zero; this list is kept
+#    as the policy carrier.
 #

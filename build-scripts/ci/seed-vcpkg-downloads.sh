@@ -1,24 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 预置 vcpkg 源码包下载缓存（sourceforge 单点旁路）。
+# Pre-seed the vcpkg source tarball download cache (sourceforge single-point bypass).
 #
-# 背景（2026-10-01 CI 红）：cpp-linux-python-tests 的 vcpkg 依赖图中
-# python3 → libuuid 走 vcpkg_from_sourceforge。sourceforge 事故窗口内
-# 源站 522、~20 个镜像全部返回坏内容（unexpected hash），configure 的
-# 3 次重试全灭——job 恒红。仓库无 ExternalProject/FetchContent；哈希
-# 钉死的对应机制是 vcpkg port 的 SHA512（vcpkg_from_sourceforge 内置，
-# 随 builtin-baseline 固定），本脚本补的是「预缓存」腿：把 vendor 的
-# tarball 放进 vcpkg downloads 目录。vcpkg 下载前先查本地文件并按
-# portfile 的 SHA512 复验，命中即零网络。
-# （本地实证：vcpkg install libuuid --no-downloads 禁网全链通过。）
+# Background (2026-10-01 CI red): in the vcpkg dependency graph of cpp-linux-python-tests,
+# python3 -> libuuid goes through vcpkg_from_sourceforge. During the sourceforge incident
+# window the origin returned 522 and all ~20 mirrors served bad content (unexpected
+# hash); configure's 3 retries all failed — the job stayed red. The repo has no
+# ExternalProject/FetchContent; the corresponding hash-pinning mechanism is the vcpkg
+# port's SHA512 (built into vcpkg_from_sourceforge, fixed via builtin-baseline). What
+# this script adds is the "pre-cache" leg: place the vendored tarball into the vcpkg
+# downloads directory. Before downloading, vcpkg checks the local file and re-verifies
+# it against the portfile's SHA512 — on a hit, zero network.
+# (Locally verified: vcpkg install libuuid --no-downloads passes with network disabled.)
 #
-# 供应链口径：manifest 哈希与 vcpkg baseline（vcpkg.json builtin-baseline）
-# 对应 portfile 的 SHA512 保持一致，vcpkg 安装时会独立复验一次——本脚本
-# 校验失败或 vendor 内容被篡改都会在进入构建前被拦下。baseline 升级若
-# 改动端口哈希：更新 vcpkg-downloads/ 里的文件与 manifest（从新 portfile
-# 取 SHA512 钉值）。新增脆弱源（其它 vcpkg_from_sourceforge 依赖）时：
-# 文件放进 vcpkg-downloads/ 并 `sha512sum <file> >> sha512.manifest`。
+# Supply-chain policy: manifest hashes stay in sync with the SHA512 of the portfile
+# matching the vcpkg baseline (vcpkg.json builtin-baseline), and vcpkg independently
+# re-verifies once at install time — a verification failure here or tampered vendor
+# content gets stopped before the build starts. If a baseline upgrade changes a port
+# hash: update the files in vcpkg-downloads/ and the manifest (take the pinned SHA512
+# from the new portfile). When adding another fragile source (other
+# vcpkg_from_sourceforge dependencies): put the file into vcpkg-downloads/ and append
+# `sha512sum <file> >> sha512.manifest`.
 
 seed_dir="$(cd "$(dirname "$0")" && pwd)/vcpkg-downloads"
 vcpkg_root="${VCPKG_ROOT:-$PWD/vcpkg}"
@@ -30,7 +33,8 @@ if [ ! -f "$manifest" ]; then
     exit 1
 fi
 
-# 先验后拷：vendor 内容与清单不符直接失败，未验证字节不进缓存
+# Verify first, copy second: fail immediately if vendor content does not match the
+# manifest; unverified bytes never enter the cache
 (cd "$seed_dir" && sha512sum --check --strict sha512.manifest)
 
 mkdir -p "$downloads_dir"

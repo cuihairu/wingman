@@ -173,7 +173,7 @@ func TestAndroidRestrictedScriptSkipsWithoutDevice(t *testing.T) {
 			if got.code != 2 {
 				t.Fatalf("%s: exit=%d want 2 (SKIP)\n%s", action, got.code, got.output())
 			}
-			if !strings.Contains(got.output(), "无已授权设备") {
+			if !strings.Contains(got.output(), "no authorized device") {
 				t.Errorf("%s: 应说明是设备缺位而非检查不通过:\n%s", action, got.output())
 			}
 		})
@@ -188,7 +188,7 @@ func TestAndroidRestrictedCheckPassesBelowApi33(t *testing.T) {
 	if got.code != 0 {
 		t.Fatalf("exit=%d want 0\n%s", got.code, got.output())
 	}
-	if !strings.Contains(got.output(), "31") || !strings.Contains(got.output(), "不受限设置约束") {
+	if !strings.Contains(got.output(), "31") || !strings.Contains(got.output(), "not subject to restricted settings") {
 		t.Errorf("应报 API 31 不受限设置约束:\n%s", got.output())
 	}
 }
@@ -201,7 +201,7 @@ func TestAndroidRestrictedCheckFailsWhenPackageMissing(t *testing.T) {
 	if got.code != 1 {
 		t.Fatalf("exit=%d want 1\n%s", got.code, got.output())
 	}
-	if !strings.Contains(got.output(), "未安装") || !strings.Contains(got.output(), androidDefaultPkg) {
+	if !strings.Contains(got.output(), "not installed") || !strings.Contains(got.output(), androidDefaultPkg) {
 		t.Errorf("应报包未装且带包名:\n%s", got.output())
 	}
 }
@@ -218,7 +218,7 @@ func TestAndroidRestrictedCheckFailsWhenNotPreauthorized(t *testing.T) {
 		t.Errorf("缺 FAIL 标记:\n%s", got.output())
 	}
 	if !strings.Contains(got.output(), "android-restricted-settings.sh allow") ||
-		!strings.Contains(got.output(), "手动允许") {
+		!strings.Contains(got.output(), "allow manually") {
 		t.Errorf("应同时给出脚本修复与手动两条路径:\n%s", got.output())
 	}
 }
@@ -322,7 +322,7 @@ func TestAndroidRestrictedScriptUsage(t *testing.T) {
 	if got.code != 2 {
 		t.Fatalf("exit=%d want 2\n%s", got.code, got.output())
 	}
-	if !strings.Contains(got.output(), "未知子命令") {
+	if !strings.Contains(got.output(), "unknown subcommand") {
 		t.Errorf("应报未知子命令:\n%s", got.output())
 	}
 	for _, sub := range []string{"check", "allow", "revoke", "status"} {

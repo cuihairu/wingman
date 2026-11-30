@@ -1,15 +1,20 @@
 package com.wingman.agent
 
 /**
- * 受限设置引导判定（A3 部署体验，docs/mobile-support-feasibility.md §5.2）。
+ * Restricted-settings onboarding decision (A3 deployment experience,
+ * docs/mobile-support-feasibility.md §5.2).
  *
- * 诚实边界：公开 API 无法区分「无障碍被受限设置挡住」与「用户还没开启
- * 无障碍」——系统不暴露该状态。故口径定为 API ≥ 33（受限设置生效门槛）且
- * 无障碍未启用且未确认过引导时提示；确认一次后不再自动弹（按钮入口常驻）。
- * 「无障碍失效检测上报」依赖 device.capabilities 预留槽位，另行登记未做。
+ * Honest boundary: the public API cannot distinguish "accessibility is blocked by
+ * restricted settings" from "the user has not enabled accessibility yet" — the
+ * system does not expose that state. So the rule is: prompt only when
+ * API >= 33 (the threshold where restricted settings take effect) AND accessibility
+ * is not enabled AND onboarding has not been acknowledged; after one acknowledgment
+ * no auto prompt is shown again (the button entry point stays).
+ * "Accessibility failure detection and reporting" relies on a reserved slot in
+ * device.capabilities; tracked separately, not implemented.
  */
 object RestrictedSettingsPolicy {
-    /** Android 13（API 33）起，侧载 App 的受限设置开始生效。 */
+    /** From Android 13 (API 33) on, restricted settings apply to sideloaded apps. */
     const val RESTRICTED_SETTINGS_API = 33
 
     fun isAffected(apiLevel: Int): Boolean = apiLevel >= RESTRICTED_SETTINGS_API

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Audit event-emission conventions across C++ script modules.
 
-Frozen conventions (development-todo「统一回调/通知策略」, 代决 2026-10-16):
+Frozen conventions (development-todo "unified callback/notification policy",
+decided on its behalf 2026-10-16):
 
 1. Cross-background-thread callbacks run **synchronously on the calling thread**
    and are gated by ``ScriptValue::callableThreadSafe``. Non-thread-safe
@@ -11,7 +12,8 @@ Frozen conventions (development-todo「统一回调/通知策略」, 代决 2026
    a single-key payload ``{"error": <reason>}``, where ``<module>`` is one of the
    modules registered in the same file.
 3. Every ``<module>.error`` event emitted by a script module must be listed in
-   the 内置事件源 table of docs/api/event.md (payload cell exactly ``{error}``),
+   the built-in event source table of docs/api/event.md (payload cell exactly
+   ``{error}``),
    and every ``*.error`` row of that table must be emitted somewhere in the C++
    tree.
 
@@ -129,7 +131,7 @@ def scan_file(path):
         k = end
         while k < len(src) and src[k] in " \t\r\n":
             k += 1
-        if k < len(src) and src[k] == ",":  # name 与载荷之间的逗号
+        if k < len(src) and src[k] == ",":  # comma between name and payload
             k += 1
             while k < len(src) and src[k] in " \t\r\n":
                 k += 1
@@ -143,7 +145,7 @@ def scan_file(path):
 
 
 def doc_error_rows():
-    """Parse the 内置事件源 table: {event: (source_cell, payload_cell)} for error rows."""
+    """Parse the built-in event source table: {event: (source_cell, payload_cell)} for error rows."""
     rows = {}
     for line in DOC.read_text(encoding="utf-8").splitlines():
         if not line.startswith("|"):
@@ -205,7 +207,7 @@ def main():
     for name in missing_docs:
         fails.append(
             f"docs/api/event.md: {name} is emitted by a script module but missing from "
-            "the 内置事件源 table"
+            "the built-in event source table"
         )
     tree_error = set()
     for root in SCAN_ROOTS:

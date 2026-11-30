@@ -8,28 +8,30 @@ import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 
 /**
- * 无障碍注入服务（A2 实装，docs/android-agent-design.md §5.6）。
+ * Accessibility injection service (A2 implementation, docs/android-agent-design.md §5.6).
  *
- * 承接 platform/android 宿主桥的注入半边：
- *  - onServiceConnected 时经 JNI 把自身注册进 C++（nativeSetInputBridge）；
- *  - C++ 脚本线程调用 performGesture（JNI CallIntMethod）→ 主线程
- *    dispatchGesture → GestureResultCallback 经 nativeOnGestureResult
- *    唤醒 C++ 侧等待（seq/promise，超时兜底在 C++）。
+ * Carries the injection half of the platform/android host bridge:
+ *  - on onServiceConnected, registers itself into C++ via JNI (nativeSetInputBridge);
+ *  - the C++ script thread calls performGesture (JNI CallIntMethod) -> main thread
+ *    dispatchGesture -> GestureResultCallback wakes the C++ side wait via
+ *    nativeOnGestureResult (seq/promise, timeout fallback on the C++ side).
  *
- * dispatchGesture 要求主线程：非主线程调用时 post 到主 Handler。
- * A2 不消费无障碍事件（onAccessibilityEvent 保持空）。
+ * dispatchGesture requires the main thread: when called off the main thread, post
+ * to the main Handler.
+ * A2 does not consume accessibility events (onAccessibilityEvent stays empty).
  */
 class WingmanAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val gestureSeq = java.util.concurrent.atomic.AtomicInteger(1)
 
-    /** C++ 宿主桥入口：返回手势 seq（seq 唯一，C++ 侧据此等待完成回调）。 */
+    /** C++ host bridge entry point: returns the gesture seq (unique; the C++ side waits on it for the completion callback). */
     fun performGesture(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int): Int {
         val seq = gestureSeq.getAndIncrement()
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            // C++ 脚本线程是常态调用方：dispatchGesture 要求主线程，
-            // post 过去；dispatch 失败时以 completed=false 回调唤醒等待方
+            // The C++ script thread is the common caller: dispatchGesture requires
+            // the main thread, so post it over; on dispatch failure, wake the
+            // waiting side with a completed=false callback
             mainHandler.post { dispatchOnMain(seq, x1, y1, x2, y2, durationMs) }
             return seq
         }
@@ -78,10 +80,10 @@ class WingmanAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // A2 不消费事件：仅使用 dispatchGesture 注入能力
+        // A2 consumes no events: only the dispatchGesture injection capability is used
     }
 
     override fun onInterrupt() {
-        // 无事件流时的系统中断，与注入无关
+        // System notification that the event stream is gone; unrelated to injection
     }
 }
