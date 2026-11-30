@@ -1,6 +1,7 @@
 /**
- * ScreenshotService：订阅广播、退订、当前帧缓存、监听器异常隔离。
- * 通过 WebSocketService 单例注入 type="screenshot" 消息驱动。
+ * ScreenshotService: subscription broadcast, unsubscribe, current frame cache,
+ * listener error isolation. Driven by injecting type="screenshot" messages
+ * through the WebSocketService singleton.
  */
 
 class FakeWebSocket {
@@ -56,7 +57,7 @@ describe('ScreenshotService', () => {
     FakeWebSocket.lastInstance!.simulateMessage({ type: 'screenshot', data: payload });
   }
 
-  it('收到 screenshot 消息后缓存并广播，subscribe 立即回放当前帧', () => {
+  it('caches and broadcasts on a screenshot message; subscribe immediately replays the current frame', () => {
     const listener = jest.fn();
     const unsub = screenshotService.subscribe(listener);
 
@@ -65,7 +66,7 @@ describe('ScreenshotService', () => {
     expect(listener).toHaveBeenCalledWith(frame);
     expect(screenshotService.getCurrent()).toEqual(frame);
 
-    // 新订阅者立即拿到当前帧
+    // A new subscriber immediately receives the current frame
     const lateListener = jest.fn();
     screenshotService.subscribe(lateListener);
     expect(lateListener).toHaveBeenCalledWith(frame);
@@ -73,24 +74,24 @@ describe('ScreenshotService', () => {
     unsub();
   });
 
-  it('退订后不再收到广播', () => {
+  it('no longer receives broadcasts after unsubscribing', () => {
     const listener = jest.fn();
     const unsub = screenshotService.subscribe(listener);
     unsub();
 
     pushFrame({ ...frame, timestamp: 999 });
 
-    expect(listener).toHaveBeenCalledTimes(1); // 只有 subscribe 当时的回放
+    expect(listener).toHaveBeenCalledTimes(1); // Only the replay at subscribe time
   });
 
-  it('data 为空的消息不更新帧', () => {
+  it('a message with empty data does not update the frame', () => {
     const before = screenshotService.getCurrent();
     pushFrame(null);
     expect(screenshotService.getCurrent()).toBe(before);
   });
 
-  it('监听器抛错不影响其他监听器', () => {
-    // 订阅时会立即回放当前帧（未包 try/catch），让监听器从第二次调用才开始抛错
+  it('a throwing listener does not affect other listeners', () => {
+    // Subscribing immediately replays the current frame (outside try/catch), so make the listener throw only from the second call onward
     let badCalls = 0;
     const bad = jest.fn(() => {
       badCalls += 1;

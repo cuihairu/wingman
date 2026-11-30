@@ -1,13 +1,14 @@
 /**
- * 前后端 API 路径契约测试。
+ * Frontend/backend API path contract tests.
  *
- * server（orchestrator/server/main.go）路由分两组：
- *   /api/*       —— wingman 兼容组（agents/workflows/scripts 写操作/messages/feedback/audit/admin）
- *   /api/v1/*    —— 版本化组（auth/profile/status/health/settings/scripts admin 组）
+ * server (orchestrator/server/main.go) routes fall into two groups:
+ *   /api/*       -- wingman compatibility group (agents/workflows/scripts writes/messages/feedback/audit/admin)
+ *   /api/v1/*    -- versioned group (auth/profile/status/health/settings/scripts admin group)
  *
- * 历史事故：src/utils/api.ts 曾把所有 /api/* 全局改写为 /api/v1/*，导致 agents、
- * workflows、messages、audit、admin 等页面请求全部 404。本测试逐函数锁定
- * "service 函数 → 实际请求 URL" 的映射，防止前缀漂移回归。
+ * Historical incident: src/utils/api.ts once globally rewrote all /api/* to /api/v1/*,
+ * causing requests from the agents, workflows, messages, audit, admin and other pages
+ * to all 404. These tests lock the mapping from "service function -> actual request URL"
+ * function by function to prevent prefix drift regressions.
  */
 
 import { request } from '@umijs/max';
@@ -54,7 +55,7 @@ function lastFetchUrl(): string {
   return String(fetchMock.mock.calls[fetchMock.mock.calls.length - 1][0]);
 }
 
-describe('wingman.ts 走 /api 兼容组（禁止 /api/v1 前缀）', () => {
+describe('wingman.ts uses the /api compatibility group (no /api/v1 prefix)', () => {
   it('getAgents → GET /api/agents', async () => {
     await wingman.getAgents();
     expect(lastRequestUrl()).toBe('/api/agents');
@@ -125,7 +126,7 @@ describe('wingman.ts 走 /api 兼容组（禁止 /api/v1 前缀）', () => {
     expect(lastRequestMethod()).toBe('POST');
   });
 
-  it('deleteScript → POST /api/scripts/delete（回归：该路径曾在 v1 组缺失）', async () => {
+  it('deleteScript → POST /api/scripts/delete (regression: this path was once missing from the v1 group)', async () => {
     await wingman.deleteScript('a.lua');
     expect(lastRequestUrl()).toBe('/api/scripts/delete');
     expect(lastRequestMethod()).toBe('POST');
@@ -146,7 +147,7 @@ describe('wingman.ts 走 /api 兼容组（禁止 /api/v1 前缀）', () => {
     expect(lastRequestUrl()).toBe('/api/scripts/logs');
   });
 
-  it('全部 wingman.ts 请求均不得以 /api/v1 开头', async () => {
+  it('no wingman.ts request may start with /api/v1', async () => {
     await wingman.getAgents();
     await wingman.getWorkflows();
     await wingman.getScripts();
@@ -157,7 +158,7 @@ describe('wingman.ts 走 /api 兼容组（禁止 /api/v1 前缀）', () => {
   });
 });
 
-describe('services/api 走显式前缀（v1 白名单 + /api 组）', () => {
+describe('services/api uses explicit prefixes (v1 allowlist + /api group)', () => {
   it('auth.createSession → POST /api/v1/auth/login', async () => {
     await auth.createSession({ username: 'admin', password: 'x' });
     expect(lastRequestUrl()).toBe('/api/v1/auth/login');
@@ -214,7 +215,7 @@ describe('services/api 走显式前缀（v1 白名单 + /api 组）', () => {
     expect(lastFetchUrl()).toBe('/api/audit?kinds=login&size=20&page=2');
   });
 
-  it('audit.listAudit 无参数调用安全（默认空查询）', async () => {
+  it('audit.listAudit is safe to call without arguments (empty query by default)', async () => {
     await audit.listAudit();
     expect(lastFetchUrl()).toBe('/api/audit');
   });
@@ -239,7 +240,7 @@ describe('services/api 走显式前缀（v1 白名单 + /api 组）', () => {
     expect(lastFetchUrl()).toBe('/api/feedback');
   });
 
-  it('fetchJSON 路径除 v1 白名单外不得出现 /api/v1 前缀', async () => {
+  it('fetchJSON paths must not carry the /api/v1 prefix outside the v1 allowlist', async () => {
     await admin.listUsers();
     await admin.listRoles();
     await audit.listAudit();

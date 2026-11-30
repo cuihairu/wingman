@@ -1,7 +1,7 @@
 /**
- * useGuacamoleSession 连接生命周期测试（拆分自 index.test.tsx）：
- * 建连/断开/错误/监看无输入/剪贴板与文件流编排/卸载竞态。
- * guacamole-common-js 全程 mock（jsdom 无真实 WS）。
+ * useGuacamoleSession connection lifecycle tests (split from index.test.tsx):
+ * connect/disconnect/errors/view-only input suppression/clipboard and file stream orchestration/unmount races.
+ * guacamole-common-js is fully mocked (jsdom has no real WS).
  */
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import React from 'react';
@@ -36,11 +36,11 @@ const MockedMouse = G.Mouse as jest.Mock;
 const MockedBlobWriter = G.BlobWriter as jest.Mock;
 
 /**
- * 探针组件统一使用的稳定票据客户端。
+ * Stable ticket client shared by the probe components.
  *
- * hook 把 ticketClient 放进 effect 依赖：若在渲染体内新建对象，每次重渲染
- * 都会重建会话（票据一次性 → 反复消耗申请 + 打断像素面），测试会陷入死循环。
- * 故每用例前在 beforeEach 造一个、组件内只引用。
+ * The hook puts ticketClient in the effect dependencies: creating it inside the render body would
+ * rebuild the session on every render (one-shot tickets → repeated issuance + pixel-surface resets), looping tests.
+ * Therefore create one per test in beforeEach and only reference it inside components.
  */
 let probeClient: TicketClient;
 
@@ -51,8 +51,8 @@ beforeEach(() => {
 
 describe('useGuacamoleSession', () => {
   /**
-   * renderHook 挂载探针组件。ticketClient / stageRef 必须在组件外创建：
-   * 放渲染体内每次渲染换引用 → hook 依赖变化 → 重建会话的死循环。
+   * renderHook mounts a probe component. ticketClient / stageRef must be created outside it:
+   * Creating them inside the render body changes references each render → hook deps change → session-rebuild loop.
    */
   function renderHook(
     active: boolean,
@@ -76,13 +76,13 @@ describe('useGuacamoleSession', () => {
     return { ...utils, result, stageRef, ticketClient };
   }
 
-  /** 等待探针进入 connected（票据申请 + client.connect 完成后） */
+  /** Wait for the probe to reach connected (after ticket issuance + client.connect) */
   async function connected(result: { current?: ReturnType<typeof useGuacamoleSession> }) {
     await waitForUI(() => expect(MockedClient).toHaveBeenCalled());
     await waitForUI(() => expect(result.current!.phase).toBe('connected'));
   }
 
-  it('active=true 时申请票据 → 建隧道 → connect，phase 转 connected', async () => {
+  it('active=true issues a ticket → builds the tunnel → connects, phase becomes connected', async () => {
     const onClipboard = jest.fn();
     const ticketClient = fakeTicketClient();
     const stageRef = { current: document.createElement('div') };
@@ -107,26 +107,26 @@ describe('useGuacamoleSession', () => {
     );
     expect(ticketClient.tunnelURL).toHaveBeenCalledWith('tk-1');
     expect(lastClient().connect).toHaveBeenCalled();
-    // 画布已挂 display
+    // Display is mounted on the stage
     expect(stageRef.current.children.length).toBe(1);
     unmount();
     expect(lastClient().disconnect).toHaveBeenCalled();
   });
 
-  it('active=false 不建连', () => {
+  it('active=false does not connect', () => {
     const { result } = renderHook(false);
     expect(result.current!.phase).toBe('idle');
     expect(MockedClient).not.toHaveBeenCalled();
   });
 
-  it('会话票据随建连暴露在状态中（§15.1 文件操作审计反查键）', async () => {
+  it('exposes the session ticket in state once connected (§15.1 file-op audit lookup key)', async () => {
     const { result } = renderHook(true);
     expect(result.current!.ticket).toBeUndefined();
     await connected(result);
     expect(result.current!.ticket).toBe('tk-1');
   });
 
-  it('接管模式挂键鼠注入，监看模式不挂', async () => {
+  it('attaches keyboard/mouse injection in control mode, but not in view-only mode', async () => {
     const { unmount } = renderHook(true, { ...BASE_PARAMS, readOnly: false });
     await waitForUI(() => expect(MockedClient).toHaveBeenCalled());
     expect(MockedKeyboard).toHaveBeenCalledTimes(1);
@@ -140,7 +140,7 @@ describe('useGuacamoleSession', () => {
     unmount2();
   });
 
-  it('鼠标状态与按键事件转发给 client（接管注入闭环）', async () => {
+  it('forwards mouse state and key events to the client (control-mode injection loop)', async () => {
     const { unmount } = renderHook(true, { ...BASE_PARAMS, readOnly: false });
     await waitForUI(() => expect(MockedKeyboard).toHaveBeenCalled());
     const mouse = MockedMouse.mock.results[0].value;
@@ -158,9 +158,9 @@ describe('useGuacamoleSession', () => {
     unmount();
   });
 
-  it('等比缩放：window resize 与 display.onresize 都重算 scale', async () => {
+  it('proportional scaling: window resize and display.onresize both recompute scale', async () => {
     const stage = document.createElement('div');
-    // jsdom 无布局引擎，clientWidth/Height 恒 0：显式打桩才能走到缩放分支
+    // jsdom has no layout engine, so clientWidth/Height are 0: stub them to reach the scaling branch
     Object.defineProperty(stage, 'clientWidth', { value: 640, configurable: true });
     Object.defineProperty(stage, 'clientHeight', { value: 480, configurable: true });
     const stageRef = { current: stage };
@@ -176,11 +176,11 @@ describe('useGuacamoleSession', () => {
     const { unmount } = render(<Probe />);
     await waitForUI(() => expect(MockedClient).toHaveBeenCalled());
     const display = lastClient().display;
-    // display 1280x800 装进 stage 640x480 → min(0.5, 0.6) = 0.5
+    // A 1280x800 display in a 640x480 stage → min(0.5, 0.6) = 0.5
     expect(display.scale).not.toHaveBeenCalled();
     fireEvent(window, new Event('resize'));
     expect(display.scale).toHaveBeenCalledWith(expect.closeTo(0.5));
-    // 挂载后的 display.onresize 走同一条 fitScale 闭包
+    // display.onresize after mount uses the same fitScale closure
     Object.defineProperty(stage, 'clientWidth', { value: 320, configurable: true });
     Object.defineProperty(stage, 'clientHeight', { value: 800, configurable: true });
     display.onresize?.();
@@ -188,7 +188,7 @@ describe('useGuacamoleSession', () => {
     unmount();
   });
 
-  it('stage 无布局尺寸时不缩放（scale 保持初值）', async () => {
+  it('does not scale when the stage has no layout size (scale stays at its initial value)', async () => {
     const stageRef = { current: document.createElement('div') };
     function Probe() {
       useGuacamoleSession({
@@ -206,7 +206,7 @@ describe('useGuacamoleSession', () => {
     unmount();
   });
 
-  it('票据申请失败 → phase=error 且携带后端原文', async () => {
+  it('ticket failure → phase=error carrying the backend message', async () => {
     const ticketClient = fakeTicketClient({
       issueTicket: jest
         .fn()
@@ -228,7 +228,7 @@ describe('useGuacamoleSession', () => {
     expect(value!.error).toMatch(/permission required/);
   });
 
-  it('非 Error 异常（字符串）走兜底文案', async () => {
+  it('non-Error rejection (string) uses the fallback message', async () => {
     const ticketClient = fakeTicketClient({
       issueTicket: jest.fn().mockRejectedValue('boom'),
     });
@@ -245,10 +245,10 @@ describe('useGuacamoleSession', () => {
     }
     render(<Probe />);
     await waitForUI(() => expect(value!.phase).toBe('error'));
-    expect(value!.error).toBe('桌面连接失败');
+    expect(value!.error).toBe('桌面连接失败'); // i18n-keep: fallback from src/components/RemoteDesktop/useGuacamoleSession.ts
   });
 
-  it('票据申请在卸载后才失败：catch 静默，不回写已卸载组件', async () => {
+  it('ticket failing after unmount: catch stays silent and does not update the unmounted component', async () => {
     let rejectTicket: (e: Error) => void = () => {};
     const ticketClient = fakeTicketClient({
       issueTicket: jest.fn().mockImplementation(
@@ -274,16 +274,16 @@ describe('useGuacamoleSession', () => {
     rejectTicket(new Error('late failure'));
     await Promise.resolve();
     await Promise.resolve();
-    // 已卸载：既不建 client 也不抛错（错误被吞在 cancelled 分支）
+    // After unmount: neither client creation nor an error (the cancelled branch swallows it)
     expect(MockedClient).not.toHaveBeenCalled();
     expect(errors).toEqual([]);
   });
 
-  it('卸载发生在 display 挂载与 connect 之间：不误报 connected', async () => {
+  it('unmount between display mount and connect: does not falsely report connected', async () => {
     const stage = document.createElement('div');
     let unmountFn: () => void = () => {};
-    // 在 appendChild（即挂载 display 的那一刻）同步卸载，覆盖「挂载中途
-    // 组件消失」这条竞态：正常代码必须识别 cancelled 而不是宣告已连接
+    // Unmount synchronously inside appendChild (the moment the display mounts) to cover the
+    // "component disappears mid-mount" race: correct code must detect cancellation, not announce connected
     const appendChild = stage.appendChild.bind(stage);
     jest.spyOn(stage, 'appendChild').mockImplementation(((node: Node) => {
       const result = appendChild(node as never);
@@ -306,7 +306,7 @@ describe('useGuacamoleSession', () => {
     expect(() => utils.unmount()).not.toThrow();
   });
 
-  it('stage ref 为空时跳过挂载且不建输入面', async () => {
+  it('skips mounting and input surface creation when the stage ref is empty', async () => {
     const ticketClient = fakeTicketClient();
     const stageRef = { current: null };
     function Probe() {
@@ -323,7 +323,7 @@ describe('useGuacamoleSession', () => {
     expect(MockedKeyboard).not.toHaveBeenCalled();
   });
 
-  it('onerror 回调把已连接会话打回 error', async () => {
+  it('onerror pushes a connected session back to error', async () => {
     let value: ReturnType<typeof useGuacamoleSession> | undefined;
     const stageRef = { current: document.createElement('div') };
     function Probe() {
@@ -339,10 +339,10 @@ describe('useGuacamoleSession', () => {
     await waitForUI(() => expect(value!.phase).toBe('connected'));
     lastClient().onerror?.({ code: 0x0200, message: 'err' });
     await waitForUI(() => expect(value!.phase).toBe('error'));
-    expect(value!.error).toMatch(/异常断开/);
+    expect(value!.error).toMatch(/异常断开/); // i18n-keep: error from src/components/RemoteDesktop/useGuacamoleSession.ts
   });
 
-  it('参数变化即重建会话（票据一次性不可复用）', async () => {
+  it('parameter changes rebuild the session (one-shot tickets cannot be reused)', async () => {
     const stageRef = { current: document.createElement('div') };
     function Probe({ agentId }: { agentId: string }) {
       useGuacamoleSession({
@@ -362,7 +362,7 @@ describe('useGuacamoleSession', () => {
     unmount();
   });
 
-  it('卸载发生在建连途中：不再 setState 也不建 client', async () => {
+  it('unmount during connection: no further setState and no client creation', async () => {
     let resolveTicket: (v: { ticket: string; expiresAt: string }) => void = () => {};
     const ticketClient = fakeTicketClient({
       issueTicket: jest.fn().mockImplementation(
@@ -390,7 +390,7 @@ describe('useGuacamoleSession', () => {
     expect(MockedClient).not.toHaveBeenCalled();
   });
 
-  it('disconnect 抛异常不影响清理（票据超时兜底）', async () => {
+  it('a throwing disconnect does not break cleanup (ticket timeout fallback)', async () => {
     const stageRef = { current: document.createElement('div') };
     function Probe() {
       useGuacamoleSession({
@@ -409,7 +409,7 @@ describe('useGuacamoleSession', () => {
     expect(() => unmount()).not.toThrow();
   });
 
-  it('stage ref 在 cleanup 时为 null 也安全', async () => {
+  it('is safe when the stage ref is null at cleanup time', async () => {
     const stageRef = { current: document.createElement('div') as HTMLDivElement | null };
     function Probe() {
       useGuacamoleSession({
@@ -426,9 +426,9 @@ describe('useGuacamoleSession', () => {
     expect(() => unmount()).not.toThrow();
   });
 
-  // ---------- 剪贴板（设计 §14） ----------
+  // ---------- Clipboard (design §14) ----------
 
-  it('onclipboard 文本流：逐块 ack + 汇总 + 回调上层', async () => {
+  it('onclipboard text stream: per-chunk ack + aggregation + callback to caller', async () => {
     const onClipboard = jest.fn();
     let value: ReturnType<typeof useGuacamoleSession> | undefined;
     const stageRef = { current: document.createElement('div') };
@@ -447,18 +447,18 @@ describe('useGuacamoleSession', () => {
 
     const { stream, emitBlob, emitEnd } = fakeInputStream();
     lastClient().onclipboard(stream, 'text/plain');
-    emitBlob(guacEncodeBase64('远端复'));
-    emitBlob(guacEncodeBase64('制内容'));
+    emitBlob(guacEncodeBase64('remote c'));
+    emitBlob(guacEncodeBase64('opied content'));
     emitEnd();
 
-    await waitForUI(() => expect(value!.clipboard).toBe('远端复制内容'));
+    await waitForUI(() => expect(value!.clipboard).toBe('remote copied content'));
     expect(stream.sendAck).toHaveBeenCalledTimes(2);
     expect(stream.sendAck).toHaveBeenCalledWith('ok', 0x0000);
-    expect(onClipboard).toHaveBeenCalledWith('远端复制内容');
+    expect(onClipboard).toHaveBeenCalledWith('remote copied content');
     unmount();
   });
 
-  it('非 text/* 剪贴板流以 UNSUPPORTED ack 拒绝', async () => {
+  it('rejects non-text clipboard streams with an UNSUPPORTED ack', async () => {
     const { result, unmount } = renderHook(true);
     await waitForUI(() => expect(result.current!.phase).toBe('connected'));
     const sendAck = jest.fn();
@@ -467,7 +467,7 @@ describe('useGuacamoleSession', () => {
     unmount();
   });
 
-  it('空剪贴板流不覆盖已有内容（onend 时 text 为空）', async () => {
+  it('empty clipboard stream does not overwrite existing content (empty text at onend)', async () => {
     const { result, unmount } = renderHook(true);
     await waitForUI(() => expect(result.current!.phase).toBe('connected'));
     const { emitEnd } = fakeInputStream();
@@ -477,25 +477,25 @@ describe('useGuacamoleSession', () => {
     unmount();
   });
 
-  it('sendClipboard 走 text/plain 单流 + base64 + sendEnd', async () => {
+  it('sendClipboard uses a single text/plain stream + base64 + sendEnd', async () => {
     const { result, unmount } = renderHook(true);
     await waitForUI(() => expect(result.current!.phase).toBe('connected'));
     const client = lastClient();
-    result.current!.sendClipboard('  本地内容  ');
+    result.current!.sendClipboard('  local content  ');
     const stream = client.createClipboardStream.mock.results[0].value;
     expect(client.createClipboardStream).toHaveBeenCalledWith('text/plain');
-    expect(stream.sendBlob).toHaveBeenCalledWith(guacEncodeBase64('本地内容'));
+    expect(stream.sendBlob).toHaveBeenCalledWith(guacEncodeBase64('local content'));
     expect(stream.sendEnd).toHaveBeenCalled();
     unmount();
   });
 
-  it('sendClipboard 在未建连 / 空文本时为 no-op', async () => {
+  it('sendClipboard is a no-op when disconnected or given empty text', async () => {
     const { result } = renderHook(false);
     result.current!.sendClipboard('x');
     expect(MockedClient).not.toHaveBeenCalled();
   });
 
-  it('sendClipboard 成功建连后仍遇空文本为 no-op', async () => {
+  it('sendClipboard remains a no-op for empty text even after connecting', async () => {
     const { result, unmount } = renderHook(true);
     await waitForUI(() => expect(result.current!.phase).toBe('connected'));
     const client = lastClient();
@@ -504,7 +504,7 @@ describe('useGuacamoleSession', () => {
     unmount();
   });
 
-  it('剪贴板 ack 失败经 onNotify 上报错误码', async () => {
+  it('clipboard ack failure reports the error code via onNotify', async () => {
     const onNotify = jest.fn();
     const { result, unmount } = renderHook(true, BASE_PARAMS, { onNotify });
     await waitForUI(() => expect(result.current!.phase).toBe('connected'));
@@ -512,16 +512,16 @@ describe('useGuacamoleSession', () => {
     result.current!.sendClipboard('x');
     const stream = client.createClipboardStream.mock.results[0].value;
     stream.onack({ code: 0x0200, message: 'nope' });
-    expect(onNotify).toHaveBeenCalledWith('error', '剪贴板发送失败（0x200）');
-    // 成功 ack 不报错
+    expect(onNotify).toHaveBeenCalledWith('error', '剪贴板发送失败（0x200）'); // i18n-keep: notification from src/components/RemoteDesktop/useGuacamoleSession.ts
+    // A successful ack does not report an error
     stream.onack({ code: 0x0000, message: 'ok' });
     expect(onNotify).toHaveBeenCalledTimes(1);
     unmount();
   });
 
-  // ---------- 文件传输（设计 §15） ----------
+  // ---------- File transfer (design §15) ----------
 
-  it('uploadFiles 逐文件 createFileStream + BlobWriter + 完成后 sendEnd', async () => {
+  it('uploadFiles creates a file stream and BlobWriter per file, then sends end', async () => {
     const onNotify = jest.fn();
     const { result, unmount } = renderHook(true, BASE_PARAMS, { onNotify });
     await waitForUI(() => expect(result.current!.phase).toBe('connected'));
@@ -539,14 +539,14 @@ describe('useGuacamoleSession', () => {
 
     writer.oncomplete();
     expect(stream.sendEnd).toHaveBeenCalled();
-    expect(onNotify).toHaveBeenCalledWith('success', 'report.txt 上传完成');
+    expect(onNotify).toHaveBeenCalledWith('success', 'report.txt 上传完成'); // i18n-keep: notification from src/components/RemoteDesktop/useGuacamoleSession.ts
 
     writer.onerror();
-    expect(onNotify).toHaveBeenCalledWith('error', 'report.txt 上传失败');
+    expect(onNotify).toHaveBeenCalledWith('error', 'report.txt 上传失败'); // i18n-keep: notification from src/components/RemoteDesktop/useGuacamoleSession.ts
     unmount();
   });
 
-  it('无 mimetype 的文件回退 application/octet-stream', async () => {
+  it('falls back to application/octet-stream for files without a mimetype', async () => {
     const { result, unmount } = renderHook(true);
     await waitForUI(() => expect(result.current!.phase).toBe('connected'));
     const file = new File(['x'], 'bin');
@@ -555,7 +555,7 @@ describe('useGuacamoleSession', () => {
     unmount();
   });
 
-  it('uploadFiles 在未建连 / 空列表 / null 时为 no-op', async () => {
+  it('uploadFiles is a no-op when disconnected, given an empty list, or null', async () => {
     const idle = renderHook(false);
     idle.result.current!.uploadFiles({ length: 1 } as unknown as FileList);
     expect(MockedClient).not.toHaveBeenCalled();
@@ -570,7 +570,7 @@ describe('useGuacamoleSession', () => {
     unmount();
   });
 
-  it('onfile 聚合并上交 Blob（文件名兜底 remote-file）', async () => {
+  it('onfile aggregates and hands off a Blob (filename falls back to remote-file)', async () => {
     const onFile = jest.fn();
     const { result, unmount } = renderHook(true, BASE_PARAMS, { onFile });
     await waitForUI(() => expect(result.current!.phase).toBe('connected'));
@@ -586,7 +586,7 @@ describe('useGuacamoleSession', () => {
     expect(onFile.mock.calls[0][0].filename).toBe('dump.txt');
     expect(onFile.mock.calls[0][0].blob.size).toBe(12);
 
-    // 空文件名兜底 + 无 mimetype 兜底
+    // Empty filename fallback + missing mimetype fallback
     const second = fakeInputStream();
     client.onfile(second.stream, '', '');
     second.emitEnd();
@@ -596,7 +596,7 @@ describe('useGuacamoleSession', () => {
     unmount();
   });
 
-  it('会话已取消时 onfile 结束不再上交（避免卸载后触发下载）', async () => {
+  it('onfile end after cancellation does not hand off a file (no download after unmount)', async () => {
     const onFile = jest.fn();
     const stageRef = { current: document.createElement('div') };
     const ticketClient = fakeTicketClient();
@@ -619,7 +619,7 @@ describe('useGuacamoleSession', () => {
     expect(onFile).not.toHaveBeenCalled();
   });
 
-  it('会话已取消时剪贴板 onend 不再 setState', async () => {
+  it('clipboard onend after cancellation does not setState', async () => {
     const onClipboard = jest.fn();
     const stageRef = { current: document.createElement('div') };
     function Probe() {
@@ -642,7 +642,7 @@ describe('useGuacamoleSession', () => {
     expect(onClipboard).not.toHaveBeenCalled();
   });
 
-  it('会话已取消时 onerror 不再 setState', async () => {
+  it('onerror after cancellation does not setState', async () => {
     const stageRef = { current: document.createElement('div') };
     function Probe() {
       useGuacamoleSession({
@@ -660,7 +660,7 @@ describe('useGuacamoleSession', () => {
     expect(() => client.onerror?.({ code: 1, message: 'x' })).not.toThrow();
   });
 
-  it('onfilesystem 上报 → state.filesystem 就绪；参数变化重建会话即复位', async () => {
+  it('onfilesystem report makes state.filesystem ready; a parameter change rebuilds and resets it', async () => {
     const stageRef = { current: document.createElement('div') };
     const result: { current?: ReturnType<typeof useGuacamoleSession> } = {};
     function Probe({ agentId }: { agentId: string }) {
@@ -674,18 +674,18 @@ describe('useGuacamoleSession', () => {
     }
     const { rerender, unmount } = render(<Probe agentId="agent-1" />);
     await waitForUI(() => expect(result.current!.phase).toBe('connected'));
-    // SFTP 对象未上报前 filesystem 为空（工具栏据此禁用文件浏览）
+    // filesystem is empty until the SFTP object is reported (toolbar disables browsing accordingly)
     expect(result.current!.filesystem).toBeUndefined();
     lastClient().onfilesystem?.({ index: 0 }, '/');
     await waitForUI(() => expect(result.current!.filesystem).toBeDefined());
-    // 任一参数变化 → 票据一次性必须重建会话 → 旧 SFTP 对象作废，复位为空
+    // Any parameter change → one-shot ticket forces a rebuild → old SFTP object invalidated and reset
     rerender(<Probe agentId="agent-2" />);
     await waitForUI(() => expect(MockedClient).toHaveBeenCalledTimes(2));
     expect(result.current!.filesystem).toBeUndefined();
     unmount();
   });
 
-  it('会话已取消时 onfilesystem 不再 setState', async () => {
+  it('onfilesystem after cancellation does not setState', async () => {
     const stageRef = { current: document.createElement('div') };
     const result: { current?: ReturnType<typeof useGuacamoleSession> } = {};
     function Probe() {
@@ -706,4 +706,4 @@ describe('useGuacamoleSession', () => {
   });
 });
 
-// ---------- 工具栏 ----------
+// ---------- Toolbar ----------

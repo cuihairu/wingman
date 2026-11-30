@@ -1,5 +1,6 @@
 /**
- * me.ts 归一化容错补全：permissions 条目为 null / 缺 resource / actions 非数组。
+ * me.ts normalization fault tolerance: permission entries that are null / lack
+ * resource / have non-array actions.
  */
 import { request } from '@umijs/max';
 import * as me from '@/services/api/me';
@@ -10,8 +11,8 @@ beforeEach(() => {
   mockedRequest.mockReset();
 });
 
-describe('getMyPermissions 容错', () => {
-  it('null 条目与缺 resource/actions 字段时安全回退', async () => {
+describe('getMyPermissions fault tolerance', () => {
+  it('safely falls back for null entries and missing resource/actions fields', async () => {
     mockedRequest.mockResolvedValueOnce({
       admin: true,
       roles: ['admin'],
@@ -22,16 +23,16 @@ describe('getMyPermissions 容错', () => {
 
     expect(resp.admin).toBe(true);
     expect(resp.permissions).toHaveLength(3);
-    // null 条目：resource 回退空串，actions 回退空数组
+    // null entry: resource falls back to empty string, actions to empty array
     expect(resp.permissions[0]).toEqual({
       resource: '',
       actions: [],
       gameId: undefined,
       env: undefined,
     });
-    // 缺 resource：回退空串
+    // missing resource: falls back to empty string
     expect(resp.permissions[1]).toMatchObject({ resource: '', actions: ['read'] });
-    // actions 非数组：回退空数组
+    // actions not an array: falls back to empty array
     expect(resp.permissions[2]).toMatchObject({ resource: 'agent', actions: [] });
   });
 });

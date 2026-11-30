@@ -1,6 +1,6 @@
 /**
- * 注册 Token 服务层测试：端点/方法/载荷形状（与 vault.test.ts 同口径——
- * 端点拼错是这一层唯一能自己犯的错；创建/吊销语义在 Go 侧覆盖）。
+ * Agent-token service tests: endpoints, methods, and payload shapes (same approach as vault.test.ts —
+ * a wrong endpoint is the only mistake this layer can make; create/revoke semantics are covered on the Go side).
  */
 import { fetchJSON } from '@/services/core/http';
 import { createAgentToken, listAgentTokens, revokeAgentToken } from './agentTokens';
@@ -16,7 +16,7 @@ describe('services/api/agentTokens', () => {
     mockedFetch.mockReset();
   });
 
-  it('listAgentTokens GET /api/agent-tokens，空数据兜底', async () => {
+  it('listAgentTokens GET /api/agent-tokens with an empty-data fallback', async () => {
     mockedFetch.mockResolvedValueOnce({ success: true, data: [] });
     const list = await listAgentTokens();
     expect(list).toEqual([]);
@@ -26,7 +26,7 @@ describe('services/api/agentTokens', () => {
     expect(await listAgentTokens()).toEqual([]);
   });
 
-  it('createAgentToken POST 载荷形状，明文与记录透传', async () => {
+  it('createAgentToken POST payload shape with plaintext and record passed through', async () => {
     const payload = { token: 'wt_abc', record: { ID: 1, label: 'p8', prefix: 'wt_abc' } };
     mockedFetch.mockResolvedValueOnce({ success: true, data: payload });
     const result = await createAgentToken('p8', 'agent-pixel-8');
@@ -37,7 +37,7 @@ describe('services/api/agentTokens', () => {
     });
   });
 
-  it('revokeAgentToken DELETE 路径携带 id', async () => {
+  it('revokeAgentToken DELETE path carries the id', async () => {
     mockedFetch.mockResolvedValueOnce({ success: true, data: { revoked: true } });
     expect(await revokeAgentToken(7)).toEqual({ revoked: true });
     expect(mockedFetch).toHaveBeenCalledWith('/api/agent-tokens/7', { method: 'DELETE' });

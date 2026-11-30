@@ -5,8 +5,8 @@ const localStorageMock = {
   clear: jest.fn(),
 };
 
-// node 环境下的测试文件（@jest-environment node）没有 window，
-// 这里统一守卫，保证两类环境都能复用同一份 setup。
+// Test files in the node environment (@jest-environment node) have no window;
+// guard uniformly here so both environments can reuse the same setup.
 if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'localStorage', {
     value: localStorageMock,
@@ -15,17 +15,17 @@ if (typeof window !== 'undefined') {
 }
 global.localStorage = localStorageMock;
 
-// jsdom 不带 TextEncoder/TextDecoder（RemoteDesktopModal 的 base64 流
-// 载荷编解码用），从 node:util 补齐
+// jsdom does not include TextEncoder/TextDecoder (used to encode/decode the
+// base64 stream payload in RemoteDesktopModal), so polyfill from node:util
 if (typeof window !== 'undefined' && !window.TextEncoder) {
   const util = require('util');
   window.TextEncoder = util.TextEncoder;
   window.TextDecoder = util.TextDecoder;
 }
 
-// jsdom 的 Blob 没有 text()（浏览器现代标准方法；录像回放里
-// guacamole-common-js 内部 clientState.text() 也会调到），
-// 用 FileReader 补齐（与库内部读法一致）
+// jsdom's Blob has no text() (a modern browser standard; guacamole-common-js
+// also calls clientState.text() internally during recording playback), so
+// polyfill it with FileReader (matching how the library reads internally)
 if (typeof Blob !== 'undefined' && !Blob.prototype.text) {
   Blob.prototype.text = function blobText() {
     return new Promise((resolve, reject) => {

@@ -1,6 +1,7 @@
 /**
- * 组件 barrel（src/components/index.ts）：re-export 编译后以 getter 形式存在，
- * 逐一访问确保导出映射完整；并经 barrel 渲染 Footer 验证可用性。
+ * Component barrel (src/components/index.ts): compiled re-exports exist as getters;
+ * access each one to ensure the export mapping is complete; also render Footer via
+ * the barrel to verify availability.
  */
 import { render, screen } from '@testing-library/react';
 import React from 'react';
@@ -8,7 +9,7 @@ import React from 'react';
 import * as components from '@/components';
 
 describe('components barrel', () => {
-  it('导出的全部组件均可访问（re-export getter 生效）', () => {
+  it('all exported components are accessible (re-export getters work)', () => {
     expect(components.Footer).toBeDefined();
     expect(components.Question).toBeDefined();
     expect(components.SelectLang).toBeDefined();
@@ -18,7 +19,7 @@ describe('components barrel', () => {
     expect(components.ScreenshotView).toBeDefined();
   });
 
-  it('经 barrel 渲染 Footer 页脚', () => {
+  it('renders the Footer through the barrel', () => {
     const { container } = render(<components.Footer />);
     expect(container.querySelector('footer, .ant-pro-global-footer')).not.toBeNull();
     expect(screen.getAllByText(/Wingman/).length).toBeGreaterThan(0);

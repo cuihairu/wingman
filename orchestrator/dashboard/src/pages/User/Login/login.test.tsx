@@ -22,24 +22,24 @@ describe('Login Page', () => {
 
     await rootContainer.findAllByText(BRAND.title);
 
-    const userNameInput = await rootContainer.findByPlaceholderText('用户名');
+    const userNameInput = await rootContainer.findByPlaceholderText('用户名'); // i18n-keep: placeholder from src/pages/User/Login/index.tsx
 
     act(() => {
       fireEvent.change(userNameInput, { target: { value: 'admin' } });
     });
 
-    const passwordInput = await rootContainer.findByPlaceholderText('密码');
+    const passwordInput = await rootContainer.findByPlaceholderText('密码'); // i18n-keep: placeholder from src/pages/User/Login/index.tsx
 
     act(() => {
       fireEvent.change(passwordInput, { target: { value: 'admin123456' } });
     });
 
-    const submitButton = await rootContainer.findByRole('button', { name: /登\s*录/ });
+    const submitButton = await rootContainer.findByRole('button', { name: /登\s*录/ }); // i18n-keep: button label from src/pages/User/Login/index.tsx
     await submitButton.click();
 
-    // 等条件而非固定 sleep：登录链（request mock → token 写入 → 跳转）
-    // 全是微任务，空闲机器毫秒级完成，但共享机 CPU 超售下固定 200ms
-    // 不够 wall-clock，旧写法在 load 高时假红
+    // Wait for conditions rather than a fixed sleep: the login chain (request mock → token write → redirect)
+    // is all microtasks and finishes in milliseconds when idle, but a fixed 200ms is unreliable
+    // under CPU oversubscription on shared machines; the old approach produced false failures under load
     await waitFor(() => {
       expect(localStorage.setItem).toHaveBeenCalledWith('token', 'test-token');
       expect(history.push).toHaveBeenCalledWith('/');

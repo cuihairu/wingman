@@ -1,8 +1,9 @@
 /**
- * WebSocketService 单测：
- * - trigger 事件分发（server 广播 type="agent" + event="trigger_fired"）
- * - server ping → client pong 应答
- * - 心跳死链检测：超过 2 个 ping 周期无下行消息时主动断开触发重连
+ * WebSocketService unit tests:
+ * - trigger event dispatch (server broadcasts type="agent" + event="trigger_fired")
+ * - server ping → client pong reply
+ * - dead-heartbeat detection: proactively disconnect after more than 2 ping
+ *   periods with no inbound messages, triggering a reconnect
  */
 
 class FakeWebSocket {
@@ -74,7 +75,7 @@ describe('WebSocketService', () => {
     return { service, socket };
   }
 
-  it('onTriggerFired 分发展平后的 runtime 载荷', () => {
+  it('onTriggerFired dispatches the flattened runtime payload', () => {
     const { service, socket } = createConnected();
     const listener = jest.fn();
 
@@ -82,16 +83,16 @@ describe('WebSocketService', () => {
     socket.simulateMessage({
       type: 'agent',
       event: 'trigger_fired',
-      data: { agentId: 'agent-1', data: { id: 't1', name: '捡拾触发器', type: 'image' } },
+      data: { agentId: 'agent-1', data: { id: 't1', name: 'pickup-trigger', type: 'image' } },
     });
 
     expect(listener).toHaveBeenCalledTimes(1);
     expect(listener).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 't1', name: '捡拾触发器', type: 'image', agentId: 'agent-1' }),
+      expect.objectContaining({ id: 't1', name: 'pickup-trigger', type: 'image', agentId: 'agent-1' }),
     );
   });
 
-  it('onTriggerFired 忽略非 trigger_fired 的 agent 事件', () => {
+  it('onTriggerFired ignores agent events other than trigger_fired', () => {
     const { service, socket } = createConnected();
     const listener = jest.fn();
 
@@ -102,7 +103,7 @@ describe('WebSocketService', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it('onAgentConnected 按 type=agent + event=connected 分发（回归保护）', () => {
+  it('onAgentConnected dispatches on type=agent + event=connected (regression guard)', () => {
     const { service, socket } = createConnected();
     const listener = jest.fn();
 
@@ -112,7 +113,7 @@ describe('WebSocketService', () => {
     expect(listener).toHaveBeenCalledWith({ agentId: 'a1' });
   });
 
-  it('收到 server ping 时以 pong 应答', () => {
+  it('replies with pong upon receiving a server ping', () => {
     const { socket } = createConnected();
 
     socket.simulateMessage({ type: 'ping' });
@@ -121,21 +122,21 @@ describe('WebSocketService', () => {
     expect(pong).toBeDefined();
   });
 
-  it('心跳死链检测：链路活跃时不断开，静默超过阈值后主动 close', () => {
+  it('dead-heartbeat detection: no disconnect while active, proactive close after silence exceeds the threshold', () => {
     const { socket } = createConnected();
 
-    // 第一个 30s tick：刚活动过，不断开
+    // First 30s tick: recently active, do not disconnect
     jest.advanceTimersByTime(30000);
     expect(socket.close).not.toHaveBeenCalled();
 
-    // 持续有下行消息时永不判死
+    // Never considered dead while inbound messages keep arriving
     for (let i = 0; i < 4; i += 1) {
       socket.simulateMessage({ type: 'script', event: 'output', data: { message: 'x' } });
       jest.advanceTimersByTime(30000);
       expect(socket.close).not.toHaveBeenCalled();
     }
 
-    // 静默跨过 75s 阈值（两个 30s ping 周期 + 余量）
+    // Silence crosses the 75s threshold (two 30s ping periods plus margin)
     jest.advanceTimersByTime(30000);
     jest.advanceTimersByTime(30000);
     jest.advanceTimersByTime(30000);

@@ -1,7 +1,7 @@
 /**
- * https 页面下 WebSocket URL 协议选择：
- * constructor 与 connect 各自重建 URL，均应使用 wss:。
- * 通过 @jest-environment-options 将 jsdom 页面 URL 固定为 https。
+ * WebSocket URL protocol selection on an https page:
+ * both constructor and connect rebuild the URL and should use wss:.
+ * The jsdom page URL is pinned to https via @jest-environment-options.
  *
  * @jest-environment jsdom
  * @jest-environment-options {"url": "https://dashboard.example.com/console"}
@@ -30,7 +30,7 @@ class FakeWebSocket {
   }
 }
 
-describe('https 环境下 WebSocket URL 使用 wss 协议', () => {
+describe('WebSocket URLs use wss on https pages', () => {
   beforeEach(() => {
     (global as any).WebSocket = FakeWebSocket;
   });
@@ -39,7 +39,7 @@ describe('https 环境下 WebSocket URL 使用 wss 协议', () => {
     delete (global as any).WebSocket;
   });
 
-  it('constructor 与 connect 重建 URL 均使用 wss://', async () => {
+  it('constructor and connect both rebuild URLs with wss://', async () => {
     const { WebSocketService } = await import('@/services/websocket');
 
     const service = new WebSocketService();
@@ -48,7 +48,7 @@ describe('https 环境下 WebSocket URL 使用 wss 协议', () => {
     service.connect();
     expect(FakeWebSocket.lastInstance!.url).toBe('wss://dashboard.example.com/ws');
 
-    // disconnect 后再次 connect 走 connect() 内的 URL 重建分支，仍为 wss
+    // Reconnecting after disconnect takes the URL-rebuild branch in connect(), still wss
     service.disconnect();
     service.connect();
     expect(FakeWebSocket.lastInstance!.url).toBe('wss://dashboard.example.com/ws');

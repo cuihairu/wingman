@@ -39,7 +39,7 @@ describe('buildMemberRows', () => {
       teamOf({
         leaderId: 'admin',
         members: ['admin'],
-        // admin 未在 members 中出现（理论脏数据）：映射多出的条目不产生行
+        // admin does not appear in members (theoretical dirty data): extra mapping entries produce no rows
         memberAgents: { admin: '', ghost: 'agent-x' },
       }),
     );

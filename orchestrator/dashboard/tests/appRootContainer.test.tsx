@@ -1,7 +1,8 @@
 /**
- * rootContainer 把 AntdApp provider 提到站点根部：layout:false 的登录页不经过
- * ProLayout 的 childrenRender，若 provider 只挂在那里，登录页 getMessage()
- * 恒 undefined —— errorHandler 与页面 catch 的 toast 全部静默。
+ * rootContainer lifts the AntdApp provider to the site root: the layout:false login
+ * page does not go through ProLayout's childrenRender, so if the provider were only
+ * mounted there, getMessage() on the login page would always be undefined -- the
+ * errorHandler and page catch toasts would all be silent.
  */
 jest.mock('@umijs/max', () => ({
   __esModule: true,
@@ -35,11 +36,11 @@ describe('app rootContainer', () => {
     (setAppApi as any)(null);
   });
 
-  it('站点根部挂载 AntdApp 并注册 message/notification API', async () => {
+  it('mounts AntdApp at the site root and registers the message/notification APIs', async () => {
     const { container } = render(rootContainer(<div id="page-root" />));
     expect(container.querySelector('#page-root')).not.toBeNull();
 
-    // AppApiRegistrar 在 effect 中注册，等一拍后 getMessage/getNotification 可用
+    // AppApiRegistrar registers in an effect; after one tick getMessage/getNotification are available
     await waitFor(() => {
       expect(getMessage()).toBeTruthy();
       expect(getNotification()).toBeTruthy();

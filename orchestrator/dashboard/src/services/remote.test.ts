@@ -1,6 +1,6 @@
 /**
- * 远程桌面服务层测试：票据申请请求形状（含 record）+ WS 路径拼接 +
- * 会话录像检索（列表/下载/删除）。
+ * Remote desktop service tests: ticket request shape (incl. record) + WS path construction +
+ * session recording retrieval (list/download/delete).
  */
 import { request } from '@umijs/max';
 import {
@@ -26,7 +26,7 @@ describe('services/remote', () => {
   });
 
   describe('createRemoteTicket', () => {
-    it('POST /api/remote/tickets 并返回票据', async () => {
+    it('POST /api/remote/tickets returns a ticket', async () => {
       mockedRequest.mockResolvedValueOnce({
         success: true,
         data: { ticket: 'tk-1', expiresAt: '2026-09-23T12:00:00Z' },
@@ -59,7 +59,7 @@ describe('services/remote', () => {
       });
     });
 
-    it('record 透传到请求体（会话录制，设计 §16）', async () => {
+    it('passes record through in the request body (session recording, design §16)', async () => {
       mockedRequest.mockResolvedValueOnce({
         success: true,
         data: { ticket: 'tk-rec', expiresAt: '2026-09-25T12:00:00Z' },
@@ -73,7 +73,7 @@ describe('services/remote', () => {
       });
     });
 
-    it('success=false 时抛出后端 error', async () => {
+    it('throws the backend error when success=false', async () => {
       mockedRequest.mockResolvedValueOnce({
         success: false,
         error: 'desktop:control permission required for control mode',
@@ -83,27 +83,27 @@ describe('services/remote', () => {
       );
     });
 
-    it('响应缺 ticket 时抛出兜底错误', async () => {
+    it('throws a fallback error when the response lacks a ticket', async () => {
       mockedRequest.mockResolvedValueOnce({ success: true, data: {} });
       await expect(createRemoteTicket({ agentId: 'a', protocol: 'vnc' })).rejects.toThrow(
-        '申请桌面连接票据失败',
+        '申请桌面连接票据失败', // i18n-keep: error from src/services/remote.ts
       );
     });
   });
 
   describe('guacamoleWSPath', () => {
-    it('返回不带查询串的 ws 隧道基址（票据走 connect 数据，防 ?ticket=xx?undefined 污染）', () => {
+    it('returns the WS tunnel base URL without a query string (ticket goes in connect data, avoiding ?ticket=xx?undefined pollution)', () => {
       expect(guacamoleWSPath()).toBe('ws://localhost:8000/api/remote/guacamole');
     });
 
-    it('https 页面升级为 wss（防把 TLS 页面降级成明文隧道）', () => {
-      // jsdom 的 location.protocol 不可改写，按签名注入来源
+    it('upgrades https pages to wss (never downgrade a TLS page to a plaintext tunnel)', () => {
+      // jsdom location.protocol is read-only; inject the origin per the signature
       expect(guacamoleWSPath({ protocol: 'https:', host: 'desk.example.com' } as Location)).toBe(
         'wss://desk.example.com/api/remote/guacamole',
       );
     });
 
-    it('http 页面保持 ws（显式注入来源，与默认 location 行为一致）', () => {
+    it('keeps ws on http pages (explicit origin, consistent with default location behavior)', () => {
       expect(guacamoleWSPath({ protocol: 'http:', host: 'desk.example.com' } as Location)).toBe(
         'ws://desk.example.com/api/remote/guacamole',
       );
@@ -111,7 +111,7 @@ describe('services/remote', () => {
   });
 
   describe('listRecordings', () => {
-    it('GET /api/remote/recordings 返回列表', async () => {
+    it('GET /api/remote/recordings returns a list', async () => {
       mockedRequest.mockResolvedValueOnce({
         success: true,
         data: [{ name: 'agent-1-sess-9.mjs', sizeBytes: 1024, modifiedAt: '2026-09-25T10:00:00Z' }],
@@ -124,7 +124,7 @@ describe('services/remote', () => {
       expect(list[0].name).toBe('agent-1-sess-9.mjs');
     });
 
-    it('success=false（501 未配置）抛出后端 error 供面板展示指引', async () => {
+    it('success=false (501 unconfigured) throws the backend error for the panel to display guidance', async () => {
       mockedRequest.mockResolvedValueOnce({
         success: false,
         error: 'session recording not configured',
@@ -132,12 +132,12 @@ describe('services/remote', () => {
       await expect(listRecordings()).rejects.toThrow('session recording not configured');
     });
 
-    it('success=false 且无 error 时抛兜底文案', async () => {
+    it('throws the fallback message when success=false and no error is present', async () => {
       mockedRequest.mockResolvedValueOnce({ success: false });
-      await expect(listRecordings()).rejects.toThrow('获取会话录像列表失败');
+      await expect(listRecordings()).rejects.toThrow('获取会话录像列表失败'); // i18n-keep: error from src/services/remote.ts
     });
 
-    it('成功但 data 缺失时返回空数组（面板不炸）', async () => {
+    it('returns an empty array on success with missing data (panel does not crash)', async () => {
       mockedRequest.mockResolvedValueOnce({ success: true });
       await expect(listRecordings()).resolves.toEqual([]);
     });
@@ -145,14 +145,14 @@ describe('services/remote', () => {
 
   describe('downloadRecording', () => {
     beforeEach(() => {
-      // jsdom 未实现 createObjectURL：下载路径需要手动补
+      // jsdom does not implement createObjectURL: stub it for the download path
       (URL as unknown as { createObjectURL: jest.Mock }).createObjectURL = jest.fn(
         () => 'blob:mock',
       );
       (URL as unknown as { revokeObjectURL: jest.Mock }).revokeObjectURL = jest.fn();
     });
 
-    it('blob 响应触发浏览器下载（名字编码进路径）', async () => {
+    it('a blob response triggers a browser download (name encoded into the path)', async () => {
       mockedRequest.mockResolvedValueOnce(new Blob(['session-bytes']));
 
       await downloadRecording('agent-1-sess-9.mjs');
@@ -167,7 +167,7 @@ describe('services/remote', () => {
       expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock');
     });
 
-    it('非 Blob 响应（如拦截器已解析为字符串）仍能触发下载', async () => {
+    it('a non-blob response (e.g. already parsed to a string) still triggers a download', async () => {
       mockedRequest.mockResolvedValueOnce('raw-session-bytes');
 
       await downloadRecording('agent-1-sess-9.mjs');
@@ -180,24 +180,24 @@ describe('services/remote', () => {
 
   describe('fetchRecordingBlob', () => {
     beforeEach(() => {
-      // setupTests 全局给的 createObjectURL 可能已被下载用例调用过，重置计数
+      // setupTests may have provided createObjectURL already; reset counts after download tests
       (URL as unknown as { createObjectURL: jest.Mock }).createObjectURL = jest.fn();
     });
 
-    it('拉取录像 Blob（路径编码、blob 响应直传，不触发下载）', async () => {
+    it('fetches a recording Blob (path encoded, blob passed through, no download)', async () => {
       const blob = new Blob(['session-bytes']);
       mockedRequest.mockResolvedValueOnce(blob);
 
-      await expect(fetchRecordingBlob('a b/会话.mjs')).resolves.toBe(blob);
+      await expect(fetchRecordingBlob('a b/session.mjs')).resolves.toBe(blob);
 
       expect(mockedRequest).toHaveBeenCalledWith(
-        `/api/remote/recordings/${encodeURIComponent('a b/会话.mjs')}/download`,
+        `/api/remote/recordings/${encodeURIComponent('a b/session.mjs')}/download`,
         { responseType: 'blob' },
       );
       expect(URL.createObjectURL).not.toHaveBeenCalled();
     });
 
-    it('非 Blob 响应（如拦截器已解析为字符串）包装为 Blob', async () => {
+    it('wraps a non-blob response (e.g. already parsed to a string) in a Blob', async () => {
       mockedRequest.mockResolvedValueOnce('raw-session-bytes');
 
       const blob = await fetchRecordingBlob('a.mjs');
@@ -218,7 +218,7 @@ describe('services/remote', () => {
       });
     });
 
-    it('success=false 抛出后端 error', async () => {
+    it('throws the backend error when success=false', async () => {
       mockedRequest.mockResolvedValueOnce({
         success: false,
         error: 'desktop:control permission required',
@@ -228,9 +228,9 @@ describe('services/remote', () => {
       );
     });
 
-    it('success=false 且无 error 时抛兜底文案', async () => {
+    it('throws the fallback message when success=false and no error is present', async () => {
       mockedRequest.mockResolvedValueOnce({ success: false });
-      await expect(deleteRecording('gone.mjs')).rejects.toThrow('删除会话录像失败');
+      await expect(deleteRecording('gone.mjs')).rejects.toThrow('删除会话录像失败'); // i18n-keep: error from src/services/remote.ts
     });
   });
 
@@ -253,7 +253,7 @@ describe('services/remote', () => {
       buckets: [],
     };
 
-    it('无参数时不拼 query string', async () => {
+    it('builds no query string without parameters', async () => {
       mockedRequest.mockResolvedValueOnce({ success: true, data: emptyReport });
 
       await listRemoteSessions();
@@ -261,7 +261,7 @@ describe('services/remote', () => {
       expect(mockedRequest).toHaveBeenCalledWith('/api/remote/sessions');
     });
 
-    it('拼装全部筛选参数（URLSearchParams 编码）', async () => {
+    it('assembles every filter parameter (URLSearchParams encoding)', async () => {
       mockedRequest.mockResolvedValueOnce({ success: true, data: emptyReport });
 
       await listRemoteSessions({
@@ -296,7 +296,7 @@ describe('services/remote', () => {
       expect(qs.get('bucket')).toBe('month');
     });
 
-    it('空值/undefined/null 不进 query（避免 ?k= 噪声）', async () => {
+    it('omits empty/undefined/null values from the query (avoid ?k= noise)', async () => {
       mockedRequest.mockResolvedValueOnce({ success: true, data: emptyReport });
 
       await listRemoteSessions({
@@ -310,7 +310,7 @@ describe('services/remote', () => {
       expect(mockedRequest).toHaveBeenCalledWith('/api/remote/sessions?record=false');
     });
 
-    it('返回后端四块视图原样透出', async () => {
+    it('passes through all four backend view blocks verbatim', async () => {
       mockedRequest.mockResolvedValueOnce({
         success: true,
         data: {
@@ -341,7 +341,7 @@ describe('services/remote', () => {
       expect(report.buckets[0].count).toBe(1);
     });
 
-    it('响应缺字段时逐项兜底（前端不因后端裁字段而崩）', async () => {
+    it('falls back field by field when the response omits fields (frontend must not crash)', async () => {
       mockedRequest.mockResolvedValueOnce({ success: true, data: undefined });
       const empty = await listRemoteSessions();
       expect(empty).toEqual({
@@ -372,7 +372,7 @@ describe('services/remote', () => {
       expect(partial.page).toBe(1);
     });
 
-    it('success=false 抛出后端 error', async () => {
+    it('throws the backend error when success=false', async () => {
       mockedRequest.mockResolvedValueOnce({
         success: false,
         error: 'desktop:view permission required',
@@ -380,14 +380,14 @@ describe('services/remote', () => {
       await expect(listRemoteSessions()).rejects.toThrow('desktop:view permission required');
     });
 
-    it('success=false 且无 error 时抛兜底文案', async () => {
+    it('throws the fallback message when success=false and no error is present', async () => {
       mockedRequest.mockResolvedValueOnce({ success: false });
-      await expect(listRemoteSessions()).rejects.toThrow('获取会话审计报表失败');
+      await expect(listRemoteSessions()).rejects.toThrow('获取会话审计报表失败'); // i18n-keep: error from src/services/remote.ts
     });
   });
 
   describe('reportRemoteFileOp', () => {
-    it('POST /api/remote/file-ops，载荷原样进请求体', async () => {
+    it('POST /api/remote/file-ops sends the payload verbatim in the request body', async () => {
       mockedRequest.mockResolvedValueOnce({ success: true, data: null });
 
       await reportRemoteFileOp({
@@ -412,7 +412,7 @@ describe('services/remote', () => {
       });
     });
 
-    it('失败照原样抛出（调用方 fire-and-forget 吞错，审计不打断主流程）', async () => {
+    it('propagates failures verbatim (callers swallow errors fire-and-forget; audit never blocks the main flow)', async () => {
       mockedRequest.mockRejectedValueOnce(new Error('network down'));
       await expect(
         reportRemoteFileOp({ action: 'upload', path: '/a', result: 'fail' }),

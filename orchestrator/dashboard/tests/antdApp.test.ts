@@ -1,15 +1,15 @@
 /**
- * antdApp.ts：App API 实例注册与获取。
+ * antdApp.ts: App API instance registration and retrieval.
  */
 import { getMessage, getNotification, setAppApi } from '@/utils/antdApp';
 
 describe('antdApp', () => {
-  it('未注册时返回 undefined', () => {
+  it('returns undefined when not registered', () => {
     expect(getMessage()).toBeUndefined();
     expect(getNotification()).toBeUndefined();
   });
 
-  it('setAppApi 注册后可获取 message/notification', () => {
+  it('message/notification are retrievable after setAppApi registration', () => {
     const message = { success: jest.fn() } as any;
     const notification = { open: jest.fn() } as any;
     setAppApi({ message, notification });

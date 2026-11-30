@@ -1,6 +1,7 @@
 /**
- * requestErrorConfig：429 限流文案（带服务端剩余分钟数）、登录 401 全局静默
- * （由登录页自行提示）、payload 分支标记 __wmErrorShown 供调用方避免双 toast。
+ * requestErrorConfig: 429 rate-limit text (with server-supplied remaining minutes),
+ * global silence for login 401s (the login page shows its own message), and the
+ * __wmErrorShown marker on payloads so callers can avoid a second toast.
  */
 import { waitFor } from '@testing-library/react';
 
@@ -27,7 +28,7 @@ import { errorConfig } from '@/requestErrorConfig';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const errorHandler = (errorConfig as any).errorConfig.errorHandler;
 
-// 模拟 umi request 抛出的 REST 错误形状：error.response.{status, data, config.url}
+// Mimics the REST error shape thrown by umi request: error.response.{status, data, config.url}
 function restError(status: number, data: any, url?: string) {
   return {
     response: {
@@ -43,7 +44,7 @@ describe('requestErrorConfig errorHandler', () => {
     jest.clearAllMocks();
   });
 
-  it('429 带 retry_after_seconds → 「请 N 分钟后再试」并标记已提示', async () => {
+  it('429 with retry_after_seconds → "try again in N minutes" text and marked as shown', async () => {
     const err = restError(
       429,
       {
@@ -59,32 +60,32 @@ describe('requestErrorConfig errorHandler', () => {
     await waitFor(() => {
       expect(mockMessage.error).toHaveBeenCalledTimes(1);
     });
-    expect(mockMessage.error).toHaveBeenCalledWith('尝试过于频繁，请 3 分钟后再试');
+    expect(mockMessage.error).toHaveBeenCalledWith('尝试过于频繁，请 3 分钟后再试'); // i18n-keep
     expect((err as any).__wmErrorShown).toBe(true);
     expect(historyMock.push).not.toHaveBeenCalled();
   });
 
-  it('429 缺 retry_after_seconds → 不带分钟数的通用提示', async () => {
+  it('429 without retry_after_seconds → generic message with no minute count', async () => {
     errorHandler(restError(429, { success: false, error: 'Too many failed attempts.' }), {});
 
     await waitFor(() => {
-      expect(mockMessage.error).toHaveBeenCalledWith('尝试过于频繁，请稍后再试');
+      expect(mockMessage.error).toHaveBeenCalledWith('尝试过于频繁，请稍后再试'); // i18n-keep
     });
   });
 
-  it('登录请求 401 全局静默（登录页自行提示，不弹「未授权」）', async () => {
+  it('login request 401 is globally silent (the login page shows its own message, no "unauthorized" toast)', async () => {
     errorHandler(
       restError(401, { success: false, error: 'Invalid credentials' }, '/api/v1/auth/login'),
       {},
     );
 
-    // defer 的 toast 都是 setTimeout(0)，等一拍确认没有弹任何文案
+    // Deferred toasts all use setTimeout(0); wait a tick to confirm none was shown
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(mockMessage.error).not.toHaveBeenCalled();
     expect(mockMessage.warning).not.toHaveBeenCalled();
   });
 
-  it('非登录 401 保持原有清 token + 跳转登录行为', async () => {
+  it('non-login 401 keeps the existing clear-token + redirect-to-login behavior', async () => {
     errorHandler(restError(401, { success: false, error: 'unauthorized' }, '/api/v1/agents'), {});
 
     await waitFor(() => {

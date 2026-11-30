@@ -1,7 +1,8 @@
 /**
- * TriggerFormModal 共享组件：默认值/回填、校验失败、提交成功（创建/更新文案）、
- * 提交失败（Modal.error 与兜底文案）、动作列表增删、取消关闭、自定义标题，
- * 以及 triggerToFormValues / formValuesToConfig 纯函数分支。
+ * Shared TriggerFormModal component: defaults/prefill, validation failure,
+ * successful submit (create/update messages), failed submit (Modal.error and
+ * fallback message), action list add/remove, cancel close, custom title, plus
+ * the pure-function branches of triggerToFormValues / formValuesToConfig.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
@@ -11,7 +12,7 @@ import TriggerFormModal, {
 } from '@/components/TriggerFormModal';
 import type { AgentTrigger } from '@/services/wingman';
 
-// 弹窗底部按钮（locale 无关）：footer 首个 primary 为确定，default 为取消
+// Modal footer buttons (locale-independent): the first primary button is OK, the default button is Cancel
 const okButton = () =>
   document.body.querySelector('.ant-modal-footer .ant-btn-primary') as HTMLButtonElement;
 const cancelButton = () =>
@@ -53,18 +54,18 @@ function renderModal(props: Partial<Parameters<typeof TriggerFormModal>[0]> = {}
 }
 
 const fillName = (value: string) => {
-  fireEvent.change(screen.getByPlaceholderText('如 hp-watch'), { target: { value } });
+  fireEvent.change(screen.getByPlaceholderText('如 hp-watch' /* i18n-keep: placeholder from src/components/TriggerFormModal */), { target: { value } });
 };
 
-describe('TriggerFormModal 组件', () => {
-  it('open=false 不渲染弹窗', () => {
+describe('TriggerFormModal component', () => {
+  it('does not render the modal when open=false', () => {
     render(<TriggerFormModal open={false} onSubmit={jest.fn()} onClose={jest.fn()} />);
     expect(document.querySelector('.ant-modal')).toBeNull();
   });
 
-  it('新增默认值：提交载荷为安全默认 config，onSaved 报“已创建”并关闭', async () => {
+  it('new trigger: submits safe default config, onSaved reports created, and closes', async () => {
     const { onSubmit, onClose, onSaved } = renderModal({});
-    expect(screen.getByText('新增触发器')).toBeInTheDocument();
+    expect(screen.getByText('新增触发器')).toBeInTheDocument(); // i18n-keep: title from src/components/TriggerFormModal
 
     fillName('t1');
     fireEvent.click(okButton());
@@ -84,13 +85,13 @@ describe('TriggerFormModal 组件', () => {
       },
       actions: [],
     });
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('触发器 t1 已创建'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('触发器 t1 已创建')); // i18n-keep: onSaved message from src/components/TriggerFormModal
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('编辑回填：标题带触发器名，提交载荷与 triggerToFormValues 一致，文案“已更新”', async () => {
+  it('edit prefill: title includes trigger name, payload matches triggerToFormValues, reports updated', async () => {
     const { onSubmit, onSaved, onClose } = renderModal({ initial: sampleTrigger });
-    expect(screen.getByText('编辑触发器：hp-watch')).toBeInTheDocument();
+    expect(screen.getByText('编辑触发器：hp-watch')).toBeInTheDocument(); // i18n-keep: title from src/components/TriggerFormModal
 
     fireEvent.click(okButton());
 
@@ -98,21 +99,21 @@ describe('TriggerFormModal 组件', () => {
     expect(onSubmit.mock.calls[0][0]).toEqual(
       formValuesToConfig(triggerToFormValues(sampleTrigger)),
     );
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('触发器 hp-watch 已更新'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('触发器 hp-watch 已更新')); // i18n-keep: onSaved message from src/components/TriggerFormModal
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('名称必填：校验失败不提交也不关闭', async () => {
+  it('name is required: validation failure neither submits nor closes', async () => {
     const { onSubmit, onClose } = renderModal({});
 
     fireEvent.click(okButton());
-    await waitFor(() => expect(screen.getByText('请输入触发器名称')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('请输入触发器名称')).toBeInTheDocument()); // i18n-keep: validation message from src/components/TriggerFormModal
 
     expect(onSubmit).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('onSubmit reject：弹错误提示不关闭；message 缺失回退“保存失败”', async () => {
+  it('onSubmit rejection: shows an error without closing; falls back when message is missing', async () => {
     const onSubmit = jest
       .fn<Promise<unknown>, []>()
       .mockRejectedValueOnce(new Error('boom'))
@@ -121,32 +122,32 @@ describe('TriggerFormModal 组件', () => {
 
     fillName('t2');
     fireEvent.click(okButton());
-    // antd confirm 标题渲染两份（.ant-modal-title 与 .ant-confirm-title），用 getAllByText
+    // antd renders the confirm title twice (.ant-modal-title and .ant-confirm-title), so use getAllByText
     await waitFor(() =>
-      expect(screen.getAllByText('触发器保存失败').length).toBeGreaterThanOrEqual(1),
+      expect(screen.getAllByText('触发器保存失败').length).toBeGreaterThanOrEqual(1), // i18n-keep: Modal.error title from src/components/TriggerFormModal
     );
     expect(screen.getByText('boom')).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
 
-    // 第二次提交：无 message 的拒绝 → 兜底文案
+    // Second submit: a rejection with no message falls back to the default text
     fireEvent.click(okButton());
-    await waitFor(() => expect(screen.getAllByText('保存失败').length).toBeGreaterThanOrEqual(1));
+    await waitFor(() => expect(screen.getAllByText('保存失败').length).toBeGreaterThanOrEqual(1)); // i18n-keep: fallback message from src/components/TriggerFormModal
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('自定义标题覆盖默认标题，取消按钮回调 onClose', () => {
-    const { onClose } = renderModal({ title: '批量下发触发器' });
-    expect(screen.getByText('批量下发触发器')).toBeInTheDocument();
+  it('custom title overrides the default; Cancel calls onClose', () => {
+    const { onClose } = renderModal({ title: '批量下发触发器' }); // i18n-keep: zh-CN locale value from src/locales/zh-CN/pages.ts
+    expect(screen.getByText('批量下发触发器')).toBeInTheDocument(); // i18n-keep: zh-CN locale value from src/locales/zh-CN/pages.ts
 
     fireEvent.click(cancelButton());
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('动作列表：添加动作出现输入行，提交携带动作，删除后消失', async () => {
+  it('action list: adding an action shows an input row, submit carries it, and removing hides it', async () => {
     const { onSubmit } = renderModal({});
 
-    fireEvent.click(screen.getByText('添加动作'));
-    const actionValue = screen.getByPlaceholderText('脚本路径 / 按键 / 文本 / 消息');
+    fireEvent.click(screen.getByText('添加动作')); // i18n-keep: button label from src/components/TriggerFormModal
+    const actionValue = screen.getByPlaceholderText('脚本路径 / 按键 / 文本 / 消息' /* i18n-keep: placeholder from src/components/TriggerFormModal */);
     fireEvent.change(actionValue, { target: { value: 'heal.lua' } });
 
     fillName('t3');
@@ -156,21 +157,21 @@ describe('TriggerFormModal 组件', () => {
       { type: 'Log', value: 'heal.lua', x: undefined, y: undefined, delay: undefined },
     ]);
 
-    // 删除动作行
+    // Remove the action row
     const removeBtn = document.body.querySelector(
       '.ant-modal button.ant-btn-dangerous',
     ) as HTMLButtonElement;
     fireEvent.click(removeBtn);
     await waitFor(() =>
       expect(
-        screen.queryByPlaceholderText('脚本路径 / 按键 / 文本 / 消息'),
+        screen.queryByPlaceholderText('脚本路径 / 按键 / 文本 / 消息' /* i18n-keep: placeholder from src/components/TriggerFormModal */),
       ).not.toBeInTheDocument(),
     );
   });
 });
 
 describe('triggerToFormValues / formValuesToConfig', () => {
-  it('完整触发器逐字段回填', () => {
+  it('prefills every field of a complete trigger', () => {
     expect(triggerToFormValues(sampleTrigger)).toEqual({
       name: 'hp-watch',
       enabled: false,
@@ -187,7 +188,7 @@ describe('triggerToFormValues / formValuesToConfig', () => {
     });
   });
 
-  it('空触发器安全回退默认值', () => {
+  it('safely falls back to defaults for an empty trigger', () => {
     expect(triggerToFormValues({} as AgentTrigger)).toEqual({
       name: '',
       enabled: true,
@@ -204,7 +205,7 @@ describe('triggerToFormValues / formValuesToConfig', () => {
     });
   });
 
-  it('condition 缺失时 type 回退 trigger.type，动作空字段回退 Log', () => {
+  it('falls back to trigger.type when condition is missing and to Log for empty action fields', () => {
     const values = triggerToFormValues({
       name: 'hot',
       type: 'HotkeyPressed',
@@ -214,7 +215,7 @@ describe('triggerToFormValues / formValuesToConfig', () => {
     expect(values.actions[0]).toEqual({ type: 'Log', value: 'F1', x: 0, y: 0, delay: 0 });
   });
 
-  it('formValuesToConfig 原样映射为 TriggerConfig 载荷', () => {
+  it('formValuesToConfig maps values into a TriggerConfig payload as-is', () => {
     const config = formValuesToConfig(triggerToFormValues(sampleTrigger));
     expect(config.name).toBe('hp-watch');
     expect(config.enabled).toBe(false);

@@ -1,8 +1,8 @@
 /**
- * 基础组件：PageStatePanel（全 tone / badge / actions / extra）、
- * HeaderDropdown、RightContent（SelectLang / Question）、
- * AvatarDropdown（loading / 正常 / 菜单点击登出与跳转）、
- * ScreenshotView（空帧状态 / 帧更新节流 / 开关 / 刷新）。
+ * Basic components: PageStatePanel (all tones / badge / actions / extra),
+ * HeaderDropdown, RightContent (SelectLang / Question),
+ * AvatarDropdown (loading / normal / menu click logout and navigation),
+ * ScreenshotView (empty frame / frame update throttling / switch / refresh).
  */
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import React from 'react';
@@ -33,13 +33,13 @@ import { AvatarDropdown, AvatarName } from '@/components/RightContent/AvatarDrop
 import ScreenshotView from '@/components/ScreenshotView';
 
 describe('PageStatePanel', () => {
-  it('默认 info 且不带 badge', () => {
-    render(<PageStatePanel title="标题" description="描述" />);
-    expect(screen.getByText('标题')).toBeInTheDocument();
-    expect(screen.getByText('描述')).toBeInTheDocument();
+  it('defaults to info with no badge', () => {
+    render(<PageStatePanel title="Title" description="Description" />);
+    expect(screen.getByText('Title')).toBeInTheDocument();
+    expect(screen.getByText('Description')).toBeInTheDocument();
   });
 
-  it('四种 tone 均可渲染', () => {
+  it('renders all four tones', () => {
     const tones = ['info', 'success', 'warning', 'error'] as const;
     for (const tone of tones) {
       const { unmount } = render(<PageStatePanel title={`t-${tone}`} tone={tone} />);
@@ -51,26 +51,26 @@ describe('PageStatePanel', () => {
   it('badgeText + actions + extra', () => {
     render(
       <PageStatePanel
-        title="有徽标"
+        title="Badged"
         badgeText="404"
-        actions={<button>操作</button>}
-        extra={<div>额外内容</div>}
+        actions={<button>Action</button>}
+        extra={<div>Extra content</div>}
       />,
     );
     expect(screen.getByText('404')).toBeInTheDocument();
-    expect(screen.getByText('有徽标')).toBeInTheDocument();
-    expect(screen.getByText('操作')).toBeInTheDocument();
-    expect(screen.getByText('额外内容')).toBeInTheDocument();
+    expect(screen.getByText('Badged')).toBeInTheDocument();
+    expect(screen.getByText('Action')).toBeInTheDocument();
+    expect(screen.getByText('Extra content')).toBeInTheDocument();
   });
 });
 
 describe('RightContent', () => {
-  it('SelectLang 透传渲染', () => {
+  it('renders SelectLang through the mock', () => {
     render(<SelectLang />);
     expect(screen.getByTestId('select-lang')).toBeInTheDocument();
   });
 
-  it('Question 点击打开文档链接', () => {
+  it('opens the docs link on Question click', () => {
     const openSpy = jest.spyOn(window, 'open').mockImplementation(() => null);
     const { container } = render(<Question />);
     fireEvent.click(container.firstElementChild!);
@@ -86,22 +86,22 @@ describe('AvatarDropdown', () => {
     jest.clearAllMocks();
   });
 
-  it('AvatarName 渲染当前用户名', () => {
+  it('renders the current username in AvatarName', () => {
     mockUseModel.mockReturnValue({
-      initialState: { currentUser: { name: '管理员' } },
+      initialState: { currentUser: { name: 'admin' } },
       setInitialState: jest.fn(),
     });
     render(<AvatarName />);
-    expect(screen.getByText('管理员')).toBeInTheDocument();
+    expect(screen.getByText('admin')).toBeInTheDocument();
   });
 
-  it('AvatarName 在 initialState 为 null 时渲染空 span', () => {
+  it('renders an empty span when initialState is null', () => {
     mockUseModel.mockReturnValue({ initialState: null, setInitialState: jest.fn() });
     const { container } = render(<AvatarName />);
     expect(container.querySelector('span.anticon')).toBeInTheDocument();
   });
 
-  it('logout 时 localStorage 异常不阻断跳转', async () => {
+  it('localStorage errors during logout do not block navigation', async () => {
     mockUseModel.mockReturnValue({
       initialState: { currentUser: { name: 'op' } },
       setInitialState: jest.fn(),
@@ -119,7 +119,7 @@ describe('AvatarDropdown', () => {
     expect(historyMock.replace).toHaveBeenCalled();
   });
 
-  it('已在登录页时不重复跳转', async () => {
+  it('does not navigate again when already on the login page', async () => {
     mockUseModel.mockReturnValue({
       initialState: { currentUser: { name: 'op' } },
       setInitialState: jest.fn(),
@@ -135,7 +135,7 @@ describe('AvatarDropdown', () => {
     window.history.replaceState({}, '', '/');
   });
 
-  it('URL 带 redirect 参数时登出不再追加跳转', async () => {
+  it('logout does not append a redirect when the URL already has a redirect param', async () => {
     mockUseModel.mockReturnValue({
       initialState: { currentUser: { name: 'op' } },
       setInitialState: jest.fn(),
@@ -151,19 +151,19 @@ describe('AvatarDropdown', () => {
     window.history.replaceState({}, '', '/');
   });
 
-  it('initialState 缺失时渲染 loading Spin', () => {
+  it('renders a loading Spin when initialState is missing', () => {
     mockUseModel.mockReturnValue({ initialState: undefined, setInitialState: jest.fn() });
     const { container } = render(<AvatarDropdown />);
     expect(container.querySelector('.ant-spin')).toBeInTheDocument();
   });
 
-  it('currentUser 缺失时渲染 loading Spin', () => {
+  it('renders a loading Spin when currentUser is missing', () => {
     mockUseModel.mockReturnValue({ initialState: {}, setInitialState: jest.fn() });
     const { container } = render(<AvatarDropdown />);
     expect(container.querySelector('.ant-spin')).toBeInTheDocument();
   });
 
-  it('正常态渲染 HeaderDropdown 并传递菜单', () => {
+  it('renders HeaderDropdown in the normal state and passes the menu', () => {
     mockUseModel.mockReturnValue({
       initialState: { currentUser: { name: 'op' } },
       setInitialState: jest.fn(),
@@ -174,14 +174,14 @@ describe('AvatarDropdown', () => {
       </AvatarDropdown>,
     );
     expect(screen.getByTestId('hd-capture')).toBeInTheDocument();
-    // menu=true 时包含个人中心 + 分隔线 + 退出登录
+    // menu=true includes account center + divider + logout
     const items = mockCapturedMenuProps.menu.items;
     expect(items.some((item: any) => item?.key === 'center')).toBe(true);
     expect(items.some((item: any) => item?.type === 'divider')).toBe(true);
     expect(items.some((item: any) => item?.key === 'logout')).toBe(true);
   });
 
-  it('menu=false 时无个人中心项', () => {
+  it('no account-center item when menu=false', () => {
     mockUseModel.mockReturnValue({
       initialState: { currentUser: { name: 'op' } },
       setInitialState: jest.fn(),
@@ -192,7 +192,7 @@ describe('AvatarDropdown', () => {
     expect(items.some((item: any) => item?.key === 'logout')).toBe(true);
   });
 
-  it('菜单 logout：flushSync 清空用户并跳转登录页（携带 redirect）', async () => {
+  it('menu logout: flushSync clears the user and navigates to the login page (with redirect)', async () => {
     const setInitialState = jest.fn();
     mockUseModel.mockReturnValue({
       initialState: { currentUser: { name: 'op' } },
@@ -211,7 +211,7 @@ describe('AvatarDropdown', () => {
     });
   });
 
-  it('菜单非 logout 项跳转账户页', async () => {
+  it('non-logout menu item navigates to the account page', async () => {
     mockUseModel.mockReturnValue({
       initialState: { currentUser: { name: 'op' } },
       setInitialState: jest.fn(),
@@ -225,7 +225,7 @@ describe('AvatarDropdown', () => {
     expect(historyMock.push).toHaveBeenCalledWith('/admin/account/center');
   });
 
-  it('logout 时 setInitialState 的 updater 被执行并清空 currentUser', async () => {
+  it('setInitialState updater runs on logout and clears currentUser', async () => {
     let applied: unknown;
     const setInitialState = jest.fn((updater: (s: unknown) => unknown) => {
       applied = updater?.({ currentUser: { name: 'op' } });
@@ -241,7 +241,7 @@ describe('AvatarDropdown', () => {
     });
 
     expect(setInitialState).toHaveBeenCalledTimes(1);
-    // updater 基于旧 state 保留其余字段，仅清空 currentUser
+    // updater keeps the remaining fields based on the old state and only clears currentUser
     expect(applied).toEqual({ currentUser: undefined });
     expect(historyMock.replace).toHaveBeenCalled();
   });
@@ -256,19 +256,19 @@ describe('ScreenshotView', () => {
     jest.useRealTimers();
   });
 
-  it('ws 断连时空帧显示断连提示，关闭开关显示关闭文案', () => {
+  it('shows the disconnected hint on an empty frame when ws is closed, and the off text when the switch is off', () => {
     const { container } = render(<ScreenshotView height={300} />);
 
-    expect(screen.getByText('无法接收游戏画面，请检查与 Agent 的连接后重试')).toBeInTheDocument();
+    expect(screen.getByText('无法接收游戏画面，请检查与 Agent 的连接后重试')).toBeInTheDocument(); // i18n-keep
 
     const switchEl = container.querySelector('.ant-switch')!;
     act(() => {
       fireEvent.click(switchEl);
     });
-    expect(screen.getByText('预览已关闭')).toBeInTheDocument();
+    expect(screen.getByText('预览已关闭')).toBeInTheDocument(); // i18n-keep
   });
 
-  it('ws 已连接时空帧显示等待提示', async () => {
+  it('shows the waiting hint on an empty frame when ws is connected', async () => {
     const wsModule = await import('@/services/websocket');
     class FakeWS {
       static OPEN = 1;
@@ -287,16 +287,16 @@ describe('ScreenshotView', () => {
     socket!.simulateOpen();
 
     render(<ScreenshotView height={300} />);
-    expect(screen.getByText('连接 Agent 后此处将实时显示游戏画面')).toBeInTheDocument();
+    expect(screen.getByText('连接 Agent 后此处将实时显示游戏画面')).toBeInTheDocument(); // i18n-keep
     expect(
-      screen.queryByText('无法接收游戏画面，请检查与 Agent 的连接后重试'),
+      screen.queryByText('无法接收游戏画面，请检查与 Agent 的连接后重试'), // i18n-keep
     ).not.toBeInTheDocument();
 
     wsModule.default.disconnect();
     (global as any).WebSocket = undefined;
   });
 
-  it('refresh 按钮触发 loading 状态', () => {
+  it('refresh button triggers the loading state', () => {
     const { container } = render(<ScreenshotView />);
     const refreshBtn = container.querySelector('button.ant-btn')!;
     act(() => {
@@ -305,7 +305,7 @@ describe('ScreenshotView', () => {
     expect(refreshBtn.className).toContain('ant-btn-loading');
   });
 
-  it('订阅 screenshot 帧后 50ms 节流更新画面，img onLoad 清除 loading', async () => {
+  it('throttles screenshot frame updates by 50ms after subscribing; img onLoad clears loading', async () => {
     const wsModule = await import('@/services/websocket');
     class FakeWS {
       static OPEN = 1;
@@ -349,7 +349,7 @@ describe('ScreenshotView', () => {
     const img = screen.getByAltText('Screenshot') as HTMLImageElement;
     expect(img.src).toContain('data:image/png');
 
-    // refresh 置 loading，img onLoad 后清除
+    // refresh sets loading; img onLoad clears it
     const refreshBtn = container.querySelector('button.ant-btn')!;
     act(() => {
       fireEvent.click(refreshBtn);
@@ -363,7 +363,7 @@ describe('ScreenshotView', () => {
     (global as any).WebSocket = undefined;
   });
 
-  it('50ms 节流窗口内连续两帧只保留最后一帧（清除挂起的更新定时器）', async () => {
+  it('keeps only the last frame of two consecutive frames within the 50ms throttle window (clears the pending update timer)', async () => {
     const wsModule = await import('@/services/websocket');
     class FakeWS {
       static OPEN = 1;
@@ -389,7 +389,7 @@ describe('ScreenshotView', () => {
 
     const { container } = render(<ScreenshotView />);
 
-    // 同一节流窗口内先发 A 再发 B：B 到达时应清除 A 的挂起定时器
+    // Send A then B within the same throttle window: when B arrives it should clear A's pending timer
     act(() => {
       socket!.simulateMessage({
         type: 'screenshot',
@@ -408,24 +408,24 @@ describe('ScreenshotView', () => {
     expect(img.src).toContain('frameB');
     expect(img.src).not.toContain('frameA');
 
-    // 刷新按钮复位于非 loading
+    // Refresh button resets to non-loading
     const refreshBtn = container.querySelector('button.ant-btn')!;
     expect(refreshBtn.className).not.toContain('ant-btn-loading');
 
     (global as any).WebSocket = undefined;
   });
 
-  it('开关关闭后可重新打开（re-enable 分支）', async () => {
+  it('can be re-enabled after the switch is turned off (re-enable branch)', async () => {
     render(<ScreenshotView />);
 
     const switchEl = () => document.querySelector('.ant-switch')!;
-    // 关闭：清空画面并显示关闭文案
+    // Turn off: clear the image and show the off text
     act(() => {
       fireEvent.click(switchEl());
     });
-    expect(screen.getByText('预览已关闭')).toBeInTheDocument();
+    expect(screen.getByText('预览已关闭')).toBeInTheDocument(); // i18n-keep
 
-    // 重新打开：恢复订阅，缓存的当前帧经节流后重新显示
+    // Turn back on: resubscribe; the cached current frame reappears after the throttle delay
     act(() => {
       fireEvent.click(switchEl());
     });
@@ -433,6 +433,6 @@ describe('ScreenshotView', () => {
       jest.advanceTimersByTime(60);
     });
     expect(screen.getByAltText('Screenshot')).toBeInTheDocument();
-    expect(screen.queryByText('预览已关闭')).not.toBeInTheDocument();
+    expect(screen.queryByText('预览已关闭')).not.toBeInTheDocument(); // i18n-keep
   });
 });

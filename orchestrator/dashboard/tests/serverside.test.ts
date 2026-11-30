@@ -1,7 +1,7 @@
 /**
- * 无 window（Node/SSR）环境兜底分支：
- * - stores/scope：读写跳过 localStorage、事件派发跳过 window
- * - services/core/http：getToken 跳过、createEventSource/buildDownloadUrl 回退 http://localhost
+ * Fallback branches in a windowless (Node/SSR) environment:
+ * - stores/scope: read/write skips localStorage, event dispatch skips window
+ * - services/core/http: getToken skipped, createEventSource/buildDownloadUrl fall back to http://localhost
  *
  * @jest-environment node
  */
@@ -13,9 +13,9 @@ beforeAll(async () => {
   http = await import('@/services/core/http');
 });
 
-describe('无 window 环境（typeof window === "undefined"）', () => {
-  it('scope 模块加载/读写均不触碰 storage，也不派发 DOM 事件', () => {
-    // 模块加载时的 hydrateScope 在无 window 下安全回退空 scope
+describe('windowless environment (typeof window === "undefined")', () => {
+  it('scope module load and read/write touch neither storage nor DOM events', () => {
+    // hydrateScope at module load safely falls back to an empty scope when window is absent
     expect(scope.getScope()).toEqual({});
 
     const listener = jest.fn();
@@ -26,7 +26,7 @@ describe('无 window 环境（typeof window === "undefined"）', () => {
     unsub();
   });
 
-  it('fetchJSON 无 window 时不附带 Authorization / scope 头', async () => {
+  it('fetchJSON sends no Authorization / scope headers when window is absent', async () => {
     scope.setScope({ gameId: undefined, env: undefined }, { persist: false, emit: false });
 
     const fetchMock = jest.fn(async () => ({
@@ -47,7 +47,7 @@ describe('无 window 环境（typeof window === "undefined"）', () => {
     delete (global as any).fetch;
   });
 
-  it('createEventSource / buildDownloadUrl 回退 http://localhost origin', () => {
+  it('createEventSource / buildDownloadUrl fall back to the http://localhost origin', () => {
     class FakeEventSource {
       url: string;
       constructor(url: string) {

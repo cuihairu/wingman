@@ -1,5 +1,6 @@
 /**
- * scope.ts 状态_store：读写、持久化开关、事件广播、订阅退订、hydrate。
+ * scope.ts state store: read/write, persist toggles, event broadcast,
+ * subscribe unsubscribe, hydrate.
  */
 
 let scopeModule: typeof import('@/stores/scope');
@@ -19,11 +20,11 @@ describe('scope store', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    // 重置模块内缓存状态（setScope 是合并语义，需显式置空字段）
+    // Reset the module-level cached state (setScope is a merge semantic, so fields must be explicitly cleared)
     scopeModule.setScope({ gameId: undefined, env: undefined }, { persist: false, emit: false });
   });
 
-  it('setScope 默认持久化并广播事件', () => {
+  it('setScope persists by default and broadcasts events', () => {
     const listener = jest.fn();
     const unsub = scopeModule.subscribeScope(listener);
     const eventListener = jest.fn();
@@ -46,7 +47,7 @@ describe('scope store', () => {
     unsub();
   });
 
-  it('persist=false / emit=false 关闭持久化与广播', () => {
+  it('persist=false / emit=false disables persistence and broadcast', () => {
     const listener = jest.fn();
     scopeModule.subscribeScope(listener);
     const eventListener = jest.fn();
@@ -61,27 +62,27 @@ describe('scope store', () => {
     window.removeEventListener('scope:change', eventListener);
   });
 
-  it('只设置部分字段时保留其余字段（合并语义）', () => {
+  it('setting only some fields keeps the remaining fields (merge semantic)', () => {
     scopeModule.setScope({ gameId: 'keep', env: 'e1' }, { persist: false, emit: false });
     scopeModule.setScope({ env: 'e2' }, { persist: false, emit: false });
     expect(scopeModule.getScope()).toEqual({ gameId: 'keep', env: 'e2' });
   });
 
-  it('持久化时只写存在的字段', () => {
+  it('persists only existing fields', () => {
     jest.clearAllMocks();
     scopeModule.setScope({ env: 'only-env' });
     expect(localStorageMock.setItem).toHaveBeenCalledTimes(1);
     expect(localStorageMock.setItem).toHaveBeenCalledWith('env', 'only-env');
   });
 
-  it('持久化时缺 env 字段则跳过写入', () => {
+  it('skips writing when the env field is missing while persisting', () => {
     jest.clearAllMocks();
     scopeModule.setScope({ gameId: 'solo-game' });
     expect(localStorageMock.setItem).toHaveBeenCalledTimes(1);
     expect(localStorageMock.setItem).toHaveBeenCalledWith('game_id', 'solo-game');
   });
 
-  it('hydrateScope 从 localStorage 恢复', () => {
+  it('hydrateScope restores from localStorage', () => {
     localStorageMock.getItem.mockImplementation((key: string) =>
       key === 'game_id' ? 'hg' : key === 'env' ? 'test' : null,
     );
@@ -91,13 +92,13 @@ describe('scope store', () => {
     expect(scopeModule.getScope()).toEqual({ gameId: 'hg', env: 'test' });
   });
 
-  it('hydrateScope 存储为空时不覆盖当前状态', () => {
+  it('hydrateScope does not overwrite current state when storage is empty', () => {
     localStorageMock.getItem.mockReturnValue(null);
     scopeModule.setScope({ gameId: 'stay' }, { persist: false, emit: false });
     expect(scopeModule.hydrateScope()).toEqual({ gameId: 'stay' });
   });
 
-  it('subscribeScope 返回退订函数', () => {
+  it('subscribeScope returns an unsubscribe function', () => {
     const listener = jest.fn();
     const unsub = scopeModule.subscribeScope(listener);
     unsub();
@@ -105,14 +106,14 @@ describe('scope store', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it('读取存储抛异常时 hydrate 安全回退空 scope', () => {
+  it('hydrate safely falls back to an empty scope when reading storage throws', () => {
     localStorageMock.getItem.mockImplementation(() => {
       throw new Error('storage blocked');
     });
     expect(scopeModule.hydrateScope()).toEqual({});
   });
 
-  it('持久化抛异常时 setScope 不中断', () => {
+  it('setScope does not throw when persisting throws', () => {
     localStorageMock.setItem.mockImplementation(() => {
       throw new Error('quota exceeded');
     });

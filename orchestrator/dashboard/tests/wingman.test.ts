@@ -1,6 +1,7 @@
 /**
- * wingman.ts 补全：normalize* 各分支（camel/snake 双写、JSON 字符串字段、
- * 非法枚举回退）、format 工具、状态→颜色映射、脚本执行日志归一化。
+ * wingman.ts coverage: normalize* branches (camel/snake dual naming, JSON
+ * string fields, invalid enum fallbacks), format helpers, status-to-color
+ * mappings, and script execution log normalization.
  */
 import { request } from '@umijs/max';
 import * as wingman from '@/services/wingman';
@@ -16,16 +17,16 @@ beforeEach(() => {
 });
 
 describe('normalizeWorkflow / normalizeWorkflowInstance', () => {
-  it('steps 为 JSON 字符串 + snake_case 字段 + 非法 status 回退 pending', async () => {
+  it('steps as a JSON string plus snake_case fields and invalid status falls back to pending', async () => {
     mockResponse([
       {
         ID: 'w1',
-        Name: '日常任务',
+        Name: 'daily-task',
         description: 'd',
         StepsJSON: JSON.stringify([
           {
             id: 's1',
-            name: '第一步',
+            name: 'first-step',
             script: 'main.lua',
             workers: 'a, b ,',
             depends_on: 's0',
@@ -44,7 +45,7 @@ describe('normalizeWorkflow / normalizeWorkflowInstance', () => {
     const wf = resp.data![0];
     expect(wf).toMatchObject({
       id: 'w1',
-      name: '日常任务',
+      name: 'daily-task',
       status: wingman.WorkflowStatus.Pending,
       sharedContext: { hp: 99 },
     });
@@ -58,7 +59,7 @@ describe('normalizeWorkflow / normalizeWorkflowInstance', () => {
     });
   });
 
-  it('steps/context 为非法 JSON 字符串时回退空值，workers 为数组时 trim 过滤', async () => {
+  it('falls back to empty values for invalid steps/context JSON and trims array workers', async () => {
     mockResponse([
       {
         id: 'w2',
@@ -75,7 +76,7 @@ describe('normalizeWorkflow / normalizeWorkflowInstance', () => {
     expect(wf.sharedContext).toEqual({});
   });
 
-  it('getWorkflow 归一化实例：stepStatus 数组形式 + workerStatus 记录形式', async () => {
+  it('normalizes getWorkflow instances: stepStatus array form plus workerStatus record form', async () => {
     mockResponse({
       id: 'wf1',
       status: 'running',
@@ -109,7 +110,7 @@ describe('normalizeWorkflow / normalizeWorkflowInstance', () => {
     expect(inst.currentStepId).toBe('s1');
   });
 
-  it('workerStatus 数组形式 + 非法成员被跳过', async () => {
+  it('skips invalid members in the workerStatus array form', async () => {
     mockResponse({
       id: 'wf2',
       stepStatus: { s1: { Status: 'SKIPPED' } },
@@ -120,15 +121,15 @@ describe('normalizeWorkflow / normalizeWorkflowInstance', () => {
     expect(inst.workerStatus.w9.status).toBe(wingman.StepStatus.Skipped);
   });
 
-  it('unwrapResponseData：响应无 success 字段时按裸数据解包', async () => {
+  it('unwrapResponseData unwraps raw data when the response has no success field', async () => {
     mockedRequest.mockResolvedValueOnce([{ id: 'raw' }]);
     const resp = await wingman.getWorkflows();
     expect(resp.data![0].id).toBe('raw');
   });
 });
 
-describe('脚本 API 与 normalizeScript / normalizeScriptLog', () => {
-  it('createScript 归一化脚本：running 状态、executionId、Date/字符串时间', async () => {
+describe('script APIs and normalizeScript / normalizeScriptLog', () => {
+  it('createScript normalizes running status, executionId, and Date/string times', async () => {
     mockResponse({
       id: 's1',
       name: 'x.lua',
@@ -148,7 +149,7 @@ describe('脚本 API 与 normalizeScript / normalizeScriptLog', () => {
     });
   });
 
-  it('normalizeScript 缺省：path 兜底 name/id，非法时间回退 0，is_running 蛇形字段', async () => {
+  it('normalizeScript defaults: path falls back to name/id, invalid time to 0, is_running snake_case field', async () => {
     mockResponse([{ path: '/scripts/a.lua', is_running: true, modifiedTime: 'not-a-date' }]);
     const resp = await wingman.getScripts();
     const script = resp.data![0];
@@ -158,10 +159,10 @@ describe('脚本 API 与 normalizeScript / normalizeScriptLog', () => {
     expect(script.executionId).toBeUndefined();
   });
 
-  it('getScriptLogs 归一化日志：时间/级别/消息多字段回退', async () => {
+  it('getScriptLogs normalizes logs with multi-field fallbacks for time/level/message', async () => {
     mockResponse([
-      { timestamp: '2024-01-01T00:00:00Z', level: 'WARN', output: '警告内容' },
-      { level: 'BOGUS', message: '普通消息', createdAt: 1700000000000 },
+      { timestamp: '2024-01-01T00:00:00Z', level: 'WARN', output: 'warning-text' },
+      { level: 'BOGUS', message: 'plain-message', createdAt: 1700000000000 },
       { CreatedAt: '2024-06-01T00:00:00.000Z', Level: 'ERROR', Output: 'E' },
       {},
     ]);
@@ -171,20 +172,20 @@ describe('脚本 API 与 normalizeScript / normalizeScriptLog', () => {
       data: { executionId: 'exec-1', offset: 10, limit: 50 },
     });
     const logs = resp.data!;
-    expect(logs[0]).toMatchObject({ level: 'warn', message: '警告内容' });
+    expect(logs[0]).toMatchObject({ level: 'warn', message: 'warning-text' });
     expect(logs[0].timestamp).toBe(Date.parse('2024-01-01T00:00:00Z'));
-    expect(logs[1]).toMatchObject({ level: 'info', message: '普通消息', timestamp: 1700000000000 });
+    expect(logs[1]).toMatchObject({ level: 'info', message: 'plain-message', timestamp: 1700000000000 });
     expect(logs[2]).toMatchObject({ level: 'error', message: 'E' });
     expect(logs[3].level).toBe('info');
   });
 
-  it('runScript 归一化 executionId（scriptId 兜底）', async () => {
+  it('runScript normalizes executionId with scriptId as fallback', async () => {
     mockResponse({ scriptId: 'exec-9' });
     const resp = await wingman.runScript('a.lua', ['--v']);
     expect(resp.data).toEqual({ executionId: 'exec-9' });
   });
 
-  it('getScriptContent / saveScriptContent / deleteScript / stopScript 直通', async () => {
+  it('getScriptContent / saveScriptContent / deleteScript / stopScript pass through', async () => {
     mockResponse('print(1)');
     expect((await wingman.getScriptContent('a.lua')).data).toBe('print(1)');
     mockResponse(undefined);
@@ -204,8 +205,8 @@ describe('脚本 API 与 normalizeScript / normalizeScriptLog', () => {
   });
 });
 
-describe('格式化工具', () => {
-  it('formatBytes 各单位', () => {
+describe('formatting helpers', () => {
+  it('formatBytes for each unit', () => {
     expect(wingman.formatBytes(0)).toBe('0 B');
     expect(wingman.formatBytes(1)).toBe('1.00 B');
     expect(wingman.formatBytes(1024)).toBe('1.00 KB');
@@ -214,7 +215,7 @@ describe('格式化工具', () => {
     expect(wingman.formatBytes(1024 ** 4)).toBe('1.00 TB');
   });
 
-  it('formatDuration 各区间', () => {
+  it('formatDuration for each range', () => {
     expect(wingman.formatDuration(500)).toBe('500ms');
     expect(wingman.formatDuration(1500)).toBe('1.5s');
     expect(wingman.formatDuration(90000)).toBe('1.5m');
@@ -222,8 +223,8 @@ describe('格式化工具', () => {
   });
 });
 
-describe('状态颜色映射', () => {
-  it('AgentStatus 全枚举 + 默认', () => {
+describe('status color mappings', () => {
+  it('every AgentStatus enum value plus the default', () => {
     expect(wingman.getAgentStatusColor(wingman.AgentStatus.Online)).toBe('green');
     expect(wingman.getAgentStatusColor(wingman.AgentStatus.Idle)).toBe('blue');
     expect(wingman.getAgentStatusColor(wingman.AgentStatus.Busy)).toBe('orange');
@@ -232,7 +233,7 @@ describe('状态颜色映射', () => {
     expect(wingman.getAgentStatusColor('whatever' as wingman.AgentStatus)).toBe('default');
   });
 
-  it('WorkflowStatus 全枚举 + 默认', () => {
+  it('every WorkflowStatus enum value plus the default', () => {
     expect(wingman.getWorkflowStatusColor(wingman.WorkflowStatus.Completed)).toBe('success');
     expect(wingman.getWorkflowStatusColor(wingman.WorkflowStatus.Running)).toBe('processing');
     expect(wingman.getWorkflowStatusColor(wingman.WorkflowStatus.Failed)).toBe('error');
@@ -241,7 +242,7 @@ describe('状态颜色映射', () => {
     expect(wingman.getWorkflowStatusColor('nope' as wingman.WorkflowStatus)).toBe('default');
   });
 
-  it('StepStatus 全枚举 + 默认', () => {
+  it('every StepStatus enum value plus the default', () => {
     expect(wingman.getStepStatusColor(wingman.StepStatus.Completed)).toBe('success');
     expect(wingman.getStepStatusColor(wingman.StepStatus.Running)).toBe('processing');
     expect(wingman.getStepStatusColor(wingman.StepStatus.Failed)).toBe('error');
@@ -251,8 +252,8 @@ describe('状态颜色映射', () => {
   });
 });
 
-describe('Agent 触发器 API（getAgentTriggers / toggleAgentTrigger）', () => {
-  it('getAgentTriggers 归一化 runtime trigger.list 条目', async () => {
+describe('agent trigger APIs (getAgentTriggers / toggleAgentTrigger)', () => {
+  it('getAgentTriggers normalizes runtime trigger.list entries', async () => {
     mockResponse([
       {
         id: 1,
@@ -293,20 +294,20 @@ describe('Agent 触发器 API（getAgentTriggers / toggleAgentTrigger）', () =>
       cooldown: 3000,
       lastTriggered: false,
     });
-    // 字符串数字回退为数值
+    // Numeric strings fall back to numbers
     expect(trigger.condition.region).toEqual({ x: 10, y: 20, width: 100, height: 50 });
     expect(trigger.condition.tolerance).toBe(15);
     expect(trigger.actions[0]).toMatchObject({ type: 'RunScript', value: 'heal.lua' });
 
-    // 非法条目安全回退
+    // Invalid entries fall back safely
     const fallback = resp.data![1];
     expect(fallback.id).toBe('');
-    expect(fallback.name).toBe('未命名触发器');
+    expect(fallback.name).toBe('未命名触发器'); // i18n-keep: fallback name from src/services/wingman/agents.ts
     expect(fallback.enabled).toBe(false);
     expect(fallback.actions).toEqual([]);
   });
 
-  it('toggleAgentTrigger 携带触发器 id POST', async () => {
+  it('toggleAgentTrigger POSTs with the trigger id', async () => {
     mockResponse({ id: '1', enabled: false });
 
     const resp = await wingman.toggleAgentTrigger('agent-1', '1');
@@ -318,7 +319,7 @@ describe('Agent 触发器 API（getAgentTriggers / toggleAgentTrigger）', () =>
   });
 });
 
-describe('Agent 触发器 CRUD API（create / update / remove）', () => {
+describe('agent trigger CRUD APIs (create / update / remove)', () => {
   const config: wingman.AgentTriggerConfigInput = {
     name: 'boss-alert',
     enabled: true,
@@ -334,7 +335,7 @@ describe('Agent 触发器 CRUD API（create / update / remove）', () => {
     actions: [{ type: 'Click', value: '', x: 100, y: 200, delay: 0 }],
   };
 
-  it('createAgentTrigger POST 配置原样上送，返回 runtime 分配 id', async () => {
+  it('createAgentTrigger POSTs the config as-is and returns the runtime-assigned id', async () => {
     mockResponse({ id: '42', name: 'boss-alert' });
 
     const resp = await wingman.createAgentTrigger('agent-1', config);
@@ -345,7 +346,7 @@ describe('Agent 触发器 CRUD API（create / update / remove）', () => {
     expect(resp.data).toEqual({ id: '42', name: 'boss-alert' });
   });
 
-  it('updateAgentTrigger PUT 到 /:triggerId 并携带配置', async () => {
+  it('updateAgentTrigger PUTs to /:triggerId with the config', async () => {
     mockResponse({ id: '42' });
 
     const resp = await wingman.updateAgentTrigger('agent-1', '42', { cooldown: 9000 });
@@ -356,7 +357,7 @@ describe('Agent 触发器 CRUD API（create / update / remove）', () => {
     expect(resp.data).toEqual({ id: '42' });
   });
 
-  it('removeAgentTrigger DELETE 到 /:triggerId', async () => {
+  it('removeAgentTrigger DELETEs /:triggerId', async () => {
     mockResponse({ id: '42' });
 
     await wingman.removeAgentTrigger('agent-1', '42');
@@ -366,7 +367,7 @@ describe('Agent 触发器 CRUD API（create / update / remove）', () => {
     );
   });
 
-  it('toStrictNumber：非有限数值与非数字字符串回退 0，action 缺 type/value 回退空串', async () => {
+  it('toStrictNumber falls back to 0 for non-finite numbers and non-numeric strings; empty type/value for missing action fields', async () => {
     mockResponse([
       {
         id: 't-nan',
@@ -391,8 +392,8 @@ describe('Agent 触发器 CRUD API（create / update / remove）', () => {
   });
 });
 
-describe('normalize 补全：snake/大写字段回退与缺省兜底', () => {
-  it('steps 数组直传：workers 数组 trim 过滤、ID/Name/Script 大写字段回退、空对象兜底', async () => {
+describe('remaining normalize branches: snake/uppercase field fallbacks and defaults', () => {
+  it('steps passed as an array: trims workers, falls back to uppercase ID/Name/Script fields, and defaults empty objects', async () => {
     mockResponse([
       {
         id: 'w3',
@@ -421,7 +422,7 @@ describe('normalize 补全：snake/大写字段回退与缺省兜底', () => {
     expect(steps[1]).toMatchObject({ id: '', name: '', script: '' });
   });
 
-  it('stepStatus 为记录且值为裸字符串时按原始值归一化', async () => {
+  it('normalizes raw string values in a stepStatus record', async () => {
     mockResponse({
       id: 'wf3',
       stepStatus: { s5: 'running', s6: 'bogus-status' },
@@ -431,13 +432,13 @@ describe('normalize 补全：snake/大写字段回退与缺省兜底', () => {
     expect(inst.stepStatus.s6).toBe(wingman.StepStatus.Pending);
   });
 
-  it('getWorkflowTemplates：响应缺 data 字段时回退空数组', async () => {
+  it('getWorkflowTemplates falls back to an empty array when the response has no data field', async () => {
     mockedRequest.mockResolvedValueOnce({ success: true });
     const templates = await wingman.getWorkflowTemplates();
     expect(templates).toEqual([]);
   });
 
-  it('normalizeScript：仅有 name 时 id/path 均回退 name', async () => {
+  it('normalizeScript falls back to name for both id and path when only name is present', async () => {
     mockResponse([{ name: 'only-name.lua' }]);
     const resp = await wingman.getScripts();
     const script = resp.data![0];
@@ -446,8 +447,8 @@ describe('normalize 补全：snake/大写字段回退与缺省兜底', () => {
   });
 });
 
-describe('批量操作 API（batch run / stop / trigger）', () => {
-  it('batchRunScript POST 选择器 + path，响应归一化 BatchSummary', async () => {
+describe('batch operation APIs (batch run / stop / trigger)', () => {
+  it('batchRunScript POSTs a selector plus path and normalizes the BatchSummary response', async () => {
     mockResponse({
       total: 2,
       succeeded: 1,
@@ -472,7 +473,7 @@ describe('批量操作 API（batch run / stop / trigger）', () => {
     });
   });
 
-  it('batchStopScript POST 选择器 + executionId，空 results 归一化为数组', async () => {
+  it('batchStopScript POSTs a selector plus executionId and normalizes empty results to an array', async () => {
     mockResponse({ total: 0, succeeded: 0, failed: 0 });
 
     const resp = await wingman.batchStopScript({ tags: ['prod', 'edge'] }, 'demo');
@@ -483,7 +484,7 @@ describe('批量操作 API（batch run / stop / trigger）', () => {
     expect(resp.data!.results).toEqual([]);
   });
 
-  it('batchCreateTrigger POST 选择器 + 平铺触发器配置', async () => {
+  it('batchCreateTrigger POSTs a selector plus flattened trigger config', async () => {
     const config: wingman.AgentTriggerConfigInput = {
       name: 'batch-trigger',
       enabled: true,
@@ -499,7 +500,7 @@ describe('批量操作 API（batch run / stop / trigger）', () => {
     });
   });
 
-  it('normalizeBatchSummary 宽容回退：非法 total 与缺失/畸形 results', async () => {
+  it('normalizeBatchSummary tolerantly falls back on invalid total and missing/malformed results', async () => {
     mockResponse({ total: 'bad', results: [null, { agentId: 'a1' }, 42] });
 
     const resp = await wingman.batchRunScript({ agentIds: ['a1'] }, 'x.lua');

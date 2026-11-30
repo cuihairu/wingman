@@ -1,7 +1,7 @@
 /**
- * services/api 剩余函数：admin 用户/角色 CRUD、audit 全参数、
- * me profile 归一化（camel/snake 双写、envMeta 派生 envs）、
- * messages 归一化与已读接口。
+ * Remaining services/api functions: admin user/role CRUD, audit full parameters,
+ * me profile normalization (camel/snake dual-write, envMeta-derived envs),
+ * messages normalization and read APIs.
  */
 import { request } from '@umijs/max';
 import * as admin from '@/services/api/admin';
@@ -29,8 +29,8 @@ function lastFetch(): { url: string; init: RequestInit } {
   return { url: String(calls[calls.length - 1][0]), init: calls[calls.length - 1][1] ?? {} };
 }
 
-describe('admin.ts 用户/角色 CRUD', () => {
-  it('listUsers 支持 role/keyword 过滤', async () => {
+describe('admin.ts user/role CRUD', () => {
+  it('listUsers supports role/keyword filtering', async () => {
     await admin.listUsers({ role: 'admin', keyword: 'li' });
     const { url } = lastFetch();
     expect(url).toBe('/api/admin/users?role=admin&keyword=li');
@@ -55,7 +55,7 @@ describe('admin.ts 用户/角色 CRUD', () => {
     await admin.createRole({ code: 'ops', permissions: ['a.read'] });
     expect(lastFetch().init.method).toBe('POST');
 
-    await admin.updateRole('ops team', { name: '运维' });
+    await admin.updateRole('ops team', { name: 'operations' });
     const upd = lastFetch();
     expect(upd.url).toBe('/api/admin/roles/ops%20team');
     expect(upd.init.method).toBe('PUT');
@@ -65,15 +65,15 @@ describe('admin.ts 用户/角色 CRUD', () => {
   });
 });
 
-describe('admin.ts 权限目录分类', () => {
-  it('listPermissionCatalog 支持 category 过滤', async () => {
+describe('admin.ts permission catalog categories', () => {
+  it('listPermissionCatalog supports category filtering', async () => {
     await admin.listPermissionCatalog('net');
     expect(lastFetch().url).toBe('/api/admin/permissions?category=net');
   });
 });
 
-describe('audit.ts 全参数', () => {
-  it('listAudit 透传 actor/start/end/size/page', async () => {
+describe('audit.ts full parameters', () => {
+  it('listAudit forwards actor/start/end/size/page', async () => {
     await audit.listAudit({
       actor: 'admin',
       kinds: 'login',
@@ -87,13 +87,13 @@ describe('audit.ts 全参数', () => {
   });
 });
 
-describe('me.ts 归一化', () => {
-  it('getMyProfile 兼容 profileInfo 嵌套与 snake_case', async () => {
+describe('me.ts normalization', () => {
+  it('getMyProfile supports nested profileInfo and snake_case', async () => {
     mockedRequest.mockResolvedValueOnce({
       profileInfo: {
         id: 3,
         username: 'op',
-        display_name: '操作员',
+        display_name: 'operator',
         active: false,
         roles: ['viewer'],
         created_at: 'c',
@@ -105,7 +105,7 @@ describe('me.ts 归一化', () => {
     expect(profile).toMatchObject({
       id: 3,
       username: 'op',
-      displayName: '操作员',
+      displayName: 'operator',
       active: false,
       roles: ['viewer'],
       createdAt: 'c',
@@ -113,26 +113,26 @@ describe('me.ts 归一化', () => {
     });
   });
 
-  it('getMyProfile 空响应安全', async () => {
+  it('getMyProfile is safe with an empty response', async () => {
     mockedRequest.mockResolvedValueOnce(null);
     const profile = await me.getMyProfile();
     expect(profile.username).toBe('');
     expect(profile.roles).toEqual([]);
   });
 
-  it('getMyGames：envs 数组优先，envMeta 派生 envs，snake_case 字段回退', async () => {
+  it('getMyGames: envs array takes precedence, envMeta derives envs, snake_case fields fall back', async () => {
     mockedRequest.mockResolvedValueOnce({
       games: [
         {
           game_id: 'g1',
           name: 'game-one',
-          display_name: '游戏一',
+          display_name: 'Game One',
           envMeta: [{ env: 'dev' }, { env: 'prod' }, { env: null }],
           permissions: ['a.read'],
         },
         {
           gameId: 'g2',
-          gameName: '游戏二',
+          gameName: 'Game Two',
           envs: ['staging'],
         },
         {},
@@ -143,21 +143,21 @@ describe('me.ts 归一化', () => {
     expect(games[0]).toEqual({
       gameId: 'g1',
       name: 'game-one',
-      gameName: '游戏一',
+      gameName: 'Game One',
       envMeta: [{ env: 'dev' }, { env: 'prod' }, { env: null }],
       envs: ['dev', 'prod'],
       permissions: ['a.read'],
     });
-    expect(games[1]).toMatchObject({ gameId: 'g2', gameName: '游戏二', envs: ['staging'] });
+    expect(games[1]).toMatchObject({ gameId: 'g2', gameName: 'Game Two', envs: ['staging'] });
     expect(games[2]).toMatchObject({ gameId: undefined, envs: [], permissions: [] });
   });
 
-  it('getMyGames 响应缺 games 时返回空数组', async () => {
+  it('getMyGames returns an empty array when the response lacks games', async () => {
     mockedRequest.mockResolvedValueOnce({});
     expect((await me.getMyGames()).games).toEqual([]);
   });
 
-  it('getMyPermissions 归一化 + 携带查询参数', async () => {
+  it('getMyPermissions normalization + query parameters', async () => {
     mockedRequest.mockResolvedValueOnce({
       admin: true,
       permissions: [
@@ -185,7 +185,7 @@ describe('me.ts 归一化', () => {
     });
   });
 
-  it('getMyPermissions 无参数时不带 params', async () => {
+  it('getMyPermissions omits params when called without arguments', async () => {
     mockedRequest.mockResolvedValueOnce({});
     await me.getMyPermissions();
     expect(mockedRequest).toHaveBeenLastCalledWith('/api/v1/profile/permissions', {
@@ -193,16 +193,16 @@ describe('me.ts 归一化', () => {
     });
   });
 
-  it('updateMyProfile：displayName 兜底 nickname', async () => {
+  it('updateMyProfile: displayName falls back to nickname', async () => {
     mockedRequest.mockResolvedValueOnce(undefined);
-    await me.updateMyProfile({ displayName: '昵称', email: 'a@b.c' });
+    await me.updateMyProfile({ displayName: 'nick', email: 'a@b.c' });
     expect(mockedRequest).toHaveBeenLastCalledWith('/api/v1/profile', {
       method: 'PUT',
-      data: { nickname: '昵称', email: 'a@b.c', phone: undefined, avatar: undefined },
+      data: { nickname: 'nick', email: 'a@b.c', phone: undefined, avatar: undefined },
     });
   });
 
-  it('changeMyPassword 字段映射', async () => {
+  it('changeMyPassword field mapping', async () => {
     mockedRequest.mockResolvedValueOnce(undefined);
     await me.changeMyPassword({ current: 'old', password: 'new' });
     expect(mockedRequest).toHaveBeenLastCalledWith('/api/v1/profile/password', {
@@ -212,8 +212,8 @@ describe('me.ts 归一化', () => {
   });
 });
 
-describe('messages.ts 归一化与已读', () => {
-  it('listMessages 归一化条目（id 数字转字符串、created_at 回退、状态默认 unread）', async () => {
+describe('messages.ts normalization and read state', () => {
+  it('listMessages normalizes items (numeric id to string, created_at fallback, status defaults to unread)', async () => {
     fetchMock.mockImplementationOnce(
       async () =>
         ({
@@ -224,7 +224,7 @@ describe('messages.ts 归一化与已读', () => {
             items: [
               { id: 7, title: 't', content: 'c', status: 'read', createdAt: '2024-01-01' },
               { id: 8, status: 'other', created_at: '2024-01-02' },
-              { title: '无 id 条目' },
+              { title: 'item without id' },
             ],
           }),
         }) as unknown as Response,
@@ -238,13 +238,13 @@ describe('messages.ts 归一化与已读', () => {
     expect(resp.items[2]).toMatchObject({ id: undefined, status: 'unread' });
   });
 
-  it('listMessages items 缺失时返回空数组', async () => {
+  it('listMessages returns an empty array when items is missing', async () => {
     const resp = await messages.listMessages();
     expect(resp.items).toEqual([]);
     expect(resp.total).toBeUndefined();
   });
 
-  it('markMessageRead → POST /api/messages/:id/read（URL 编码）', async () => {
+  it('markMessageRead → POST /api/messages/:id/read (URL encoding)', async () => {
     await messages.markMessageRead('a b');
     const { url, init } = lastFetch();
     expect(url).toBe('/api/messages/a%20b/read');

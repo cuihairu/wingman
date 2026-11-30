@@ -1,7 +1,7 @@
 /**
- * RemoteDesktopToolbar 测试（拆分自 index.test.tsx）：监看模式隐藏发送入口、
- * VNC 无文件块、上传复位、SSH 文件浏览开合、剪贴板发送与复制。
- * guacamole-common-js 全程 mock（jsdom 无真实 WS）。
+ * RemoteDesktopToolbar tests (split from index.test.tsx): view-only hides input controls,
+ * VNC has no file block, upload resets, SSH file-browser toggle, clipboard send and copy.
+ * guacamole-common-js is fully mocked (jsdom has no real WS).
  */
 import { fireEvent, render } from '@testing-library/react';
 import React from 'react';
@@ -25,7 +25,7 @@ beforeEach(() => {
 describe('RemoteDesktopToolbar', () => {
   const noop = () => {};
 
-  it('接管模式：模式条 + 剪贴板发送 + 文件入口（rdp）', () => {
+  it('control mode: mode bar + clipboard send + file controls (rdp)', () => {
     const { getByText, getByPlaceholderText, getByTestId } = render(
       <RemoteDesktopToolbar
         protocol="rdp"
@@ -37,13 +37,13 @@ describe('RemoteDesktopToolbar', () => {
         onUploadFiles={noop}
       />,
     );
-    expect(getByText(/接管模式/)).toBeTruthy();
-    expect(getByPlaceholderText('输入文本发送到远端剪贴板')).toBeTruthy();
+    expect(getByText(/接管模式/)).toBeTruthy(); // i18n-keep: mode text from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
+    expect(getByPlaceholderText('输入文本发送到远端剪贴板')).toBeTruthy(); // i18n-keep: placeholder from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
     expect(getByTestId('remote-file-input')).toBeTruthy();
-    expect(getByText(/驱动器重定向/)).toBeTruthy();
+    expect(getByText(/驱动器重定向/)).toBeTruthy(); // i18n-keep: hint from src/components/RemoteDesktop/types.ts
   });
 
-  it('监看模式：隐藏发送入口、禁用上传，并明示不注入输入', () => {
+  it('view-only mode: hides input controls, disables upload, and states that input is not injected', () => {
     const { queryByPlaceholderText, getByText } = render(
       <RemoteDesktopToolbar
         protocol="ssh"
@@ -55,13 +55,13 @@ describe('RemoteDesktopToolbar', () => {
         onUploadFiles={noop}
       />,
     );
-    expect(queryByPlaceholderText('输入文本发送到远端剪贴板')).toBeNull();
-    expect(getByText(/监看模式：键鼠输入不注入远端/)).toBeTruthy();
-    const btn = getByText(/上传文件/).closest('button');
+    expect(queryByPlaceholderText('输入文本发送到远端剪贴板')).toBeNull(); // i18n-keep: placeholder from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
+    expect(getByText(/监看模式：键鼠输入不注入远端/)).toBeTruthy(); // i18n-keep: hint from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
+    const btn = getByText(/上传文件/).closest('button'); // i18n-keep: button from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
     expect(btn!.disabled).toBe(true);
   });
 
-  it('vnc：整块文件 UI 不渲染', () => {
+  it('vnc: no file UI block is rendered', () => {
     const { queryByTestId, queryByText } = render(
       <RemoteDesktopToolbar
         protocol="vnc"
@@ -74,10 +74,10 @@ describe('RemoteDesktopToolbar', () => {
       />,
     );
     expect(queryByTestId('remote-file-input')).toBeNull();
-    expect(queryByText(/上传文件/)).toBeNull();
+    expect(queryByText(/上传文件/)).toBeNull(); // i18n-keep: button from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
   });
 
-  it('录制中显示红色指示与按键不入录像说明', () => {
+  it('recording shows a red indicator and a note that keystrokes are not recorded', () => {
     const { getByText } = render(
       <RemoteDesktopToolbar
         protocol="vnc"
@@ -89,11 +89,11 @@ describe('RemoteDesktopToolbar', () => {
         onUploadFiles={noop}
       />,
     );
-    expect(getByText(/会话录制中/)).toBeTruthy();
-    expect(getByText(/按键内容不会被录入录像/)).toBeTruthy();
+    expect(getByText(/会话录制中/)).toBeTruthy(); // i18n-keep: status from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
+    expect(getByText(/按键内容不会被录入录像/)).toBeTruthy(); // i18n-keep: status from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
   });
 
-  it('无剪贴板内容时显示占位文案', () => {
+  it('shows a placeholder when the clipboard is empty', () => {
     const { getByText } = render(
       <RemoteDesktopToolbar
         protocol="vnc"
@@ -105,28 +105,28 @@ describe('RemoteDesktopToolbar', () => {
         onUploadFiles={noop}
       />,
     );
-    expect(getByText(/远端复制内容将显示在这里/)).toBeTruthy();
+    expect(getByText(/远端复制内容将显示在这里/)).toBeTruthy(); // i18n-keep: hint from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
   });
 
-  it('有剪贴板内容时展示内容并可复制到本机', () => {
+  it('shows clipboard content and allows copying it locally', () => {
     const onCopyToLocal = jest.fn();
     const { getByText } = render(
       <RemoteDesktopToolbar
         protocol="vnc"
         readOnly={false}
         record={false}
-        clipboard="远端文本"
+        clipboard="remote text"
         onSendClipboard={noop}
         onCopyToLocal={onCopyToLocal}
         onUploadFiles={noop}
       />,
     );
-    expect(getByText('远端文本')).toBeTruthy();
-    fireEvent.click(getByText(/复制到本地/));
-    expect(onCopyToLocal).toHaveBeenCalledWith('远端文本');
+    expect(getByText('remote text')).toBeTruthy();
+    fireEvent.click(getByText(/复制到本地/)); // i18n-keep: button from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
+    expect(onCopyToLocal).toHaveBeenCalledWith('remote text');
   });
 
-  it('发送剪贴板：点击与回车均可，空文本不发送', () => {
+  it('clipboard send: click and Enter both work, empty text is not sent', () => {
     const onSendClipboard = jest.fn();
     const { getByPlaceholderText, getByText } = render(
       <RemoteDesktopToolbar
@@ -139,24 +139,24 @@ describe('RemoteDesktopToolbar', () => {
         onUploadFiles={noop}
       />,
     );
-    const input = getByPlaceholderText('输入文本发送到远端剪贴板');
-    // rc-input 的 onPressEnter 认 e.key，且有 keyLock：keydown 置锁、
-    // keyup 才解——只发 keydown 第二次回车会被吞，故成对模拟
+    const input = getByPlaceholderText('输入文本发送到远端剪贴板'); // i18n-keep: placeholder from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
+    // rc-input onPressEnter reads e.key and has a keyLock: keydown sets the lock,
+    // keyup releases it — a keydown-only pair would swallow the second Enter, so simulate both
     const pressEnter = () => {
       fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 });
       fireEvent.keyUp(input, { key: 'Enter', code: 'Enter', keyCode: 13 });
     };
     fireEvent.change(input, { target: { value: '   ' } });
-    // 空文本：按钮禁用
-    fireEvent.click(getByText(/^发\s?送$/));
-    // 回车在空草稿上同样不发送（按钮禁用拦不住回车，函数自身再兜一层）
+    // Empty text: button is disabled
+    fireEvent.click(getByText(/^发\s?送$/)); // i18n-keep: button from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
+    // Enter does not send an empty draft either (the disabled button cannot block Enter, so the handler guards too)
     pressEnter();
     expect(onSendClipboard).not.toHaveBeenCalled();
 
     fireEvent.change(input, { target: { value: '  hello  ' } });
-    fireEvent.click(getByText(/^发\s?送$/));
+    fireEvent.click(getByText(/^发\s?送$/)); // i18n-keep: button from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
     expect(onSendClipboard).toHaveBeenCalledWith('hello');
-    // 发送后清空草稿
+    // Draft is cleared after sending
     expect((input as HTMLInputElement).value).toBe('');
 
     fireEvent.change(input, { target: { value: 'again' } });
@@ -165,7 +165,7 @@ describe('RemoteDesktopToolbar', () => {
     expect(onSendClipboard).toHaveBeenLastCalledWith('again');
   });
 
-  it('点击上传按钮触发隐藏 input，选中文件后复位', () => {
+  it('upload button clicks the hidden input and resets after file selection', () => {
     const onUploadFiles = jest.fn();
     const { getByText, getByTestId } = render(
       <RemoteDesktopToolbar
@@ -180,7 +180,7 @@ describe('RemoteDesktopToolbar', () => {
     );
     const input = getByTestId('remote-file-input') as HTMLInputElement;
     const clickSpy = jest.spyOn(input, 'click');
-    fireEvent.click(getByText(/^上传文件$/));
+    fireEvent.click(getByText(/^上传文件$/)); // i18n-keep: button from src/components/RemoteDesktop/RemoteDesktopToolbar.tsx
     expect(clickSpy).toHaveBeenCalled();
 
     const file = new File(['x'], 'a.txt', { type: 'text/plain' });
@@ -189,7 +189,7 @@ describe('RemoteDesktopToolbar', () => {
     expect(input.value).toBe('');
   });
 
-  it('用户取消选择（files 为空）也复位，不残留上次的文件名', () => {
+  it('canceling selection (empty files) also resets without leaving a stale filename', () => {
     const onUploadFiles = jest.fn();
     const { getByTestId } = render(
       <RemoteDesktopToolbar
@@ -209,7 +209,7 @@ describe('RemoteDesktopToolbar', () => {
     expect(input.value).toBe('');
   });
 
-  it('ssh：文件浏览按钮就绪前禁用，就绪后可开合；展开态高亮', () => {
+  it('ssh: file-browser button is disabled until ready, then toggles; highlighted when open', () => {
     const onToggleFileBrowser = jest.fn();
     const props = {
       protocol: 'ssh' as const,
@@ -224,13 +224,13 @@ describe('RemoteDesktopToolbar', () => {
     const { getByTestId, rerender } = render(
       <RemoteDesktopToolbar {...props} fileBrowserReady={false} fileBrowserOpen={false} />,
     );
-    // SFTP 对象未上报：禁用且不触发回调
+    // SFTP object not reported: disabled and no callback fired
     const disabledBtn = getByTestId('remote-fs-toggle') as HTMLButtonElement;
     expect(disabledBtn.disabled).toBe(true);
     fireEvent.click(disabledBtn);
     expect(onToggleFileBrowser).not.toHaveBeenCalled();
 
-    // 就绪：可点击；展开态 primary 高亮
+    // Ready: clickable; primary highlighting when open
     rerender(<RemoteDesktopToolbar {...props} fileBrowserReady fileBrowserOpen />);
     const readyBtn = getByTestId('remote-fs-toggle') as HTMLButtonElement;
     expect(readyBtn.disabled).toBe(false);
@@ -239,7 +239,7 @@ describe('RemoteDesktopToolbar', () => {
     expect(onToggleFileBrowser).toHaveBeenCalledTimes(1);
   });
 
-  it('文件浏览按钮仅 SSH 渲染（vnc/rdp 无 SFTP 通道）', () => {
+  it('file-browser button renders only for SSH (vnc/rdp have no SFTP channel)', () => {
     for (const protocol of ['vnc', 'rdp'] as const) {
       const { queryByTestId } = render(
         <RemoteDesktopToolbar
@@ -258,4 +258,4 @@ describe('RemoteDesktopToolbar', () => {
   });
 });
 
-// ---------- 错误与降级 ----------
+// ---------- Errors and degradation ----------

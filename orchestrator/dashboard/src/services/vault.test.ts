@@ -1,7 +1,7 @@
 /**
- * 保险箱服务层测试：端点/方法/载荷形状 + 错误透传 + 列表空兜底。
- * 加密与生命周期语义在后端（Go vault_test.go）覆盖，这里只钉「前端说话
- * 的形状」——端点拼错是这一层唯一能自己犯的错。
+ * Vault service tests: endpoints/methods/payload shapes + error propagation + empty-list fallback.
+ * Encryption and lifecycle semantics are covered on the backend (Go vault_test.go); here we pin only
+ * the shape the frontend speaks — a wrong endpoint is the only mistake this layer can make.
  */
 import { request } from '@umijs/max';
 import {
@@ -37,7 +37,7 @@ describe('services/vault', () => {
     expect(mockedRequest).toHaveBeenCalledWith('/api/remote/vault/status', { method: 'GET' });
   });
 
-  it('setup/unlock/lock/changePassword 各端点与载荷', async () => {
+  it('setup/unlock/lock/changePassword endpoints and payloads', async () => {
     mockedRequest.mockResolvedValue({ success: true, data: {} });
     await setupVault('master-pass');
     expect(mockedRequest).toHaveBeenLastCalledWith('/api/remote/vault/setup', {
@@ -58,22 +58,22 @@ describe('services/vault', () => {
     });
   });
 
-  it('saveVaultCredential PUT credentials（秘密字段留空 = 保留旧值的改标签形状）', async () => {
+  it('saveVaultCredential PUT credentials (empty secret fields = relabel while keeping old values)', async () => {
     mockedRequest.mockResolvedValue({ success: true, data: { id: 7 } });
     await saveVaultCredential({
       agentId: 'ag1',
       protocol: 'ssh',
       port: 22,
-      label: '工作机',
+      label: 'workstation',
       username: 'bob',
     });
     expect(mockedRequest).toHaveBeenCalledWith('/api/remote/vault/credentials', {
       method: 'PUT',
-      data: { agentId: 'ag1', protocol: 'ssh', port: 22, label: '工作机', username: 'bob' },
+      data: { agentId: 'ag1', protocol: 'ssh', port: 22, label: 'workstation', username: 'bob' },
     });
   });
 
-  it('deleteVaultCredential DELETE 按 id', async () => {
+  it('deleteVaultCredential DELETE by id', async () => {
     mockedRequest.mockResolvedValue({ success: true });
     await deleteVaultCredential(9);
     expect(mockedRequest).toHaveBeenCalledWith('/api/remote/vault/credentials/9', {
@@ -81,7 +81,7 @@ describe('services/vault', () => {
     });
   });
 
-  it('exportVaultBundle 必须带 confirm=true（隐私默认：导出须显式确认）', async () => {
+  it('exportVaultBundle must include confirm=true (privacy default: export requires explicit confirmation)', async () => {
     mockedRequest.mockResolvedValue({ success: true, data: { format: 'wingman-vault-v1' } });
     await exportVaultBundle();
     expect(mockedRequest).toHaveBeenCalledWith('/api/remote/vault/export', {
@@ -90,12 +90,12 @@ describe('services/vault', () => {
     });
   });
 
-  it('listVaultCredentials 空 data 兜底为空数组', async () => {
+  it('listVaultCredentials falls back to an empty array for missing data', async () => {
     mockedRequest.mockResolvedValueOnce({ success: true });
     await expect(listVaultCredentials()).resolves.toEqual([]);
   });
 
-  it('失败响应抛服务端 error 文案', async () => {
+  it('propagates the server error message on a failed response', async () => {
     mockedRequest.mockResolvedValueOnce({ success: false, error: 'vault locked' });
     await expect(listVaultCredentials()).rejects.toThrow('vault locked');
   });

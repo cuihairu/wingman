@@ -1,9 +1,9 @@
 /**
- * 远端文件浏览器组件测试（设计 §15 SSH/SFTP 树第一版）。
+ * Remote file browser component tests (design §15, first SSH/SFTP tree version).
  *
- * 文件系统对象全程用结构化假体（types.ts 最小面），Guacamole 只 mock
- * BlobWriter/Status（上传路径需要）。覆盖：列目录渲染与排序、目录导航
- * （进入/上一级/面包屑）、刷新、下载、上传（成功/失败/监看隐藏）、失败反馈。
+ * The filesystem object is a structured fake (minimal types.ts surface); Guacamole mocks only
+ * BlobWriter/Status (needed by upload). Covers: listing render and sorting, directory navigation
+ * (enter/parent/breadcrumb), refresh, download, upload (success/failure/view-only hidden), and failure feedback.
  */
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import React from 'react';
@@ -28,13 +28,13 @@ jest.mock('guacamole-common-js', () => ({
 
 const MockedBlobWriter = Guacamole.BlobWriter as unknown as jest.Mock;
 
-// 等待窗口取共享自适应值（随 CPU 超售放大、空闲=5s）：显式硬编码超时会
-// 绕过 setupRTL 的全局 configure，高负载下成为下一个假红点
+// Use the shared adaptive wait window (scales with CPU oversubscription, 5s when idle): a hardcoded timeout
+// would bypass setupRTL global configuration and become the next false failure under load
 const WAIT_TIMEOUT = RTL_ASYNC_UTIL_TIMEOUT;
 const waitForUI: typeof waitFor = (callback, options) =>
   waitFor(callback, { timeout: WAIT_TIMEOUT, ...options });
 
-/** 假输入流（目录体/文件内容投喂；setter 转发闭包，不能快照引用） */
+/** Fake input stream (feeds directory bodies/file content; setter forwards closures, cannot snapshot refs) */
 function fakeInputStream() {
   let blobHandler: (data: string) => void = () => {};
   let endHandler: () => void = () => {};
@@ -62,7 +62,7 @@ const ENTRIES: RemoteFileEntry[] = [
   { name: 'abc.txt', directory: false, mimetype: 'text/plain', size: 10 },
 ];
 
-/** 假 fs：requestInputStream 只记录请求，由用例按需 reply 回放目录体（路径感知） */
+/** Fake fs: requestInputStream only records requests; tests reply with directory bodies as needed (path-aware) */
 function fakeFs() {
   const requests: Array<{ name: string; cb: (s: RemoteStreamIn, m: string) => void }> = [];
   const fs: RemoteFileSystemObject = {
@@ -80,7 +80,7 @@ function fakeFs() {
     const last = requests[requests.length - 1];
     const stream = fakeInputStream();
     last.cb(stream.stream, 'text/json');
-    // /logs 下放一层子目录，供多级导航与面包屑中段跳转用
+    // Add one nested directory under /logs for multi-level navigation and mid-breadcrumb jumps
     const body =
       last.name === '/logs' ? [{ name: 'sub', directory: true, mimetype: '', size: 0 }] : ENTRIES;
     stream.emitBlob(btoa(JSON.stringify(body)));
@@ -90,13 +90,13 @@ function fakeFs() {
 }
 
 beforeEach(() => {
-  // BlobWriter mock 是模块级共享的：清掉 results，让用例里 results[0]
-  // 恒定指向本用例创建的 writer
+  // BlobWriter mock is module-level shared: clear results so results[0] in each test
+  // consistently points to the writer created by this test
   MockedBlobWriter.mockClear();
 });
 
 describe('RemoteFileBrowser', () => {
-  it('挂载即列根目录，目录在前、名称升序，大小人类可读', async () => {
+  it('lists root on mount with directories first, names ascending, and human-readable sizes', async () => {
     const { fs, requests, reply } = fakeFs();
     const { getByText, findByText } = render(
       <RemoteFileBrowser fs={fs} readOnly={false} notify={jest.fn()} />,
@@ -105,56 +105,56 @@ describe('RemoteFileBrowser', () => {
     reply();
     expect(await findByText('logs')).toBeTruthy();
     expect(getByText('2.0 KB')).toBeTruthy();
-    // 行序：目录 logs 排最前，文件按名称升序（guacd 顺序不保证，排序在组件）
+    // Row order: logs directory first, files sorted by name (guacd order is not guaranteed; sorting happens in the component)
     const order = Array.from(document.body.querySelectorAll('td'))
       .map((td) => td.textContent)
       .filter((t) => t === 'logs' || t === 'abc.txt' || t === 'zed.txt');
     expect(order).toEqual(['logs', 'abc.txt', 'zed.txt']);
   });
 
-  it('点击目录进入，上一级与面包屑均可回退/跳转', async () => {
+  it('enter a directory on click; parent and breadcrumb navigate back or jump', async () => {
     const { fs, requests, reply } = fakeFs();
     const { getByText, getByTitle, findByText } = render(
       <RemoteFileBrowser fs={fs} readOnly={false} notify={jest.fn()} />,
     );
     reply();
-    // 根 → logs → logs/sub（两级深入）
+    // root → logs → logs/sub (two levels deep)
     fireEvent.click(await findByText('logs'));
     await waitForUI(() => expect(requests[1]?.name).toBe('/logs'));
     reply();
     fireEvent.click(await findByText('sub'));
     await waitForUI(() => expect(requests[2]?.name).toBe('/logs/sub'));
     reply();
-    // 面包屑中段（logs 为链接）跳回上一级目录
+    // Clicking the middle breadcrumb (logs is a link) returns to the parent directory
     fireEvent.click(getByText('logs'));
     await waitForUI(() => expect(requests[3]?.name).toBe('/logs'));
     reply();
-    // 面包屑根段跳回根目录
-    fireEvent.click(getByText('根目录'));
+    // Clicking the root breadcrumb returns to the root directory
+    fireEvent.click(getByText('根目录')); // i18n-keep: root label from src/components/RemoteDesktop/RemoteFileBrowser.tsx
     await waitForUI(() => expect(requests[4]?.name).toBe('/'));
     reply();
-    // 上一级按钮：进入 logs 后一键回根
+    // Parent button: one click back to root after entering logs
     fireEvent.click(await findByText('logs'));
     await waitForUI(() => expect(requests[5]?.name).toBe('/logs'));
     reply();
-    fireEvent.click(getByTitle('上一级'));
+    fireEvent.click(getByTitle('上一级')); // i18n-keep: button title from src/components/RemoteDesktop/RemoteFileBrowser.tsx
     await waitForUI(() => expect(requests[6]?.name).toBe('/'));
   });
 
-  it('刷新按钮对当前目录重复请求', async () => {
+  it('refresh button re-requests the current directory', async () => {
     const { fs, requests, reply } = fakeFs();
     const { getByText, findByText } = render(
       <RemoteFileBrowser fs={fs} readOnly={false} notify={jest.fn()} />,
     );
     reply();
     await findByText('logs');
-    fireEvent.click(getByText('刷新'));
+    fireEvent.click(getByText('刷新')); // i18n-keep: button from src/components/RemoteDesktop/RemoteFileBrowser.tsx
     await waitForUI(() => expect(requests.length).toBe(2));
     expect(requests[1].name).toBe('/');
     reply();
   });
 
-  it('下载文件：聚合 Blob 触发浏览器下载并提示', async () => {
+  it('download: aggregates the Blob, triggers a browser download, and notifies', async () => {
     const urlMock = { createObjectURL: jest.fn(() => 'blob:mock'), revokeObjectURL: jest.fn() };
     Object.assign(URL, urlMock);
     const clicks: string[] = [];
@@ -175,7 +175,7 @@ describe('RemoteFileBrowser', () => {
       );
       reply();
       fireEvent.click(await findByTestId('remote-fs-download-zed.txt'));
-      // 下载请求按「当前目录 + 文件名」发出，应答文件内容
+      // Download request uses "current directory + filename"; reply with file content
       await waitForUI(() => expect(requests[1]?.name).toBe('/zed.txt'));
       const stream = fakeInputStream();
       requests[1].cb(stream.stream, 'text/plain');
@@ -184,14 +184,14 @@ describe('RemoteFileBrowser', () => {
 
       await waitForUI(() => expect(clicks).toContain('zed.txt'));
       expect(urlMock.createObjectURL).toHaveBeenCalled();
-      expect(notify).toHaveBeenCalledWith('success', '已下载 zed.txt');
+      expect(notify).toHaveBeenCalledWith('success', '已下载 zed.txt'); // i18n-keep: notification from src/components/RemoteDesktop/RemoteFileBrowser.tsx
       expect(await findByText('2.0 KB')).toBeTruthy();
     } finally {
       createSpy.mockRestore();
     }
   });
 
-  it('上传：选中文件 put 到当前目录，完成后提示并刷新', async () => {
+  it('upload: puts the selected file into the current directory, notifies and refreshes on completion', async () => {
     const { fs, requests, reply } = fakeFs();
     const notify = jest.fn();
     const { getByText, findByTestId, findByText } = render(
@@ -202,7 +202,7 @@ describe('RemoteFileBrowser', () => {
 
     const input = (await findByTestId('remote-fs-upload-input')) as HTMLInputElement;
     const clickSpy = jest.spyOn(input, 'click');
-    fireEvent.click(getByText('上传到当前目录'));
+    fireEvent.click(getByText('上传到当前目录')); // i18n-keep: button from src/components/RemoteDesktop/RemoteFileBrowser.tsx
     expect(clickSpy).toHaveBeenCalled();
 
     const file = new File(['up'], 'new.txt', { type: 'text/plain' });
@@ -212,13 +212,13 @@ describe('RemoteFileBrowser', () => {
     );
     const writer = MockedBlobWriter.mock.results[0].value;
     writer.oncomplete();
-    await waitForUI(() => expect(notify).toHaveBeenCalledWith('success', 'new.txt 上传完成'));
-    // 完成后自动刷新当前目录
+    await waitForUI(() => expect(notify).toHaveBeenCalledWith('success', 'new.txt 上传完成')); // i18n-keep: notification from src/components/RemoteDesktop/RemoteFileBrowser.tsx
+    // Automatically refresh the current directory on completion
     await waitForUI(() => expect(requests.length).toBe(2));
     reply();
   });
 
-  it('上传失败：重试一次仍失败才报错，报错后仍刷新列表', async () => {
+  it('upload failure: reports only after one retry also fails, then still refreshes the list', async () => {
     const { fs, requests, reply } = fakeFs();
     const notify = jest.fn();
     const { findByTestId, findByText } = render(
@@ -231,18 +231,18 @@ describe('RemoteFileBrowser', () => {
     fireEvent.change(input, { target: { files: [file] } });
     await waitForUI(() => expect(MockedBlobWriter).toHaveBeenCalledTimes(1));
     MockedBlobWriter.mock.results[0].value.onerror();
-    // 有限重试：第一次失败后自动再试一次（第二次 put）
+    // Bounded retry: one automatic retry after the first failure (second put)
     await waitForUI(() => expect(MockedBlobWriter).toHaveBeenCalledTimes(2));
     MockedBlobWriter.mock.results[1].value.onerror();
     await waitForUI(() =>
-      expect(notify).toHaveBeenCalledWith('error', 'bad.bin 上传失败（本地读取失败）'),
+      expect(notify).toHaveBeenCalledWith('error', 'bad.bin 上传失败（本地读取失败）'), // i18n-keep: error from src/components/RemoteDesktop/filesystem.ts
     );
-    // 出错不中断流程：列表仍会重取
+    // Errors do not stop the flow: the list is still refetched
     await waitForUI(() => expect(requests.length).toBe(2));
     reply();
   });
 
-  it('下载失败后重试成功：提示成功且审计回报 attempts=2', async () => {
+  it('download succeeds after a retry: success notification and audit reports attempts=2', async () => {
     const urlMock = { createObjectURL: jest.fn(() => 'blob:mock'), revokeObjectURL: jest.fn() };
     Object.assign(URL, urlMock);
     const audit = jest.fn();
@@ -252,7 +252,7 @@ describe('RemoteFileBrowser', () => {
       requestInputStream: jest.fn((name: string, cb: (s: RemoteStreamIn, m: string) => void) => {
         calls += 1;
         if (calls === 1) {
-          // 首次列目录，渲染出下载入口
+          // First call lists the root and renders the download controls
           const stream = fakeInputStream();
           cb(stream.stream, 'text/json');
           stream.emitBlob(btoa(JSON.stringify(ENTRIES)));
@@ -260,9 +260,9 @@ describe('RemoteFileBrowser', () => {
           return;
         }
         if (calls === 2) {
-          throw new Error('sftp hiccup'); // 下载第 1 次尝试失败
+          throw new Error('sftp hiccup'); // first download attempt fails
         }
-        // 重试：正常回放文件流
+        // Retry: replay the file stream normally
         const stream = fakeInputStream();
         cb(stream.stream, 'text/plain');
         stream.emitBlob(btoa('data'));
@@ -275,13 +275,13 @@ describe('RemoteFileBrowser', () => {
       <RemoteFileBrowser fs={fs} readOnly={false} notify={notify} audit={audit} />,
     );
     fireEvent.click(await findByTestId('remote-fs-download-zed.txt'));
-    await waitForUI(() => expect(notify).toHaveBeenCalledWith('success', '已下载 zed.txt'));
+    await waitForUI(() => expect(notify).toHaveBeenCalledWith('success', '已下载 zed.txt')); // i18n-keep: notification from src/components/RemoteDesktop/RemoteFileBrowser.tsx
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'download', path: '/zed.txt', result: 'ok', attempts: 2 }),
     );
   });
 
-  it('下载成功走审计回调（含路径/大小/attempts），失败回报 error', async () => {
+  it('successful download invokes the audit callback (path/size/attempts); failure reports error', async () => {
     const urlMock = { createObjectURL: jest.fn(() => 'blob:mock'), revokeObjectURL: jest.fn() };
     Object.assign(URL, urlMock);
     const audit = jest.fn();
@@ -307,7 +307,7 @@ describe('RemoteFileBrowser', () => {
     });
     unmount();
 
-    // 失败（重试耗尽）：result=fail + error 文案
+    // Failure (retries exhausted): result=fail plus an error message
     const audit2 = jest.fn();
     let calls = 0;
     const fs2: RemoteFileSystemObject = {
@@ -340,7 +340,7 @@ describe('RemoteFileBrowser', () => {
     });
   });
 
-  it('上传成功走审计回调；不传 audit 时浏览器照常工作', async () => {
+  it('successful upload invokes the audit callback; browser works without audit', async () => {
     const { fs, requests, reply } = fakeFs();
     const audit = jest.fn();
     const notify = jest.fn();
@@ -354,7 +354,7 @@ describe('RemoteFileBrowser', () => {
     fireEvent.change(input, { target: { files: [file] } });
     await waitForUI(() => expect(fs.createOutputStream).toHaveBeenCalled());
     MockedBlobWriter.mock.results[0].value.oncomplete();
-    await waitForUI(() => expect(notify).toHaveBeenCalledWith('success', 'new.txt 上传完成'));
+    await waitForUI(() => expect(notify).toHaveBeenCalledWith('success', 'new.txt 上传完成')); // i18n-keep: notification from src/components/RemoteDesktop/RemoteFileBrowser.tsx
     expect(audit).toHaveBeenCalledWith({
       action: 'upload',
       path: '/new.txt',
@@ -366,21 +366,21 @@ describe('RemoteFileBrowser', () => {
     reply();
   });
 
-  it('浏览器侧分页：超过 pageSize 出现翻页，小列表隐藏', async () => {
+  it('client-side pagination: appears above pageSize and is hidden for short lists', async () => {
     const { fs, reply } = fakeFs();
     const view1 = render(
       <RemoteFileBrowser fs={fs} readOnly={false} notify={jest.fn()} pageSize={2} />,
     );
     reply();
     expect(await view1.findByText('logs')).toBeTruthy();
-    // 第 1 页：排序后 logs、abc.txt；zed.txt 在第 2 页
+    // Page 1 after sorting: logs, abc.txt; zed.txt is on page 2
     expect(view1.queryByText('zed.txt')).toBeNull();
-    expect(view1.getByText('共 3 项')).toBeTruthy();
+    expect(view1.getByText('共 3 项')).toBeTruthy(); // i18n-keep: pagination text from src/components/RemoteDesktop/RemoteFileBrowser.tsx
     fireEvent.click(view1.getByTitle('2'));
     expect(await view1.findByText('zed.txt')).toBeTruthy();
     view1.unmount();
 
-    // 默认 pageSize=50：3 条不出翻页（独立挂载，避免与上一棵树混淆）
+    // Default pageSize=50: three items show no pagination (separate mount to avoid tree confusion)
     const { fs: fs2, reply: reply2 } = fakeFs();
     const view2 = render(<RemoteFileBrowser fs={fs2} readOnly={false} notify={jest.fn()} />);
     reply2();
@@ -388,7 +388,7 @@ describe('RemoteFileBrowser', () => {
     expect(view2.queryByTitle('2')).toBeNull();
   });
 
-  it('传输进度条：分块到达时显示、完成/失败后清除', async () => {
+  it('transfer progress: shows while chunks arrive and clears on completion or failure', async () => {
     const urlMock = { createObjectURL: jest.fn(() => 'blob:mock'), revokeObjectURL: jest.fn() };
     Object.assign(URL, urlMock);
     const { fs, requests, reply } = fakeFs();
@@ -400,30 +400,30 @@ describe('RemoteFileBrowser', () => {
     await waitForUI(() => expect(requests[1]?.name).toBe('/zed.txt'));
     const stream = fakeInputStream();
     requests[1].cb(stream.stream, 'text/plain');
-    // 第一块（1024/2048 = 50%）：进度区出现，未完成前不消失
+    // First chunk (1024/2048 = 50%): progress area appears and stays until completion
     stream.emitBlob(btoa('x'.repeat(1024)));
     await waitForUI(() => expect(getByTestId('remote-fs-transfers')).toBeTruthy());
     expect(getByTestId('remote-fs-progress-download:zed.txt')).toBeTruthy();
-    // 完成后进度条清除
+    // Progress clears after completion
     stream.emitBlob(btoa('y'.repeat(1024)));
     stream.emitEnd();
     await waitForUI(() => expect(queryByTestId('remote-fs-transfers')).toBeNull());
   });
 
-  it('监看模式：上传入口不渲染（浏览与下载不受限）', async () => {
+  it('view-only mode: no upload controls (browsing and download unaffected)', async () => {
     const { fs, reply } = fakeFs();
     const { queryByText, queryByTestId, findByText, findByTestId } = render(
       <RemoteFileBrowser fs={fs} readOnly notify={jest.fn()} />,
     );
     reply();
     await findByText('logs');
-    expect(queryByText('上传到当前目录')).toBeNull();
+    expect(queryByText('上传到当前目录')).toBeNull(); // i18n-keep: button from src/components/RemoteDesktop/RemoteFileBrowser.tsx
     expect(queryByTestId('remote-fs-upload-input')).toBeNull();
-    // 下载入口仍在
+    // Download controls remain
     expect(await findByTestId('remote-fs-download-zed.txt')).toBeTruthy();
   });
 
-  it('列目录失败：notify 报错，不崩溃', async () => {
+  it('directory listing failure: notifies an error without crashing', async () => {
     const fs: RemoteFileSystemObject = {
       index: 0,
       requestInputStream: jest.fn((_name: string, cb: (s: RemoteStreamIn, m: string) => void) => {
@@ -438,11 +438,11 @@ describe('RemoteFileBrowser', () => {
     const { findByTestId } = render(<RemoteFileBrowser fs={fs} readOnly={false} notify={notify} />);
     await findByTestId('remote-file-browser');
     await waitForUI(() =>
-      expect(notify).toHaveBeenCalledWith('error', '目录内容解析失败（非 JSON）'),
+      expect(notify).toHaveBeenCalledWith('error', '目录内容解析失败（非 JSON）'), // i18n-keep: error from src/components/RemoteDesktop/filesystem.ts
     );
   });
 
-  it('用户取消选择（files 为空）不发起上传', async () => {
+  it('canceling selection (empty files) does not start an upload', async () => {
     const { fs, requests, reply } = fakeFs();
     const notify = jest.fn();
     const { findByTestId } = render(<RemoteFileBrowser fs={fs} readOnly={false} notify={notify} />);
@@ -453,8 +453,8 @@ describe('RemoteFileBrowser', () => {
     expect(requests.length).toBe(1);
   });
 
-  // requestInputStream 在 Promise executor 里同步抛错 → promise 以抛出值
-  // reject。抛非 Error 值时组件必须走兜底文案，而不是把对象渲染成 "undefined"。
+  // A synchronous throw inside the Promise executor rejects the promise with that value.
+  // For non-Error values the component must use the fallback text instead of rendering "undefined".
   function blowingFs(blow: () => unknown) {
     let calls = 0;
     const fs: RemoteFileSystemObject = {
@@ -462,7 +462,7 @@ describe('RemoteFileBrowser', () => {
       requestInputStream: jest.fn((name: string, cb: (s: RemoteStreamIn, m: string) => void) => {
         calls += 1;
         if (calls === 1) {
-          // 首次（列根目录）正常应答，让列表渲染出来
+          // First call (root listing) replies normally so the list renders
           const stream = fakeInputStream();
           cb(stream.stream, 'text/json');
           stream.emitBlob(
@@ -480,23 +480,23 @@ describe('RemoteFileBrowser', () => {
     return fs;
   }
 
-  it('列目录请求抛非 Error 值 → 兜底文案', async () => {
+  it('non-Error throw from listing → fallback text', async () => {
     const notify = jest.fn();
     const fs: RemoteFileSystemObject = {
       index: 0,
       requestInputStream: jest.fn(() => {
-        throw 'raw'; // 故意非 Error：走兜底分支
+        throw 'raw'; // deliberately non-Error to exercise the fallback
       }),
       createOutputStream: jest.fn(),
     };
     const { findByTestId } = render(<RemoteFileBrowser fs={fs} readOnly={false} notify={notify} />);
     await findByTestId('remote-file-browser');
-    await waitForUI(() => expect(notify).toHaveBeenCalledWith('error', '目录读取失败'));
+    await waitForUI(() => expect(notify).toHaveBeenCalledWith('error', '目录读取失败')); // i18n-keep: error from src/components/RemoteDesktop/RemoteFileBrowser.tsx
   });
 
-  it('上传请求流创建同步抛非 Error 值 → 兜底文案', async () => {
+  it('synchronous non-Error throw from upload stream creation → fallback text', async () => {
     const notify = jest.fn();
-    // 首次列目录正常应答（让上传入口渲染出来），createOutputStream 同步抛
+    // First listing replies normally (to render the upload control); createOutputStream throws synchronously
     let listed = false;
     const fs: RemoteFileSystemObject = {
       index: 0,
@@ -511,7 +511,7 @@ describe('RemoteFileBrowser', () => {
         stream.emitEnd();
       }),
       createOutputStream: jest.fn(() => {
-        throw 'raw'; // 故意非 Error：uploadRemoteFile 的 executor 抛出 → reject
+        throw 'raw'; // deliberately non-Error: uploadRemoteFile's executor throws → reject
       }),
     };
     const { findByTestId, findByText } = render(
@@ -520,13 +520,13 @@ describe('RemoteFileBrowser', () => {
     await findByText('logs');
     const input = (await findByTestId('remote-fs-upload-input')) as HTMLInputElement;
     fireEvent.change(input, { target: { files: [new File(['x'], 'f.bin', { type: '' })] } });
-    await waitForUI(() => expect(notify).toHaveBeenCalledWith('error', 'f.bin 上传失败'));
-    // 出错后列表仍刷新（本次 requestInputStream 不再应答，loading 挂着即可）
+    await waitForUI(() => expect(notify).toHaveBeenCalledWith('error', 'f.bin 上传失败')); // i18n-keep: error from src/components/RemoteDesktop/filesystem.ts
+    // List still refreshes after the error (this requestInputStream does not reply; loading may remain)
   });
 
-  it('下载请求抛 Error / 非 Error → 各自文案', async () => {
+  it('download throwing Error vs non-Error → respective messages', async () => {
     const notify = jest.fn();
-    // arm 0：Error 实例 → 透出 message
+    // Case 0: Error instance → message passes through
     const { findByTestId, unmount } = render(
       <RemoteFileBrowser
         fs={blowingFs(() => new Error('sftp gone'))}
@@ -538,12 +538,12 @@ describe('RemoteFileBrowser', () => {
     await waitForUI(() => expect(notify).toHaveBeenCalledWith('error', 'sftp gone'));
     unmount();
 
-    // arm 1：非 Error 值 → 条目名兜底文案
+    // Case 1: non-Error value → entry-name fallback message
     const notify2 = jest.fn();
     const { findByTestId: findByTestId2 } = render(
       <RemoteFileBrowser fs={blowingFs(() => 'raw')} readOnly={false} notify={notify2} />,
     );
     fireEvent.click(await findByTestId2('remote-fs-download-x'));
-    await waitForUI(() => expect(notify2).toHaveBeenCalledWith('error', 'x 下载失败'));
+    await waitForUI(() => expect(notify2).toHaveBeenCalledWith('error', 'x 下载失败')); // i18n-keep: error from src/components/RemoteDesktop/RemoteFileBrowser.tsx
   });
 });

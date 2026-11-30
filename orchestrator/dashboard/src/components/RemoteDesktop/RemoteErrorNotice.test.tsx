@@ -1,7 +1,7 @@
 /**
- * 远程桌面错误分类与降级提示测试（拆分自 index.test.tsx）：
- * classifyRemoteError 四类判定 + RemoteErrorNotice 渲染。
- * guacamole-common-js 全程 mock（jsdom 无真实 WS）。
+ * Remote desktop error classification and degradation tests (split from index.test.tsx):
+ * classifyRemoteError four-way classification + RemoteErrorNotice rendering.
+ * guacamole-common-js is fully mocked (jsdom has no real WS).
  */
 import { fireEvent, render } from '@testing-library/react';
 import React from 'react';
@@ -23,14 +23,14 @@ beforeEach(() => {
 
 
 describe('classifyRemoteError', () => {
-  it('权限类：不可重试', () => {
+  it('permission errors are not retryable', () => {
     const info = classifyRemoteError('desktop:control permission required for control mode');
     expect(info.kind).toBe('permission');
     expect(info.retryable).toBe(false);
     expect(classifyRemoteError('Forbidden').kind).toBe('permission');
   });
 
-  it('未配置类：不可重试，保留后端 hint 原文', () => {
+  it('unconfigured errors are not retryable and preserve the backend hint verbatim', () => {
     const info = classifyRemoteError('session recording not configured (set WINGMAN_...)');
     expect(info.kind).toBe('unconfigured');
     expect(info.retryable).toBe(false);
@@ -38,27 +38,27 @@ describe('classifyRemoteError', () => {
     expect(classifyRemoteError('guacamole daemon unavailable').kind).toBe('unconfigured');
   });
 
-  it('断链类：可重试', () => {
-    expect(classifyRemoteError('桌面会话异常断开，请重新打开')).toMatchObject({
+  it('disconnected errors are retryable', () => {
+    expect(classifyRemoteError('桌面会话异常断开，请重新打开')).toMatchObject({ // i18n-keep: error from src/components/RemoteDesktop/useGuacamoleSession.ts
       kind: 'disconnected',
       retryable: true,
     });
     expect(classifyRemoteError('tunnel closed').kind).toBe('disconnected');
   });
 
-  it('未知类：可重试；空串走兜底文案', () => {
+  it('unknown errors are retryable; empty input falls back to default text', () => {
     expect(classifyRemoteError('something odd')).toMatchObject({
       kind: 'unknown',
       retryable: true,
     });
     const empty = classifyRemoteError('');
-    expect(empty.detail).toBe('桌面连接失败');
-    expect(classifyRemoteError('   ').title).toBe('桌面连接失败');
+    expect(empty.detail).toBe('桌面连接失败'); // i18n-keep: fallback from src/components/RemoteDesktop/RemoteErrorNotice.tsx
+    expect(classifyRemoteError('   ').title).toBe('桌面连接失败'); // i18n-keep: fallback from src/components/RemoteDesktop/RemoteErrorNotice.tsx
   });
 
-  it('原文被清空到空串时，各类的 detail 都有兜底（非原文即兜底）', () => {
-    // 分类靠关键词，原文一旦为空则全部落到兜底 detail——断言不出现 undefined/空白
-    for (const kind of ['permission', 'not configured', '断开', '未知']) {
+  it('every kind has a non-empty detail fallback when the raw message is empty', () => {
+    // Classification uses keywords; an empty raw message falls back to detail — assert no undefined/blank
+    for (const kind of ['permission', 'not configured', 'disconnect', 'unknown']) {
       const info = classifyRemoteError(kind);
       expect(info.detail.trim().length).toBeGreaterThan(0);
     }
@@ -66,32 +66,32 @@ describe('classifyRemoteError', () => {
 });
 
 describe('RemoteErrorNotice', () => {
-  it('空错误不渲染', () => {
+  it('renders nothing for an empty error', () => {
     const { container } = render(<RemoteErrorNotice error="" />);
     expect(container.firstChild).toBeNull();
   });
 
-  it('权限错误：无重试按钮', () => {
+  it('permission error has no retry button', () => {
     const onRetry = jest.fn();
     const { getByTestId, queryByText } = render(
       <RemoteErrorNotice error="permission required" onRetry={onRetry} />,
     );
     expect(getByTestId('remote-error-notice')).toBeTruthy();
-    expect(queryByText('重试')).toBeNull();
+    expect(queryByText('重试')).toBeNull(); // i18n-keep: retry button from src/components/RemoteDesktop/RemoteErrorNotice.tsx
   });
 
-  it('断链错误且给了 onRetry：渲染并可点击重试', () => {
+  it('disconnected error with onRetry renders a clickable retry button', () => {
     const onRetry = jest.fn();
-    const { getByText } = render(<RemoteErrorNotice error="会话已断开" onRetry={onRetry} />);
-    fireEvent.click(getByText('重试'));
+    const { getByText } = render(<RemoteErrorNotice error="session disconnected" onRetry={onRetry} />);
+    fireEvent.click(getByText('重试')); // i18n-keep: retry button from src/components/RemoteDesktop/RemoteErrorNotice.tsx
     expect(onRetry).toHaveBeenCalled();
   });
 
-  it('未给 onRetry 时不渲染重试按钮', () => {
-    const { queryByText, getByTestId } = render(<RemoteErrorNotice error="未知错误" />);
+  it('renders no retry button when onRetry is absent', () => {
+    const { queryByText, getByTestId } = render(<RemoteErrorNotice error="unknown error" />);
     expect(getByTestId('remote-error-notice')).toBeTruthy();
-    expect(queryByText('重试')).toBeNull();
+    expect(queryByText('重试')).toBeNull(); // i18n-keep: retry button from src/components/RemoteDesktop/RemoteErrorNotice.tsx
   });
 });
 
-// ---------- 主面板 ----------
+// ---------- Main panel ----------

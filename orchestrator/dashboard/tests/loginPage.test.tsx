@@ -1,6 +1,7 @@
 /**
- * Login 页补全：登录失败提示、忘记密码弹窗、登录后游戏 scope 写入与
- * redirect 跳转。services/api 使用本地 mock 控制成功/失败分支。
+ * Login page extra cases: sign-in failure toast, forgot-password modal, post-login
+ * game scope writes and redirect navigation. services/api is mocked locally to
+ * control success/failure branches.
  */
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import React from 'react';
@@ -26,7 +27,7 @@ jest.mock('@/services/api', () => ({
   fetchCurrentUserGames: (...args: unknown[]) => mockFetchCurrentUserGames(...args),
 }));
 
-// BRAND 留空以覆盖 logo/title/subTitle 的回退分支
+// Leave BRAND empty to cover the logo/title/subTitle fallback branch
 jest.mock('@/config/branding', () => ({
   __esModule: true,
   BRAND: { logo: '', title: '', subTitle: '' },
@@ -46,22 +47,22 @@ async function submitLoginForm(username = 'admin', password = 'pw') {
   await root.findAllByText('Wingman');
 
   await act(async () => {
-    fireEvent.change(await root.findByPlaceholderText('用户名'), {
+    fireEvent.change(await root.findByPlaceholderText('用户名'), { // i18n-keep
       target: { value: username },
     });
-    fireEvent.change(await root.findByPlaceholderText('密码'), {
+    fireEvent.change(await root.findByPlaceholderText('密码'), { // i18n-keep
       target: { value: password },
     });
   });
 
-  const submit = await root.findByRole('button', { name: /登\s*录/ });
+  const submit = await root.findByRole('button', { name: /登\s*录/ }); // i18n-keep
   await act(async () => {
     fireEvent.click(submit);
   });
   return root;
 }
 
-describe('Login 页扩展分支', () => {
+describe('Login page extra branches', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -71,7 +72,7 @@ describe('Login 页扩展分支', () => {
     jest.restoreAllMocks();
   });
 
-  it('createSession 失败时不跳转', async () => {
+  it('does not navigate when createSession fails', async () => {
     mockCreateSession.mockRejectedValueOnce(new Error('bad credentials'));
 
     const root = await submitLoginForm();
@@ -84,7 +85,7 @@ describe('Login 页扩展分支', () => {
     root.unmount();
   });
 
-  it('429 限流时按服务端剩余封禁时间提示「请 N 分钟后再试」', async () => {
+  it('on 429 rate limit, shows "try again in N minutes" using the server remaining ban time', async () => {
     const errorSpy = jest.fn();
     setAppApi({
       message: {
@@ -105,7 +106,7 @@ describe('Login 页扩展分支', () => {
     const root = await submitLoginForm();
 
     await waitFor(() => {
-      expect(errorSpy).toHaveBeenCalledWith('尝试过于频繁，请 10 分钟后再试');
+      expect(errorSpy).toHaveBeenCalledWith('尝试过于频繁，请 10 分钟后再试'); // i18n-keep
     });
     expect(historyMock.push).not.toHaveBeenCalled();
 
@@ -113,7 +114,7 @@ describe('Login 页扩展分支', () => {
     (setAppApi as any)(null);
   });
 
-  it('全局 errorHandler 已提示过（__wmErrorShown）时不再弹第二个 toast', async () => {
+  it('does not show a second toast when the global errorHandler already showed one (__wmErrorShown)', async () => {
     const errorSpy = jest.fn();
     setAppApi({
       message: {
@@ -133,7 +134,7 @@ describe('Login 页扩展分支', () => {
     await waitFor(() => {
       expect(mockCreateSession).toHaveBeenCalled();
     });
-    // 等 catch 分支执行完（defer 之后）再断言没有第二个 toast
+    // Wait for the catch branch to finish (after the deferred toast), then assert no second toast
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(errorSpy).not.toHaveBeenCalled();
     expect(historyMock.push).not.toHaveBeenCalled();
@@ -142,7 +143,7 @@ describe('Login 页扩展分支', () => {
     (setAppApi as any)(null);
   });
 
-  it('登录成功且返回游戏列表时写入 scope 并跳转 redirect', async () => {
+  it('writes scope and navigates to redirect on successful login with a games list', async () => {
     mockCreateSession.mockResolvedValueOnce({
       token: 'tok-9',
       user: { username: 'admin', roles: ['admin'] },
@@ -167,7 +168,7 @@ describe('Login 页扩展分支', () => {
     root.unmount();
   });
 
-  it('游戏列表加载失败不影响登录成功跳转', async () => {
+  it('game list load failure does not affect successful-login navigation', async () => {
     mockCreateSession.mockResolvedValueOnce({
       token: 'tok-8',
       user: { username: 'admin', roles: [] },
@@ -182,7 +183,7 @@ describe('Login 页扩展分支', () => {
     root.unmount();
   });
 
-  it('games 响应为 undefined 时按空列表处理', async () => {
+  it('treats an undefined games response as an empty list', async () => {
     mockCreateSession.mockResolvedValueOnce({
       token: 'tok-7',
       user: { username: 'admin', roles: [] },
@@ -197,7 +198,7 @@ describe('Login 页扩展分支', () => {
     root.unmount();
   });
 
-  it('envMeta 派生 env 且无 gameId 时只写入 env', async () => {
+  it('writes only env when env comes from envMeta and there is no gameId', async () => {
     mockCreateSession.mockResolvedValueOnce({
       token: 'tok-6',
       user: { username: 'admin', roles: [] },
@@ -217,7 +218,7 @@ describe('Login 页扩展分支', () => {
     root.unmount();
   });
 
-  it('仅有 gameId 无 env 时只写入 gameId', async () => {
+  it('writes only gameId when there is a gameId but no env', async () => {
     mockCreateSession.mockResolvedValueOnce({
       token: 'tok-5',
       user: { username: 'admin', roles: [] },
@@ -237,7 +238,7 @@ describe('Login 页扩展分支', () => {
     root.unmount();
   });
 
-  it('initialState 无 fetchUserInfo 时跳过用户信息刷新', async () => {
+  it('skips user info refresh when initialState has no fetchUserInfo', async () => {
     mockModelState.initialState = { nickname: 'n' };
     mockCreateSession.mockResolvedValueOnce({
       token: 'tok-4',
@@ -256,19 +257,20 @@ describe('Login 页扩展分支', () => {
     root.unmount();
   });
 
-  it('忘记密码弹窗打开后可通过取消/确定关闭', async () => {
+  it('forgot-password modal can be closed via cancel/ok', async () => {
     const root = await submitLoginForm();
 
-    const link = await root.findByText('忘记密码');
+    const link = await root.findByText('忘记密码'); // i18n-keep
     await act(async () => {
       fireEvent.click(link);
     });
 
-    expect(await screen.findByText('请联系管理员为你的账户重置密码。')).toBeInTheDocument();
+    expect(await screen.findByText('请联系管理员为你的账户重置密码。')).toBeInTheDocument(); // i18n-keep
 
-    // jsdom 无 CSS 过渡，Modal 关闭动画不结束，DOM 保留；仅验证两个关闭回调可执行
-    const cancelBtn = screen.getByRole('button', { name: /取\s*消/ });
-    const okBtn = screen.getByRole('button', { name: /确\s*定/ });
+    // jsdom has no CSS transitions, so the Modal close animation never ends and the DOM stays;
+    // only verify that both close callbacks execute
+    const cancelBtn = screen.getByRole('button', { name: /取\s*消/ }); // i18n-keep
+    const okBtn = screen.getByRole('button', { name: /确\s*定/ }); // i18n-keep
     await act(async () => {
       fireEvent.click(cancelBtn);
       fireEvent.click(okBtn);
@@ -277,7 +279,7 @@ describe('Login 页扩展分支', () => {
     root.unmount();
   });
 
-  it('登录成功后 fetchUserInfo 触发 setInitialState updater 合并 currentUser', async () => {
+  it('successful login triggers the setInitialState updater merging currentUser', async () => {
     const updaterResults: unknown[] = [];
     mockModelState.setInitialState = jest.fn((updater: (s: unknown) => unknown) => {
       updaterResults.push(updater?.({ prev: 'kept' }));
@@ -294,7 +296,7 @@ describe('Login 页扩展分支', () => {
       expect(historyMock.push).toHaveBeenCalledWith('/');
     });
     expect(updaterResults).toHaveLength(1);
-    // updater 基于旧 state 保留其余字段并写入 currentUser
+    // updater keeps the remaining fields based on the old state and writes currentUser
     expect(updaterResults[0]).toMatchObject({
       prev: 'kept',
       currentUser: { username: 'admin', roles: ['admin'] },
@@ -304,8 +306,8 @@ describe('Login 页扩展分支', () => {
     root.unmount();
   });
 
-  it('LoginMessage 单独渲染错误提示', () => {
-    render(<LoginMessage content="用户名或密码错误" />);
-    expect(screen.getByText('用户名或密码错误')).toBeInTheDocument();
+  it('LoginMessage renders an error hint on its own', () => {
+    render(<LoginMessage content="用户名或密码错误" />); // i18n-keep
+    expect(screen.getByText('用户名或密码错误')).toBeInTheDocument(); // i18n-keep
   });
 });
