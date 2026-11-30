@@ -1,7 +1,8 @@
 #pragma once
 
-// 远程链路配置（自 apps/agent/config.hpp 下沉，桌面 runtime 与 Android
-// agent 同源使用）。命名空间保持 wingman::runtime，与既有调用方/文档一致。
+// Remote link configuration (moved down from apps/agent/config.hpp; the desktop
+// runtime and the Android agent link the same source). The namespace stays
+// wingman::runtime to match the existing callers and docs.
 
 #include <string>
 
@@ -10,16 +11,18 @@ namespace wingman::runtime {
 struct RemoteClientConfig {
     std::string serverIp = "127.0.0.1";
     int serverPort = 8888;
-    int reconnectInterval = 5;      // 秒（退避基数）
-    int maxReconnectInterval = 60;  // 秒（退避上限）
-    int heartbeatInterval = 30;     // 秒
-    int connectTimeout = 10;        // 秒
-    // 注册鉴权 token（[remote] register_token；空 = 不携带，server 鉴权默认关闭）
+    int reconnectInterval = 5;      // seconds (backoff base)
+    int maxReconnectInterval = 60;  // seconds (backoff cap)
+    int heartbeatInterval = 30;     // seconds
+    int connectTimeout = 10;        // seconds
+    // Registration auth token ([remote] register_token; empty = not sent, server auth is off by default)
     std::string registerToken;
-    // challenge-response 注册鉴权（[remote] challenge_auth，A3-P2 §6.1；
-    // 默认关 = P1 明文 token 兼容模式）。开启后注册携带 challenge:true 且
-    // 明文 token 绝不过网，server 以 auth.challenge 下发 nonce 完成校验。
-    // 旧 server（P1）不理解 challenge 字段会按缺 token 拒绝，故显式 opt-in。
+    // challenge-response registration auth ([remote] challenge_auth, A3-P2 §6.1;
+// off by default = P1 plaintext-token compatibility mode). When enabled, registration
+// carries challenge:true and the plaintext token never crosses the wire; the server
+// completes verification by sending a nonce via auth.challenge. Older (P1) servers do
+// not understand the challenge field and would reject the registration as if the token
+// were missing, so this is an explicit opt-in.
     bool useChallengeAuth = false;
 };
 

@@ -1,17 +1,21 @@
 #pragma once
 
-// Android 脚本能力 API（A2，docs/android-agent-design.md §5.6）。
+// Android scripting capability API (A2, docs/android-agent-design.md §5.6).
 //
-// 把宿主桥（手势注入 + MediaProjection 采集）包装为与桌面同名同形的
-// wingman.input / wingman.screen / wingman.vision Lua API：
-//   - 找色找图走 lib/wingman 的 ImageAnalyzer（bitmap-first，帧取一次
-//     分析一次，不在每次查找时重复截屏——与桌面 Vision 每调用重新截屏
-//     的结构性差异，见设计文档）；
-//   - 桥为 null（无障碍/投屏未授权或宿主未注册）时函数降级返回
-//     false/nil，不抛错（防御性，脚本可用返回值自行兜底）。
+// Wraps the host bridge (gesture injection + MediaProjection capture) into the
+// wingman.input / wingman.screen / wingman.vision Lua APIs with the same names
+// and shapes as on the desktop:
+//   - Color and image search go through lib/wingman's ImageAnalyzer
+//     (bitmap-first: one frame per analysis, no repeated screenshot for each
+//     lookup — a structural difference from desktop Vision, which re-captures
+//     on every call; see the design doc);
+//   - with a null bridge (accessibility/casting not authorized, or host not
+//     registered) functions degrade to false/nil instead of throwing
+//     (defensive: scripts can fall back based on the returned values).
 //
-// 纯 C++：只依赖 sol2 + AndroidHostBridge 抽象 + ImageAnalyzer，
-// 不触碰 JNI（翻译在 jni_bridge.cpp），桌面 lua_tests 用 Fake 桥直测。
+// Pure C++: depends only on sol2 + the AndroidHostBridge abstraction +
+// ImageAnalyzer; no JNI (translation lives in jni_bridge.cpp). Desktop
+// lua_tests exercise it directly with a fake bridge.
 
 #include <atomic>
 #include <string>
@@ -22,8 +26,8 @@
 
 namespace wingman::android {
 
-// 在 lua["wingman"] 下挂 input/screen/vision 三张子表。
-// stopFlag 用于 input.delay 的分片睡眠中断；bridge 可为 null。
+// Mounts the input/screen/vision sub-tables under lua["wingman"].
+// stopFlag is used to interrupt input.delay's sliced sleeps; bridge may be null.
 void registerAndroidApis(sol::state& lua, std::atomic<bool>& stopFlag,
                          platform::android::AndroidHostBridge* bridge,
                          const std::string& filesDir);

@@ -8,13 +8,13 @@
 namespace wingman {
 namespace lua {
 
-// Lua 实现的 IScriptEngine（基于 sol2）
+// IScriptEngine implementation in Lua (based on sol2)
 class LuaScriptEngine : public script::IScriptEngine {
 public:
 	LuaScriptEngine();
 	~LuaScriptEngine() override;
 
-	// IScriptEngine 接口
+	// IScriptEngine interface
 	bool initialize(const script::EngineConfig& config = {}) override;
 	void shutdown() override;
 
@@ -39,7 +39,7 @@ public:
 
 	void setOutputCallback(const std::function<void(const std::string&)>& callback) override;
 
-	// sol2 特有访问
+	// sol2-specific accessors
 	sol::state& getState() { return lua_; }
 	const sol::state& getState() const { return lua_; }
 
@@ -53,7 +53,7 @@ private:
 	void applySandbox(const script::EngineConfig& config);
 };
 
-// 自注册到 ScriptEngineFactory
+// Self-register with ScriptEngineFactory
 void registerLuaEngine();
 
 } // namespace lua

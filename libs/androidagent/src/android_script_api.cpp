@@ -18,11 +18,11 @@ namespace {
 
 using platform::android::AndroidHostBridge;
 
-// ---------- Lua 参数转换（镜像桌面 module_helpers 的 toColor/toRect 风格）----------
+// ---------- Lua argument conversion (mirrors desktop module_helpers' toColor/toRect style) ----------
 
 Color toColor(const sol::object& obj) {
     if (obj.is<int>() || obj.is<double>()) {
-        // 0xRRGGBB 整数（与桌面 screen.findColor 一致）
+        // 0xRRGGBB integer (same as desktop screen.findColor)
         const auto rgb = obj.as<long long>();
         return Color::fromRGB(static_cast<uint32_t>(rgb & 0xFFFFFF));
     }
@@ -37,7 +37,8 @@ Color toColor(const sol::object& obj) {
     return Color();
 }
 
-// 返回是否提供了 region（未提供时传空 Rect = 全屏，ImageAnalyzer 同语义）
+// Returns whether a region was provided (an absent region passes an empty
+// Rect = full screen, matching ImageAnalyzer semantics)
 bool toRect(const sol::object& obj, Rect& out) {
     if (obj.is<sol::table>()) {
         const sol::table t = obj.as<sol::table>();
@@ -51,8 +52,9 @@ bool toRect(const sol::object& obj, Rect& out) {
     return false;
 }
 
-// findImage 模板路径：绝对路径直用，相对路径按 filesDir 解析
-//（模板经 adb push 到 app external files，见 README）
+// findImage template path: absolute paths are used as-is, relative paths
+// resolve against filesDir (templates are pushed via adb to the app's
+// external files; see README)
 std::string resolvePath(const std::string& filesDir, const std::string& path) {
     if (path.empty() || filesDir.empty() || path.front() == '/') {
         return path;
@@ -60,9 +62,10 @@ std::string resolvePath(const std::string& filesDir, const std::string& path) {
     return (std::filesystem::path(filesDir) / path).generic_string();
 }
 
-// ---------- 组装辅助 ----------
+// ---------- Result assembly helpers ----------
 
-// 桌面 screen 模块同形：{point|nil, found} 二元数组（索引 1/2）
+// Same shape as the desktop screen module: {point|nil, found} two-element
+// array (indices 1/2)
 sol::object pointFoundResult(sol::state& lua, const Point* p) {
     if (p) {
         return sol::make_object(lua, lua.create_table_with(
@@ -71,7 +74,7 @@ sol::object pointFoundResult(sol::state& lua, const Point* p) {
     return sol::make_object(lua, lua.create_table_with(2, false));
 }
 
-// 桌面 vision 模块同形：{x,y} 点表
+// Same shape as the desktop vision module: an {x,y} point table
 sol::object makePointTable(sol::state& lua, const Point& p) {
     return sol::make_object(lua, lua.create_table_with("x", p.x, "y", p.y));
 }
@@ -81,8 +84,9 @@ sol::object makePointTable(sol::state& lua, const Point& p) {
 void registerInputModule(sol::state& lua, std::atomic<bool>& stopFlag,
                          AndroidHostBridge* bridge) {
     sol::table input = lua["wingman"]["input"] = lua.create_table();
-    // click：默认短按；durationMs>=500 走长按（桌面 click(x,y,button) 的
-    // 触屏化——button 参数不适用，省略）
+    // click: defaults to a short tap; durationMs>=500 uses a long press
+    // (touch adaptation of the desktop click(x,y,button) — the button
+    // parameter does not apply and is omitted)
     input.set_function("click",
         [bridge](int x, int y, sol::optional<int> durationMs) -> bool {
             const int ms = durationMs.value_or(60);
@@ -106,8 +110,9 @@ void registerInputModule(sol::state& lua, std::atomic<bool>& stopFlag,
             return bridge &&
                    bridge->swipe(x1, y1, x2, y2, durationMs.value_or(300));
         });
-    // 与 wingman.sleep 语义一致：50ms 分片 + 停止中断（独立实现避免
-    // script_runner 匿名命名空间穿越）
+    // Same semantics as wingman.sleep: 50ms slices + stop interruption
+    // (separate implementation to avoid crossing script_runner's anonymous
+    // namespace)
     input.set_function("delay", [&stopFlag](double ms) {
         if (ms < 0) {
             ms = 0;
@@ -143,7 +148,7 @@ void registerScreenModule(sol::state& lua, AndroidHostBridge* bridge,
         return bridge && bridge->screenSize(width, height) ? height : 0;
     });
 
-    // 桌面同形：仅报成功与否
+    // Same shape as desktop: reports success only
     screen.set_function("capture", [bridge]() -> bool {
         if (!bridge) {
             return false;
@@ -211,8 +216,9 @@ void registerScreenModule(sol::state& lua, AndroidHostBridge* bridge,
             return sol::make_object(lua, result);
         });
 
-    // 桌面同形：screen.findImage(imagePath, region?, threshold=0.9) →
-    // {point|nil, found}（与 vision.findImage 的对象返回不同，保持两端一致）
+    // Same shape as desktop: screen.findImage(imagePath, region?,
+    // threshold=0.9) → {point|nil, found} (different from vision.findImage's
+    // object return; kept consistent on both sides)
     screen.set_function("findImage",
         [&lua, bridge, filesDir](const std::string& path,
                                  sol::object regionObj,
@@ -241,7 +247,7 @@ void registerVisionModule(sol::state& lua, AndroidHostBridge* bridge,
                           const std::string& filesDir) {
     sol::table vision = lua["wingman"]["vision"] = lua.create_table();
 
-    // 桌面同形：{x,y} 或 nil
+    // Same shape as desktop: {x,y} or nil
     vision.set_function("findColor",
         [&lua, bridge](sol::object colorObj, sol::optional<int> tolerance,
                        sol::object regionObj) -> sol::object {
@@ -304,8 +310,9 @@ void registerVisionModule(sol::state& lua, AndroidHostBridge* bridge,
                 *frame, target, region, tolerance.value_or(10)).has_value();
         });
 
-    // 桌面 getDominantColor 为 kmeans k=1；此处纯 C++ 均色近似（语义
-    // 一致、NDK 免拉重依赖），差异在设计文档标注
+    // Desktop getDominantColor uses kmeans k=1; here a pure C++ mean-color
+    // approximation (same semantics, no heavy dependency for NDK); the
+    // difference is noted in the design doc
     vision.set_function("getDominantColor",
         [&lua, bridge](sol::object regionObj) -> sol::object {
             if (!bridge) {
@@ -342,8 +349,8 @@ void registerVisionModule(sol::state& lua, AndroidHostBridge* bridge,
                 "a", 255u));
         });
 
-    // 桌面同形对象：vision.findImage(templatePath, threshold=0.9, region?)
-    // → {found, position?, confidence?, region?}
+    // Same shape as the desktop object: vision.findImage(templatePath,
+    // threshold=0.9, region?) → {found, position?, confidence?, region?}
     vision.set_function("findImage",
         [&lua, bridge, filesDir](const std::string& path,
                                  sol::optional<double> threshold,
@@ -378,19 +385,22 @@ void registerVisionModule(sol::state& lua, AndroidHostBridge* bridge,
             return sol::make_object(lua, result);
         });
 
-    // ===== AI 视觉识别（桌面 vision 模块同形；OpenAI 兼容 provider）=====
-    // 语义与 docs/api/vision.md「AI 视觉识别」节一致：配置驻内存、
-    // apiKeyEnc 走 AES-256-GCM 密文+口令解密面（明文不落盘不落日志）、
-    // locate 结构化 bbox 供脚本 input.click 动作映射。截帧经
-    // registerAndroidApis 注入的 captureFrame 适配（NDK 无 Screen::capture）。
+    // ===== AI vision recognition (desktop vision module shape; OpenAI-compatible provider) =====
+    // Semantics match docs/api/vision.md's "AI vision recognition" section:
+    // config stays in memory; apiKeyEnc goes through the AES-256-GCM
+    // ciphertext + passphrase decryption path (plaintext is never written to
+    // disk or logs); locate returns a structured bbox for scripts to map to
+    // input.click actions. Frame capture adapts through the captureFrame
+    // injected by registerAndroidApis (NDK has no Screen::capture).
     vision.set_function("aiSetup", [](const sol::table& cfg) -> bool {
         VisionAiConfig c;
         c.baseUrl = cfg.get_or("baseUrl", std::string{});
         c.model = cfg.get_or("model", std::string{});
         c.timeoutSeconds = cfg.get_or("timeoutSeconds", 60);
         c.apiKey = cfg.get_or("apiKey", std::string{});
-        // 凭据加密面（与桌面 vision_module aiSetup 同语义）：
-        // apiKeyEnc = crypto.encryptAES 密文，二者成对传入
+        // Credential encryption path (same semantics as desktop vision_module
+        // aiSetup): apiKeyEnc is crypto.encryptAES ciphertext, passed as a
+        // pair with passphrase
         const sol::object enc = cfg["apiKeyEnc"];
         if (enc.valid() && !enc.is<sol::nil_t>()) {
             const sol::object pass = cfg["passphrase"];
@@ -420,9 +430,11 @@ void registerVisionModule(sol::state& lua, AndroidHostBridge* bridge,
             "lastError", VisionAi::lastError()));
     });
 
-    // 本地 ONNX 检测 provider：桌面 WINGMAN_ENABLE_ML 构建可用；Android
-    // 侧 onnxruntime NDK 依赖未收口，绑定同形注册但恒 false（语义诚实，
-    // 不静默切 HTTP——与桌面未构建 ML 同款降级）
+    // Local ONNX detection provider: available on desktop builds with
+    // WINGMAN_ENABLE_ML; the Android-side onnxruntime NDK dependency is not
+    // yet settled, so the binding registers with the same shape but always
+    // returns false (honest semantics, no silent fallback to HTTP — the same
+    // degradation as a desktop build without ML)
     vision.set_function("aiSetupLocal", [](const sol::table& cfg) -> bool {
         VisionAiLocalConfig c;
         c.modelPath = cfg.get_or("modelPath", std::string{});
@@ -462,9 +474,10 @@ void registerVisionModule(sol::state& lua, AndroidHostBridge* bridge,
             return sol::make_object(lua, result);
         });
 
-    // 批量元素识别（桌面 vision 模块同形）：desc 空=列出全部可交互元素；
-    // 失败与空批靠 error 字段区分（空批无 error）。截帧经注入的
-    // captureFrame provider 同 aiLocate。
+    // Batch element recognition (desktop vision module shape): an empty desc
+    // lists all interactive elements; failure and an empty batch are told
+    // apart by the error field (an empty batch has no error). Frame capture
+    // goes through the injected captureFrame provider, same as aiLocate.
     vision.set_function("aiElements",
         [&lua](const std::string& desc, sol::optional<sol::object> regionObj)
             -> sol::object {
@@ -495,13 +508,15 @@ void registerVisionModule(sol::state& lua, AndroidHostBridge* bridge,
         });
 }
 
-// ---------- wingman.trigger（声明式触发器，引擎见 android_trigger.hpp）----------
+// ---------- wingman.trigger (declarative triggers; engine in android_trigger.hpp) ----------
 //
-// 与桌面 smarttrigger 同词汇（条件全 AND、checkInterval 轮询、maxTriggers
-// 自停、条件/动作声明式不持有 Lua 回调），类型名取 Android 端自然形态：
-// 条件 color_found / color_not_found / pixel_changed / timer，动作
-// tap / long_press / swipe / stop。引擎为进程单例：脚本退出后触发器继续
-// 在服务进程内监视（与桌面 SmartTriggerManager 一致）；桥随宿主更新。
+// Same vocabulary as the desktop smarttrigger (all conditions AND'ed,
+// checkInterval polling, maxTriggers self-stop, declarative conditions/actions
+// holding no Lua callbacks); type names take the natural Android-side form:
+// conditions color_found / color_not_found / pixel_changed / timer, actions
+// tap / long_press / swipe / stop. The engine is a process singleton: after a
+// script exits, triggers keep watching inside the service process (matching
+// the desktop SmartTriggerManager); the bridge is updated along with the host.
 
 void registerTriggerModule(sol::state& lua, AndroidHostBridge* bridge) {
     sol::table trigger = lua["wingman"]["trigger"] = lua.create_table();
@@ -516,7 +531,8 @@ void registerTriggerModule(sol::state& lua, AndroidHostBridge* bridge) {
         def.checkIntervalMs = cfg.get_or("checkIntervalMs", 500);
         def.maxTriggers = cfg.get_or("maxTriggers", 0);
 
-        // 条件：至少一条，类型必须可识别（未知类型整体拒绝，不静默降级）
+        // Conditions: at least one; types must be recognizable (an unknown
+        // type rejects the whole trigger, no silent degradation)
         sol::object condsObj = cfg["conditions"];
         if (!condsObj.is<sol::table>()) {
             return false;
@@ -563,7 +579,7 @@ void registerTriggerModule(sol::state& lua, AndroidHostBridge* bridge) {
             return false;
         }
 
-        // 动作：至少一条
+        // Actions: at least one
         sol::object actsObj = cfg["actions"];
         if (!actsObj.is<sol::table>()) {
             return false;
@@ -646,12 +662,15 @@ void registerAndroidApis(sol::state& lua, std::atomic<bool>& stopFlag,
     registerInputModule(lua, stopFlag, bridge);
     registerScreenModule(lua, bridge, filesDir);
     registerVisionModule(lua, bridge, filesDir);
-    // 声明式触发器（定时/像素）：add 时同步宿主桥到引擎单例
+    // Declarative triggers (timer/pixel): sync the host bridge to the engine
+    // singleton on add
     registerTriggerModule(lua, bridge);
-    // AI provider 截帧注入：captureFrame 位图复用同一 provider 通路
-    //（空 region=全屏；NDK 下 Screen::capture 无装配，公共层平台宏冻结）。
-    // stub 构建（无 OpenCV）为空实现假体，注入无副作用。重复注册整体
-    // 覆盖（与 setGlobalHostBridge 同款）。
+    // AI provider frame injection: captureFrame bitmaps reuse the same
+    // provider path (empty region = full screen; Screen::capture is not
+    // wired up under NDK, common-layer platform macros are frozen).
+    // Stub builds (without OpenCV) are no-op fakes, so injection has no side
+    // effects. Repeated registration fully overwrites (same as
+    // setGlobalHostBridge).
     VisionAi::setFrameProvider([bridge](const Rect& region) {
         platform::android::AndroidCaptureSource source(bridge);
         return source.capture(region);

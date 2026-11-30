@@ -12,7 +12,7 @@
 
 namespace wingman::runtime {
 
-// ========== 辅助函数 ==========
+// ========== Helpers ==========
 
 namespace {
 
@@ -25,7 +25,7 @@ std::string generateAgentId() {
 
 } // anonymous namespace
 
-// ========== RemoteClient 实现 ==========
+// ========== RemoteClient implementation ==========
 
 class RemoteClient::Impl {
 public:
@@ -34,45 +34,47 @@ public:
     std::thread heartbeatThread;
     std::thread reconnectThread;
     std::atomic<bool> shouldStop{false};
-    // 心跳线程生命周期互斥：stop() 与重连线程 connect()→startHeartbeat()
-    // 并发时，无锁会让「旧线程 join / 新线程 spawn」交错，Impl 析构时销毁
-    // 仍 joinable 的 thread 对象触发 std::terminate。
+    // Heartbeat thread lifetime mutex: when stop() races with the reconnect thread's
+    // connect() -> startHeartbeat(), going lock-free lets "join the old thread / spawn
+    // the new one" interleave, and Impl's destructor would then destroy a still
+    // joinable thread object, triggering std::terminate.
     std::mutex heartbeatMutex;
 
-    // 上次心跳时间
+    // Time of the last heartbeat
     std::chrono::steady_clock::time_point lastHeartbeat;
 
-    // Agent 信息
+    // Agent information
     std::string agentId;
     std::string hostname;
-    // agent.register 附加字段（platform/capabilities 等，setRegisterMetadata 注入）
+    // Extra agent.register fields (platform/capabilities etc., injected by setRegisterMetadata)
     nlohmann::json registerMetadata = nlohmann::json::object();
-    // 注册鉴权 token（setAuthToken 注入；空 = 不携带 token 字段）
+    // Registration auth token (injected by setAuthToken; empty = the token field is not sent)
     std::string authToken;
     bool registered = false;
 
-    // 重连退避状态
+    // Reconnect backoff state
     std::atomic<int> reconnectAttempt{0};
 
-    // ===== 链路质量统计（随 agent.heartbeat 上报，供 server/Dashboard 监控） =====
-    // reconnectCount 进程启动以来成功重连的累计次数（初始连接不计）
+    // ===== Link quality statistics (reported with agent.heartbeat for server/Dashboard monitoring) =====
+    // reconnectCount: successful reconnects since process start (the initial connection is not counted)
     std::atomic<int> reconnectCount{0};
-    // droppedCount 断线期间 outbox 满导致的丢弃累计
+    // droppedCount: cumulative drops caused by a full outbox while disconnected
     std::atomic<int> droppedCount{0};
-    // 本次连接建立时间（steady_clock，用于 sessionUptimeMs）
+    // Time the current connection was established (steady_clock, feeds sessionUptimeMs)
     std::chrono::steady_clock::time_point connectedAt;
-    // 最近一次断线原因（连接成功后保留，便于追溯）
+    // Most recent disconnect reason (kept after a successful reconnect for tracing)
     std::mutex reasonMutex;
     std::string lastDisconnectReason;
     bool everConnected = false;
 
-    // 断线期间的出站消息缓冲（仅 Notify/事件类，Response 类不缓冲以免陈旧）
+    // Outbound message buffer while disconnected (Notify/event messages only; Responses are not buffered since they go stale)
     static constexpr size_t kMaxOutbox = 100;
     std::mutex outboxMutex;
     std::queue<transport::MessagePtr> outbox;
 
-    // 代理数据面（Guacamole 目标转发等）：proxy.* Notify 的裸 TCP 拨号分支。
-    // 只拨号不监听（架构约束），连接不跨链路断线存续。
+    // Proxy data plane (Guacamole target forwarding etc.): the raw TCP dialing branch
+    // for proxy.* Notify frames. Dial-only, never listens (architectural constraint);
+    // connections do not survive a remote link disconnect.
     std::shared_ptr<ProxyTunnel> proxy;
 };
 
@@ -87,8 +89,9 @@ RemoteClient::RemoteClient(const RemoteClientConfig& config)
             auto message = std::make_shared<transport::Message>();
             message->header.type = transport::MessageType::Notify;
             message->body = msg.dump();
-            // queueable=false：代理流数据断线即陈旧，重放会污染协议会话；
-            // 链路失效由 ProxyTunnel 据此拆链，server 中继随会话清理。
+            // queueable=false: proxy stream data is stale the moment the link drops, and
+            // replaying it would corrupt the protocol session; ProxyTunnel uses this to
+            // tear down the link, and the server relay cleans up with its session.
             return deliverMessage(message, false);
         });
 }
@@ -108,12 +111,12 @@ bool RemoteClient::start() {
 
     impl_->shouldStop.store(false);
 
-    // 设置消息处理回调（传递完整消息，包含 header）
+    // Set the message handler (receives the complete message, header included)
     impl_->client->setMessageHandler([this](const transport::MessagePtr& msg) {
         onMessage(msg);
     });
 
-    // 设置事件处理回调
+    // Set the event handler
     impl_->client->setEventHandler([this](transport::Session* session, transport::SessionEvent event) {
         switch (event) {
             case transport::SessionEvent::Connected:
@@ -127,7 +130,7 @@ bool RemoteClient::start() {
                 impl_->registered = false;
                 recordDisconnect("disconnected");
                 onEvent(ConnectionState::Disconnected, "Disconnected from server");
-                // 重连由 reconnectLoop 探测 isConnected() 自行处理，无需在此直接调用
+                // Reconnection is handled by reconnectLoop polling isConnected(); no direct call needed here
                 break;
             case transport::SessionEvent::Error:
                 connected_.store(false);
@@ -144,30 +147,31 @@ bool RemoteClient::start() {
         }
     });
 
-    // 连接服务器
+    // Connect to the server
     if (!impl_->client->connect(impl_->config.serverIp, impl_->config.serverPort)) {
         spdlog::warn("Failed to connect to server {}:{}, will retry in background",
             impl_->config.serverIp, impl_->config.serverPort);
         onEvent(ConnectionState::Error, "Failed to connect to server");
 
         running_.store(true);
-        // 启动持久重连循环（指数退避）
+        // Start the persistent reconnect loop (exponential backoff)
         startReconnectLoop();
-        return false;  // 连接未建立，后台重连中
+        return false;  // Connection not established; reconnecting in the background
     }
 
     connected_.store(true);
     impl_->lastHeartbeat = std::chrono::steady_clock::now();
-    impl_->reconnectAttempt.store(0);  // 连接成功，重置退避计数
-    // markConnected 不在此调用：TcpClient::connect 返回前已同步触发
-    // SessionEvent::Connected（上方事件处理器统一记账）。双重调用会把
-    // 首次连接计成一次重连（reconnects=1），污染心跳上报的链路统计。
+    impl_->reconnectAttempt.store(0);  // Connected; reset the backoff counter
+    // markConnected is not called here: TcpClient::connect fires SessionEvent::Connected
+    // synchronously before returning, and the event handler above does the accounting.
+    // Calling it twice would count the initial connection as a reconnect (reconnects=1),
+    // polluting the link stats reported in heartbeats.
     sendRegister();
 
-    // 启动心跳
+    // Start the heartbeat
     startHeartbeat();
 
-    // 启动持久重连循环（用于处理后续断线重连）
+    // Start the persistent reconnect loop (handles later disconnects)
     startReconnectLoop();
 
     running_.store(true);
@@ -176,19 +180,20 @@ bool RemoteClient::start() {
 }
 
 void RemoteClient::stop() {
-    // 无条件收口（幂等）：running_ 仅在 start() 尾部置位，若以其做前置判断，
-    // start() 进行中并发 stop() 会漏掉尚未登记的线程，析构时 terminate。
+    // Unconditional teardown (idempotent): running_ is only set at the end of start();
+    // if it gated this path, a stop() concurrent with an in-progress start() would miss
+    // threads not yet registered and terminate at destruction.
     spdlog::info("Stopping RemoteClient");
     impl_->shouldStop.store(true);
     running_.store(false);
     connected_.store(false);
 
-    // 先停重连线程：其 connect() 可能正在拉起新的心跳线程，须等它退出
+    // Stop the reconnect thread first: its connect() may be spawning a new heartbeat thread that must exit
     if (impl_->reconnectThread.joinable()) {
         impl_->reconnectThread.join();
     }
 
-    // 再收口心跳线程（持互斥避免与 startHeartbeat 的 spawn 交错）
+    // Then join the heartbeat thread (holding the mutex avoids racing startHeartbeat's spawn)
     {
         std::lock_guard<std::mutex> lock(impl_->heartbeatMutex);
         if (impl_->heartbeatThread.joinable()) {
@@ -196,12 +201,12 @@ void RemoteClient::stop() {
         }
     }
 
-    // 断开连接
+    // Disconnect
     if (impl_->client) {
         impl_->client->disconnect();
     }
 
-    // 收口代理数据面：连接不跨链路断线存续（proxy.data 不入 outbox）
+    // Tear down the proxy data plane: connections do not survive a link disconnect (proxy.data is never queued)
     if (impl_->proxy) {
         impl_->proxy->stop();
     }
@@ -219,12 +224,12 @@ void RemoteClient::connect() {
     if (impl_->client->connect(impl_->config.serverIp, impl_->config.serverPort)) {
         connected_.store(true);
         impl_->lastHeartbeat = std::chrono::steady_clock::now();
-        // markConnected 由 SessionEvent::Connected 处理器统一记账（同 start()）
+        // markConnected is accounted for by the SessionEvent::Connected handler (same as start())
 
-        // 连接成功后发送 agent.register 消息
+        // Send the agent.register message once connected
         sendRegister();
 
-        // 冲刷断线期间缓冲的出站消息
+        // Flush the outbound messages buffered during the disconnect
         flushOutbox();
 
         startHeartbeat();
@@ -243,7 +248,7 @@ void RemoteClient::reconnectLoop() {
         impl_->config.reconnectInterval, impl_->config.maxReconnectInterval);
     while (!impl_->shouldStop.load()) {
         if (isConnected()) {
-            // 已连接：重置退避计数，短休眠后再次探测
+            // Connected: reset the backoff counter and probe again after a short sleep
             impl_->reconnectAttempt.store(0);
             sleepInterruptible(1000);
             continue;
@@ -258,7 +263,7 @@ void RemoteClient::reconnectLoop() {
             + std::to_string(delayMs / 1000) + "." + std::to_string(delayMs % 1000) + "s)");
 
         if (sleepInterruptible(delayMs)) {
-            break;  // 停止信号
+            break;  // Stop signal
         }
 
         if (!impl_->shouldStop.load()) {
@@ -268,8 +273,10 @@ void RemoteClient::reconnectLoop() {
     spdlog::info("Reconnect loop ended");
 }
 
-// computeBackoff 计算第 attempt 次重连的退避毫秒数：base * 2^(attempt-1)，封顶 cap，加 0~999ms 抖动。
-// 返回毫秒以支持亚秒级抖动（修复：原先 /1000 整数除法使抖动退化为 0/1 秒二值）。
+// computeBackoff computes the backoff in milliseconds for reconnect attempt N:
+// base * 2^(attempt-1), capped at cap, plus 0-999ms of jitter. Milliseconds are returned
+// to support sub-second jitter (fix: the old /1000 integer division degenerated jitter
+// into a binary 0/1 second value).
 int RemoteClient::computeBackoff(int attempt) const {
     const int base = impl_->config.reconnectInterval > 0 ? impl_->config.reconnectInterval : 5;
     int cap = impl_->config.maxReconnectInterval > 0 ? impl_->config.maxReconnectInterval : 60;
@@ -289,14 +296,14 @@ int RemoteClient::computeBackoff(int attempt) const {
         delay = cap;
     }
 
-    // 0~999 毫秒抖动，避免多个 agent 同时重连惊群
+    // 0-999ms of jitter to avoid a thundering herd of agents reconnecting simultaneously
     std::uniform_int_distribution<> jitter(0, 999);
     std::random_device rd;
     const int jitterMs = jitter(rd);
-    return delay * 1000 + jitterMs;  // 返回毫秒
+    return delay * 1000 + jitterMs;  // Return milliseconds
 }
 
-// sleepInterruptible 可被停止信号打断的睡眠（毫秒粒度，100ms 轮询停止信号）；返回 true 表示被停止信号唤醒。
+// sleepInterruptible sleeps in a way that the stop signal can interrupt (millisecond granularity, polling the stop signal every 100ms); returns true when woken by the stop signal.
 bool RemoteClient::sleepInterruptible(int milliseconds) {
     if (milliseconds < 0) {
         milliseconds = 0;
@@ -310,36 +317,37 @@ bool RemoteClient::sleepInterruptible(int milliseconds) {
     return false;
 }
 
-// startReconnectLoop 启动持久重连循环（仅当未运行时）。
+// startReconnectLoop starts the persistent reconnect loop (only if one is not already running).
 void RemoteClient::startReconnectLoop() {
     if (impl_->reconnectThread.joinable()) {
-        return;  // 已有重连循环在运行
+        return;  // A reconnect loop is already running
     }
     impl_->reconnectThread = std::thread([this]() { reconnectLoop(); });
 }
 
 void RemoteClient::startHeartbeat() {
-    // 心跳线程生命周期互斥（见 Impl::heartbeatMutex 注释）
+    // Heartbeat thread lifetime mutex (see the Impl::heartbeatMutex comment)
     std::lock_guard<std::mutex> lock(impl_->heartbeatMutex);
-    // 停止之前的心跳线程
+    // Stop the previous heartbeat thread
     if (impl_->heartbeatThread.joinable()) {
         impl_->heartbeatThread.join();
     }
 
-    // stop() 可能已并发执行：不再拉起新线程，避免其收口后仍残留 joinable 线程
+    // stop() may have run concurrently: do not spawn a new thread, avoiding a leftover joinable thread after its teardown
     if (impl_->shouldStop.load()) {
         return;
     }
 
     impl_->lastHeartbeat = std::chrono::steady_clock::now();
 
-    // 启动新的心跳线程
+    // Start a new heartbeat thread
     impl_->heartbeatThread = std::thread([this]() {
         while (!impl_->shouldStop.load() && isConnected()) {
-            // 以 100ms 粒度分段睡眠（与 sleepInterruptible 同款）：整段
-            // sleep_for(heartbeatInterval) 会让 stop()/startHeartbeat() 的
-            // join 阻塞至多一个心跳周期（默认 30s）——stop 拖慢进程退出，
-            // 重连路径 startHeartbeat 的 join 则把每次重连延迟放大到心跳周期。
+            // Sleep in 100ms slices (same approach as sleepInterruptible): one whole
+            // sleep_for(heartbeatInterval) would block the joins in stop()/startHeartbeat()
+            // for up to a full heartbeat period (30s by default) — stop would slow process
+            // exit, and the join in the reconnect path's startHeartbeat would stretch every
+            // reconnect by up to a heartbeat period.
             const int intervalMs = impl_->config.heartbeatInterval * 1000;
             int slept = 0;
             while (!impl_->shouldStop.load() && isConnected() && slept < intervalMs) {
@@ -354,8 +362,9 @@ void RemoteClient::startHeartbeat() {
 }
 
 void RemoteClient::sendHeartbeat() {
-    // 发送 agent.heartbeat JSON 消息（与 server 侧 listener.go:342 匹配）。
-    // link 携带链路质量统计，server 侧存入注册表供 Dashboard 监控连接稳定性。
+    // Send the agent.heartbeat JSON message (matches server-side listener.go:342).
+    // link carries the link quality stats; the server stores them in its registry so the
+    // Dashboard can monitor connection stability.
     nlohmann::json heartbeatMsg = {
         {"type", "agent.heartbeat"},
         {"status", "online"},
@@ -378,7 +387,7 @@ void RemoteClient::sendHeartbeat() {
 
 void RemoteClient::markConnected() {
     impl_->connectedAt = std::chrono::steady_clock::now();
-    // 初始连接不计入重连次数；此后每次「断线→再次连上」累计一次
+    // The initial connection is not counted as a reconnect; each later drop-reconnect increments once
     if (impl_->everConnected) {
         impl_->reconnectCount.fetch_add(1);
         spdlog::info("Reconnected (#{})", impl_->reconnectCount.load());
@@ -417,7 +426,7 @@ nlohmann::json RemoteClient::linkStats() const {
 }
 
 void RemoteClient::sendRegister() {
-    // 生成或复用 agent ID
+    // Generate or reuse the agent ID
     if (impl_->agentId.empty()) {
         impl_->agentId = generateAgentId();
     }
@@ -425,21 +434,22 @@ void RemoteClient::sendRegister() {
         impl_->hostname = platform::hostname();
     }
 
-    // 发送 agent.register JSON 消息（与 server 侧 listener.go:340 匹配）
+    // Send the agent.register JSON message (matches server-side listener.go:340)
     nlohmann::json registerMsg = {
         {"type", "agent.register"},
         {"agentId", impl_->agentId},
         {"hostname", impl_->hostname}
     };
-    // 合并附加注册字段（platform/capabilities 等，见 setRegisterMetadata）
+    // Merge the extra registration fields (platform/capabilities etc., see setRegisterMetadata)
     for (auto it = impl_->registerMetadata.begin(); it != impl_->registerMetadata.end(); ++it) {
         registerMsg[it.key()] = it.value();
     }
-    // 注册鉴权（docs/agent-token-auth-design.md §2/§6.1）：
-    //   challenge 模式（useChallengeAuth，A3-P2 显式 opt-in）：携 challenge:true
-    //   且明文 token 绝不过网，等 server 的 auth.challenge 下发 nonce 后应答
-    //   HMAC-SHA256（handleAuthChallenge）；
-    //   明文模式（默认，P1 兼容）：携顶层 token，server 白名单直比。
+    // Registration auth (docs/agent-token-auth-design.md §2/§6.1):
+    //   challenge mode (useChallengeAuth, explicit A3-P2 opt-in): carries challenge:true
+    //   and the plaintext token never crosses the wire; after the server sends a nonce
+    //   via auth.challenge, answer with HMAC-SHA256 (handleAuthChallenge).
+    //   Plaintext mode (default, P1-compatible): carries a top-level token that the
+    //   server compares directly against its allowlist.
     if (impl_->config.useChallengeAuth) {
         if (!impl_->authToken.empty()) {
             registerMsg["challenge"] = true;
@@ -480,8 +490,9 @@ void RemoteClient::handleRegisterAck(const std::string& data) {
 }
 
 void RemoteClient::sendAgentEvent(const std::string& event, const nlohmann::json& data) {
-    // 发送 agent.event Notify（与 server 侧 listener.go:384 case "agent.event" 匹配）。
-    // queueable=true：断线时入 outbox，重连后 flush，避免事件丢失。
+    // Send an agent.event Notify (matches server-side listener.go:384 case "agent.event").
+    // queueable=true: queued to the outbox while disconnected and flushed after
+    // reconnecting, so events are not lost.
     sendNotify("agent.event", {
         {"event", event},
         {"data", data},
@@ -489,8 +500,9 @@ void RemoteClient::sendAgentEvent(const std::string& event, const nlohmann::json
 }
 
 void RemoteClient::sendNotify(const std::string& type, const nlohmann::json& fields) {
-    // 通用 Notify 发送：type + 逐键合并 fields 构成帧体（server 侧 sendNotify 对称面）。
-    // queueable=true：断线时入 outbox，重连后 flush。
+    // Generic Notify send: type plus fields merged key by key form the frame body (the
+    // counterpart of the server-side sendNotify). queueable=true: queued to the outbox
+    // while disconnected and flushed after reconnect.
     nlohmann::json msg = {
         {"type", type},
     };
@@ -504,20 +516,20 @@ void RemoteClient::sendNotify(const std::string& type, const nlohmann::json& fie
 }
 
 void RemoteClient::onMessage(const transport::MessagePtr& msg) {
-    // 处理不同类型的消息
+    // Handle each message type
     switch (msg->header.type) {
         case transport::MessageType::Notify:
-            // Notify 消息（注册确认、心跳响应等）
+            // Notify messages (register ack, heartbeat response, etc.)
             handleNotifyMessage(msg);
             break;
 
         case transport::MessageType::Request:
-            // Request 消息（server 下发命令，需要回复 Response）
+            // Request messages (a command from the server; must be answered with a Response)
             handleRequestMessage(msg);
             break;
 
         case transport::MessageType::Response:
-            // Response 消息（我们暂时不主动发请求，所以忽略）
+            // Response messages (we do not send requests proactively yet, so ignore)
             spdlog::trace("Received Response message (seq={})", msg->header.sequence);
             break;
 
@@ -537,10 +549,10 @@ void RemoteClient::handleNotifyMessage(const transport::MessagePtr& msg) {
         if (type == "agent.register_ack") {
             handleRegisterAck(body);
         } else if (type == "proxy.new" || type == "proxy.data" || type == "proxy.close") {
-            // 代理数据面（Guacamole 目标转发等）：高频帧不逐条 info 级刷日志
+            // Proxy data plane (Guacamole target forwarding etc.): do not spam info-level logs for each high-frequency frame
             impl_->proxy->handleNotify(type, json);
         } else if (notifyHandler_) {
-            // 内建类型之外（inbox.message / team.error / inbox.*_ack …）交宿主装配层分派
+            // Non-built-in types (inbox.message / team.error / inbox.*_ack ...) go to the host assembly layer for dispatch
             notifyHandler_(type, json);
         } else {
             spdlog::debug("Received Notify: type={}", type);
@@ -558,27 +570,27 @@ void RemoteClient::handleRequestMessage(const transport::MessagePtr& msg) {
         std::string method = json.value("method", "");
         std::string type = json.value("type", "");
 
-        // 兼容旧格式：type 就是 method
+        // Legacy format compatibility: type is the method
         if (method.empty() && !type.empty()) {
             method = type;
         }
 
         spdlog::info("Received Request: method={}, seq={}", method, msg->header.sequence);
 
-        // challenge-response 注册鉴权应答（A3-P2 §6.1）：鉴权凭证属于链路
-        // 自身，不走 commandCallback（脚本命令分发）。key = sha256Hex(token)
-        // 的 ASCII 字节、message = nonce 的 ASCII 字节，与 server 侧 tokenMAC
-        // 字节语义一致（hmac_sha256.hpp）。
+        // challenge-response registration auth answer (A3-P2 §6.1): the auth credential
+        // belongs to the link itself, so it does not go through commandCallback (script
+        // command dispatch). key = ASCII bytes of sha256Hex(token), message = ASCII bytes
+        // of nonce — matching the server-side tokenMAC byte semantics (hmac_sha256.hpp).
         if (method == "auth.challenge") {
             handleAuthChallenge(msg->header.sequence, json.value("nonce", ""));
             return;
         }
 
-        // 检查命令回调是否绑定
+        // Check whether a command callback is bound
         if (!commandCallback_) {
             spdlog::warn("No command callback bound, cannot execute method={}", method);
 
-            // 发送失败响应
+            // Send a failure response
             auto responseMsg = std::make_shared<transport::Message>();
             responseMsg->header.type = transport::MessageType::Response;
             responseMsg->header.sequence = msg->header.sequence;
@@ -592,7 +604,7 @@ void RemoteClient::handleRequestMessage(const transport::MessagePtr& msg) {
             return;
         }
 
-        // 解析命令数据
+        // Parse the command data
         CommandData cmdData;
         for (auto& [key, value] : json.items()) {
             if (key != "type" && key != "method" && key != "sequence") {
@@ -606,16 +618,16 @@ void RemoteClient::handleRequestMessage(const transport::MessagePtr& msg) {
             }
         }
 
-        // 执行命令回调并获取实际执行结果
+        // Run the command callback and get the actual execution result
         CommandResult result = commandCallback_(method, cmdData);
 
-        // 构造响应（使用 callback 返回的实际成功/失败状态）
+        // Build the response (using the actual success/failure status returned by the callback)
         nlohmann::json response = {
             {"success", result.success},
             {"method", method}
         };
 
-        // 如果有错误信息，添加到响应中
+        // Attach error information to the response when present
         if (!result.success && !result.message.empty()) {
             response["error"] = result.message;
         } else if (result.success && !result.message.empty()) {
@@ -630,10 +642,10 @@ void RemoteClient::handleRequestMessage(const transport::MessagePtr& msg) {
             }
         }
 
-        // 发送 Response（使用相同的 sequence）
+        // Send the Response (reusing the same sequence)
         auto responseMsg = std::make_shared<transport::Message>();
         responseMsg->header.type = transport::MessageType::Response;
-        responseMsg->header.sequence = msg->header.sequence;  // 保持相同的 sequence
+        responseMsg->header.sequence = msg->header.sequence;  // Keep the same sequence
         responseMsg->header.reserved = 0;
         responseMsg->body = response.dump();
 
@@ -646,7 +658,7 @@ void RemoteClient::handleRequestMessage(const transport::MessagePtr& msg) {
     } catch (const std::exception& e) {
         spdlog::error("Failed to handle Request message: {}", e.what());
 
-        // 发送错误响应
+        // Send an error response
         auto responseMsg = std::make_shared<transport::Message>();
         responseMsg->header.type = transport::MessageType::Response;
         responseMsg->header.sequence = msg->header.sequence;
@@ -660,11 +672,12 @@ void RemoteClient::handleRequestMessage(const transport::MessagePtr& msg) {
     }
 }
 
-// auth.challenge 应答（A3-P2 §6.1）：回 Response（同 sequence）携
-// {"hmac": hex}，mac = HMAC-SHA256(key, nonce)，key = sha256Hex(token) 的
-// ASCII 字节——server 侧 env 源用明文派生同值、DB 源直接用哈希列验签，
-// token 明文全程不过网。无 token 时回空 hmac，server 校验失败走统一拒绝
-// 路径（register_ack success:false + 断连）。
+// auth.challenge answer (A3-P2 §6.1): replies with a Response (same sequence) carrying
+// {"hmac": hex}, where mac = HMAC-SHA256(key, nonce) and key = the ASCII bytes of
+// sha256Hex(token) — server-side env sources derive the same value from the plaintext
+// and DB sources verify against the hash column directly, so the token plaintext never
+// crosses the wire. With no token, an empty hmac is returned and the server's failed
+// verification follows the unified rejection path (register_ack success:false + disconnect).
 void RemoteClient::handleAuthChallenge(std::uint32_t sequence, const std::string& nonce) {
     nlohmann::json response;
     if (impl_->authToken.empty()) {
@@ -690,7 +703,7 @@ void RemoteClient::onEvent(ConnectionState state, const std::string& message) {
     state_.store(static_cast<int>(state), std::memory_order_relaxed);
     spdlog::info("RemoteClient event: {} - {}", stateName(state), message);
 
-    // 推送到 EventBuffer，GUI 经 events.drain 拉取后更新远程连接指示器。
+    // Push into the EventBuffer; the GUI pulls it via events.drain and updates the remote connection indicator.
     nlohmann::json payload = {
         {"state", stateName(state)},
         {"message", message},
@@ -733,8 +746,10 @@ void RemoteClient::setAuthToken(const std::string& token) {
     impl_->authToken = token;
 }
 
-// deliverMessage 投递出站消息：已连接则即时发送；失败且 queueable 时入断线缓冲。
-// Response/Error 类（queueable=false）不缓冲——重连后已陈旧，直接丢弃。
+// deliverMessage delivers an outbound message: sent immediately while connected; on
+// failure it is queued to the disconnect buffer when queueable. Response/Error messages
+// (queueable=false) are never buffered — they are stale after a reconnect, so they are
+// dropped directly.
 bool RemoteClient::deliverMessage(const transport::MessagePtr& msg, bool queueable) {
     if (isConnected() && impl_->client && impl_->client->send(msg)) {
         return true;
@@ -752,7 +767,7 @@ bool RemoteClient::deliverMessage(const transport::MessagePtr& msg, bool queueab
     return false;
 }
 
-// flushOutbox 重连成功后冲刷缓冲的 Notify/事件消息。
+// flushOutbox flushes the buffered Notify/event messages after a successful reconnect.
 void RemoteClient::flushOutbox() {
     std::queue<transport::MessagePtr> drained;
     {

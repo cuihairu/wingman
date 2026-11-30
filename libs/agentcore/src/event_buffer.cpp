@@ -19,8 +19,9 @@ void EventBuffer::push(std::string method, nlohmann::json payload) {
 	evt.payload = std::move(payload);
 	evt.timestamp = static_cast<uint64_t>(ms);
 
-	// 先捕获 sink 与待转发数据（method 此时已 move 进 evt），在锁外回调，避免
-	// sink 内回调 push 造成重入死锁。
+	// Capture the sink and the data to forward first (method has already been moved
+	// into evt) and invoke it outside the lock, so a sink that calls back into push
+	// cannot deadlock reentrantly.
 	RemoteSink sink;
 	std::string forwardMethod;
 	nlohmann::json forwardPayload;
@@ -29,8 +30,9 @@ void EventBuffer::push(std::string method, nlohmann::json payload) {
 		std::lock_guard<std::mutex> lock(mutex_);
 		events_.emplace_back(std::move(evt));
 		while (events_.size() > kMaxEvents) {
-			// 公平性：容量超限时优先丢弃高频的 log.line，保护低频重要事件
-			// （trigger.fired / script.state_changed / connection.state_changed）。
+			// Fairness: when over capacity, evict high-frequency log.line events first to
+			// protect the low-frequency, important ones (trigger.fired /
+			// script.state_changed / connection.state_changed).
 			bool evicted = false;
 			for (auto it = events_.begin(); it != events_.end(); ++it) {
 				if (it->method == "log.line") {
@@ -52,8 +54,9 @@ void EventBuffer::push(std::string method, nlohmann::json payload) {
 		}
 	}
 
-	// 必须在锁外回调：sink 内若再查 size()/drain() 或重入 push，
-	// 持锁调用会立即自死锁（此前实现漏掉了锁作用域收口）。
+	// The callback must run outside the lock: if the sink queries size()/drain() or
+	// reenters push, calling it under the lock deadlocks immediately (an earlier
+	// implementation missed tightening the lock scope here).
 	if (sink) {
 		sink(forwardMethod, std::move(forwardPayload));
 	}

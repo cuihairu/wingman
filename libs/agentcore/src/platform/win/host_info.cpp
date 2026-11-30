@@ -1,4 +1,4 @@
-// Windows 实现：GetComputerNameA
+// Windows implementation: GetComputerNameA
 #include "platform/host_info.hpp"
 
 #include <windows.h>

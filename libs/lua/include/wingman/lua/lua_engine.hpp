@@ -7,53 +7,53 @@
 
 namespace wingman::lua {
 
-// ========== Lua 引擎 ==========
+// ========== Lua engine ==========
 
 class LuaEngine {
 public:
     LuaEngine();
     ~LuaEngine();
 
-    // 禁止拷贝
+    // Non-copyable
     LuaEngine(const LuaEngine&) = delete;
     LuaEngine& operator=(const LuaEngine&) = delete;
 
-    // 初始化
+    // Initialize
     bool initialize();
     void shutdown();
 
-    // 获取 Lua 状态
+    // Get the Lua state
     sol::state& getState() { return lua_; }
     const sol::state& getState() const { return lua_; }
 
-    // 执行脚本
+    // Execute scripts
     bool executeFile(const std::string& path);
     bool executeString(const std::string& code);
     bool executeBuffer(const char* buffer, size_t size, const std::string& name = "buffer");
 
-    // 加载模块
+    // Load a module
     bool loadModule(const std::string& name, const std::string& path);
 
-    // 注册 C 函数
+    // Register a C function
     using LuaCFunction = sol::protected_function;
     void registerFunction(const std::string& name, sol::function func);
 
-    // 设置全局变量
+    // Set a global variable
     void setGlobal(const std::string& name, const std::string& value);
     void setGlobal(const std::string& name, int value);
     void setGlobal(const std::string& name, double value);
 
-    // 调用回调
+    // Callback registration
     using LuaCallback = std::function<void(const std::string&)>;
     void setErrorCallback(LuaCallback callback) { errorCallback_ = std::move(callback); }
 
-    // 模板方法：设置任意类型的全局变量
+    // Template helper: set a global variable of any type
     template<typename T>
     void setGlobal(const std::string& name, T&& value) {
         lua_[name] = std::forward<T>(value);
     }
 
-    // 模板方法：注册任意类型的函数
+    // Template helper: register a function of any type
     template<typename F>
     void registerFunction(const std::string& name, F&& func) {
         lua_.set_function(name, std::forward<F>(func));
@@ -64,7 +64,7 @@ private:
     LuaCallback errorCallback_;
 };
 
-// ========== 脚本管理器 ==========
+// ========== Script manager ==========
 
 class ScriptManager {
 public:
@@ -80,25 +80,25 @@ public:
     ScriptManager();
     ~ScriptManager();
 
-    // 禁止拷贝
+    // Non-copyable
     ScriptManager(const ScriptManager&) = delete;
     ScriptManager& operator=(const ScriptManager&) = delete;
 
-    // 加载脚本
+    // Load scripts
     std::string loadScript(const std::string& path);
     bool unloadScript(const std::string& id);
 
-    // 运行控制
+    // Execution control
     bool startScript(const std::string& id);
     bool pauseScript(const std::string& id);
     bool resumeScript(const std::string& id);
     bool stopScript(const std::string& id);
 
-    // 查询
+    // Queries
     std::vector<ScriptInfo> listScripts() const;
     ScriptInfo getScriptInfo(const std::string& id) const;
 
-    // 输出回调
+    // Output callback
     using OutputCallback = std::function<void(const std::string& scriptId, const std::string& output)>;
     void setOutputCallback(OutputCallback callback) { outputCallback_ = std::move(callback); }
 

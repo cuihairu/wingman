@@ -1,19 +1,27 @@
 #pragma once
 
-// Android 端触发器引擎（A2 扩展，docs/android-agent-design.md；development-todo
-// 「触发器系统端侧跑通（定时/像素触发）」）。对齐桌面 SmartTriggerManager 的
-// 词汇与语义——条件全满足才执行动作、checkInterval 轮询、maxTriggers 自停、
-// 条件/动作均为声明式数据（不持有 Lua 状态）——但按 Android 原生形态实现：
+// Android-side trigger engine (A2 extension, docs/android-agent-design.md;
+// development-todo "trigger system working on-device (timer/pixel triggers)").
+// Aligns with the desktop SmartTriggerManager vocabulary and semantics —
+// actions run only when all conditions are met, checkInterval polling,
+// maxTriggers self-stop, conditions/actions as declarative data (no Lua state
+// held) — but implemented in an Android-native shape:
 //
-//  - 单监视线程遍历全部已启动触发器（设备友好，避免每触发器一线程）；
-//  - 每轮每触发器最多取一帧（bitmap-first，与 A2 找色 API 同口径），条件
-//    判定走 ImageAnalyzer（color_*）与像素直读（pixel_changed），timer 条件
-//    走 steady 时钟边沿（上次满足后满 timerMs 才再满足）；
-//  - 动作直接走 AndroidHostBridge（tap/long_press/swipe/stop），桥为 null
-//    或取帧失败时该轮按未满足处理（降级不崩，与 A2 API 同口径）；
-//  - 进程级单例：脚本退出后触发器继续在服务进程内监视（与桌面
-//    SmartTriggerManager::instance() 单例语义一致）。桥生命周期归宿主，
-//    宿主拆桥前必须 stopAll（见 development-todo 真机验证 ⚠️）。
+//  - a single watch thread iterates over all started triggers (device
+//    friendly: avoids one thread per trigger);
+//  - at most one frame is captured per trigger per round (bitmap-first, same
+//    posture as the A2 color-find API); condition evaluation goes through
+//    ImageAnalyzer (color_*) and direct pixel reads (pixel_changed); timer
+//    conditions use a steady-clock edge (met again only after timerMs elapses
+//    since the last time it was met);
+//  - actions go straight through AndroidHostBridge (tap/long_press/swipe/
+//    stop); a null bridge or failed frame capture makes the round count as
+//    not met (degrade without crashing, same posture as the A2 API);
+//  - process-level singleton: after a script exits, triggers keep watching
+//    inside the service process (matching the desktop
+//    SmartTriggerManager::instance() singleton semantics). The bridge's
+//    lifetime is owned by the host; the host must stopAll before tearing the
+//    bridge down (see development-todo real-device verification ⚠️).
 
 #include <atomic>
 #include <condition_variable>
@@ -29,32 +37,33 @@
 namespace wingman::android {
 
 enum class TriggerConditionType {
-    ColorFound,     // 区域内找到颜色
-    ColorNotFound,  // 区域内颜色消失
-    PixelChanged,   // 采样点颜色相对上一拍变化超过容差
-    Timer,          // 距上次满足满 timerMs（边沿触发，一次满足只计一次）
+    ColorFound,     // Color found within the region
+    ColorNotFound,  // Color disappeared from the region
+    PixelChanged,   // Sample point color changed beyond tolerance vs. last frame
+    Timer,          // timerMs elapsed since last met (edge-triggered: one meet counts once)
 };
 
 enum class TriggerActionType {
-    Tap,        // 轻点 (x, y)
-    LongPress,  // 长按 (x, y, durationMs)
-    Swipe,      // 滑动 (x1, y1) -> (x2, y2, durationMs)
-    Stop,       // 停止本触发器（自停）
+    Tap,        // Tap at (x, y)
+    LongPress,  // Long press at (x, y, durationMs)
+    Swipe,      // Swipe from (x1, y1) to (x2, y2, durationMs)
+    Stop,       // Stop this trigger (self-stop)
 };
 
 struct TriggerCondition {
     TriggerConditionType type = TriggerConditionType::ColorFound;
     Color color;                 // color_found / color_not_found / pixel_changed
-    int tolerance = 10;          // 颜色容差（0-255）
-    Rect region;                 // color_* 搜索区域（空 = 全屏）
-    int x = 0;                   // pixel_changed 采样点
+    int tolerance = 10;          // Color tolerance (0-255)
+    Rect region;                 // color_* search region (empty = full screen)
+    int x = 0;                   // pixel_changed sample point
     int y = 0;
-    int timerMs = 0;             // timer 间隔
+    int timerMs = 0;             // timer interval
 
-    // 运行期状态（监视线程独占写，检查时在锁内拷出）
+    // Runtime state (written exclusively by the watch thread, copied out under
+    // the lock when checking)
     bool hasPrevColor = false;
     Color prevColor;
-    int64_t lastMetMs = 0;       // steady ms；0 = 从未满足
+    int64_t lastMetMs = 0;       // steady ms; 0 = never met
 };
 
 struct TriggerAction {
@@ -63,13 +72,13 @@ struct TriggerAction {
     int y = 0;
     int x2 = 0;
     int y2 = 0;
-    int durationMs = 0;          // long_press / swipe 时长
+    int durationMs = 0;          // long_press / swipe duration
 };
 
 struct TriggerDef {
     std::string name;
-    int checkIntervalMs = 500;   // 轮询间隔（<50 收敛到 50，防忙等）
-    int maxTriggers = 0;         // 0 = 不限；达到后自停（running=false）
+    int checkIntervalMs = 500;   // Polling interval (<50 clamps to 50 to avoid busy-wait)
+    int maxTriggers = 0;         // 0 = unlimited; self-stops once reached (running=false)
     std::vector<TriggerCondition> conditions;
     std::vector<TriggerAction> actions;
 };
@@ -82,37 +91,41 @@ public:
     AndroidTriggerManager(const AndroidTriggerManager&) = delete;
     AndroidTriggerManager& operator=(const AndroidTriggerManager&) = delete;
 
-    // 宿主桥（监视线程与动作执行共用；null = 只登记不触发，降级语义）
+    // Host bridge (shared by the watch thread and action execution; null =
+    // register only, never fire — degrade semantics)
     void setBridge(platform::android::AndroidHostBridge* bridge);
 
-    // 登记触发器；同名已存在返回 false（先 remove 再 add）
+    // Register a trigger; returns false if a trigger of the same name already
+    // exists (remove it first, then add)
     bool add(const TriggerDef& def);
     bool remove(const std::string& name);
-    // start 对已运行触发器幂等返回 true；未知名返回 false
+    // start is idempotent on an already-running trigger (returns true);
+    // returns false for an unknown name
     bool start(const std::string& name);
     bool stop(const std::string& name);
-    // 返回实际完成状态切换的触发器数
+    // Returns the number of triggers whose state actually changed
     int startAll();
     int stopAll();
 
     bool isRunning(const std::string& name) const;
-    // 触发次数；未知名返回 -1
+    // Number of fires; returns -1 for an unknown name
     int getTriggerCount(const std::string& name) const;
-    // 登记中的触发器总数
+    // Total number of registered triggers
     int count() const;
 
 private:
     AndroidTriggerManager();
 
-    // atomic 成员使隐式拷贝删除；显式按值拷贝（与桌面 ScriptInfo 同款处理，
-    // 保住 map 值语义与监视线程快照拷贝）
+    // The atomic members delete the implicit copy; copy by value explicitly
+    // (same treatment as the desktop ScriptInfo) to preserve map value
+    // semantics and watch-thread snapshot copying
     struct Entry {
         TriggerDef def;
         std::atomic<bool> running{false};
         std::atomic<int> fireCount{0};
-        // start 时刻（timer 条件的首个计时基准；steady ms）
+        // Time of start (first timing baseline for timer conditions; steady ms)
         int64_t startedAtMs = 0;
-        // 上次检查时刻（checkIntervalMs 轮询门；0 = 尚未检查过）
+        // Time of last check (checkIntervalMs polling gate; 0 = never checked)
         int64_t lastCheckedMs = 0;
 
         Entry() = default;
@@ -126,7 +139,8 @@ private:
 
     void ensureWatchThread();
     void watchLoop();
-    // 在锁内拷出待检查条目（含运行期条件状态），锁外判定与执行
+    // Copies out the entries to check (including runtime condition state)
+    // under the lock; evaluation and execution happen outside the lock
     std::vector<Entry> snapshotActive() const;
     void commitState(const std::string& name, const Entry& evaluated);
 

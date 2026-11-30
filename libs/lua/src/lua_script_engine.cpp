@@ -53,21 +53,24 @@ bool LuaScriptEngine::initialize(const script::EngineConfig& config) {
 			);
 		}
 
-		// 设置环境变量到 registry
+		// Set environment variables into the registry
 		for (const auto& [k, v] : config.env) {
 			lua_[std::string("_ENV_") + k] = v;
 		}
 
-		// 创建 wingman 表用于存放所有模块
+		// Create the wingman table to hold all modules
 		lua_["wingman"] = lua_.create_table();
 
-		// 设置 require("wingman") 支持。
-		// 非沙箱：package.preload["wingman"] 钩子。沙箱：applySandbox 已装入
-		// 受控 require shim（仅解析 wingman 表），无 package 亦可达。
-		// 历史教训两条：prelude 曾无条件执行，引用沙箱下为 nil 的 package 直接
-		// 抛错，导致沙箱脚本（GUI script.start 的唯一路径，StandaloneMode 强制
-		// sandboxed=true）100% 启动失败；后改把 require 整个置 nil，又使全部
-		// 示例脚本 require("wingman") 报 attempt to call a nil value。
+		// Set up require("wingman") support.
+		// Non-sandbox: the package.preload["wingman"] hook. Sandbox: applySandbox
+		// already installs a controlled require shim (resolves the wingman table
+		// only), reachable even without package.
+		// Two lessons from history: the prelude once ran unconditionally and
+		// referenced package, nil under sandbox, throwing outright — sandbox
+		// scripts (the only path to GUI script.start, where StandaloneMode forces
+		// sandboxed=true) failed at startup 100% of the time; later, setting
+		// require to nil outright made every sample script's require("wingman")
+		// fail with attempt to call a nil value.
 		if (!config.sandboxed) {
 			lua_.script(R"(
 				local wingmanTable = wingman
@@ -146,7 +149,7 @@ bool LuaScriptEngine::callFunction(const std::string& name,
 		return false;
 	}
 
-	// 构建 sol 调用参数
+	// Build the sol call arguments
 	std::vector<sol::object> luaArgs;
 	luaArgs.reserve(args.size());
 	sol::state_view sv(lua_);
@@ -154,7 +157,7 @@ bool LuaScriptEngine::callFunction(const std::string& name,
 		luaArgs.push_back(toLuaObject(sv, arg));
 	}
 
-	// 调用
+	// Call
 	auto callResult = func(sol::as_args(luaArgs));
 	if (!callResult.valid()) {
 		sol::error err = callResult;
@@ -174,7 +177,7 @@ void LuaScriptEngine::registerModule(const script::ModuleDescriptor& module) {
 	sol::state_view sv(lua_);
 
 	for (const auto& fn : module.functions) {
-		// 拷贝 ScriptFunction 到 lambda 捕获中，生命周期由 Lua GC 管理
+		// Copy the ScriptFunction into the lambda capture; lifetime managed by the Lua GC
 		script::ScriptFunction funcCopy = fn.func;
 		tbl[fn.name] = [sv, funcCopy = std::move(funcCopy)](sol::variadic_args va) mutable -> sol::object {
 			std::vector<script::ScriptValue> args;
@@ -187,7 +190,7 @@ void LuaScriptEngine::registerModule(const script::ModuleDescriptor& module) {
 			try {
 				result = funcCopy(args);
 			} catch (const std::exception& e) {
-				// sol2 会将 Lua 抛出的异常传播
+				// sol2 propagates exceptions thrown from Lua
 				throw sol::error(e.what());
 			}
 
@@ -195,7 +198,7 @@ void LuaScriptEngine::registerModule(const script::ModuleDescriptor& module) {
 		};
 	}
 
-	// 将模块注册到 wingman 命名空间下
+	// Register the module under the wingman namespace
 	lua_["wingman"][module.name] = tbl;
 }
 
@@ -236,8 +239,10 @@ void LuaScriptEngine::disableSandbox() {
 void LuaScriptEngine::setOutputCallback(const std::function<void(const std::string&)>& callback) {
 	outputCallback_ = callback;
 	if (!initialized_) return;
-	// 覆盖内置 print：收集变参（制表符分隔，匹配 Lua 默认行为），转发到回调。
-	// 非 string 值用 Lua 自己的 tostring 转换，保证数字/布尔格式与原生一致。
+	// Override the built-in print: collect the variadic args (tab-separated,
+	// matching Lua's default behavior) and forward them to the callback.
+	// Non-string values are converted with Lua's own tostring so number/boolean
+	// formatting matches the native behavior.
 	lua_.set_function("print", [this](sol::variadic_args args) {
 		std::string msg;
 		for (auto it = args.cbegin(); it != args.cend(); ++it) {
@@ -257,19 +262,22 @@ void LuaScriptEngine::setOutputCallback(const std::function<void(const std::stri
 }
 
 void LuaScriptEngine::applySandbox(const script::EngineConfig& /*config*/) {
-	// 移除危险库和函数
+	// Remove dangerous libraries and functions
 	lua_["io"] = sol::lua_nil;
 	lua_["os"] = sol::lua_nil;
 	lua_["debug"] = sol::lua_nil;
 	lua_["package"] = sol::lua_nil;
-	// 移除文件加载函数
+	// Remove file-loading functions
 	lua_["dofile"] = sol::lua_nil;
 	lua_["loadfile"] = sol::lua_nil;
 	lua_["load"] = sol::lua_nil;
-	// require 以受控 shim 替代而非禁用：示例与文档统一使用 require("wingman")
-	// 惯用法（docs/审计-文档一致性.md H-SD1），全部模块本就挂在内存 wingman
-	// 表下。此处仅解析该表，其余模块名显式报错；package/dofile/loadfile/load
-	// 仍为 nil，未开口任何磁盘读取路径。
+	// Replace require with a controlled shim rather than disabling it: samples
+	// and docs uniformly use the require("wingman") idiom (H-SD1 in
+	// docs/审计-文档一致性.md).  // i18n-keep: on-disk docs filename
+	// All modules already hang off the in-memory wingman table. The shim
+	// resolves only that table and errors out explicitly for any other module
+	// name; package/dofile/loadfile/load remain nil, leaving no disk-read path
+	// open.
 	lua_.script(R"(
 		require = function(name)
 			if name == "wingman" then
@@ -280,7 +288,7 @@ void LuaScriptEngine::applySandbox(const script::EngineConfig& /*config*/) {
 	)");
 }
 
-// ========== 自注册 ==========
+// ========== Self-registration ==========
 
 namespace {
 struct LuaEngineAutoRegistrar {

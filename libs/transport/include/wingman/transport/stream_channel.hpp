@@ -15,17 +15,17 @@
 namespace wingman::transport {
 
 /**
- * @brief 数据接收回调
+ * @brief Data receive callback
  */
 using StreamDataCallback = std::function<void(const uint8_t* data, size_t size)>;
 
 /**
- * @brief 错误回调
+ * @brief Error callback
  */
 using StreamErrorCallback = std::function<void(const std::error_code& ec)>;
 
 /**
- * @brief 流通道状态
+ * @brief Stream channel state
  */
 enum class StreamState : uint8_t {
     Disconnected,
@@ -36,7 +36,7 @@ enum class StreamState : uint8_t {
 };
 
 /**
- * @brief 流状态字符串
+ * @brief Stream state string
  */
 inline const char* streamStateName(StreamState state) {
     switch (state) {
@@ -50,87 +50,87 @@ inline const char* streamStateName(StreamState state) {
 }
 
 /**
- * @brief 单向流通道
+ * @brief Unidirectional stream channel
  *
- * 每个流类型使用独立的 Socket 连接，针对该流的特性进行优化。
+ * Each stream type uses its own socket connection, optimized for that stream's characteristics.
  */
 class StreamChannel {
 public:
     /**
-     * @brief 构造函数
-     * @param type 流类型
-     * @param params 流参数
+     * @brief Constructor
+     * @param type Stream type
+     * @param params Stream parameters
      */
     StreamChannel(StreamType type, const StreamParams& params);
 
     /**
-     * @brief 析构函数（自动断开连接）
+     * @brief Destructor (disconnects automatically)
      */
     ~StreamChannel();
 
-    // 禁止拷贝
+    // Copying is disabled
     StreamChannel(const StreamChannel&) = delete;
     StreamChannel& operator=(const StreamChannel&) = delete;
 
     /**
-     * @brief 连接到远程端点（客户端模式）
-     * @param host 主机地址
-     * @param port 端口
-     * @return 成功返回 true
+     * @brief Connect to a remote endpoint (client mode)
+     * @param host Host address
+     * @param port Port number
+     * @return true on success
      */
     bool connect(const std::string& host, int port);
 
     /**
-     * @brief 绑定并监听（服务端模式）
-     * @param host 绑定地址
-     * @param port 监听端口
-     * @return 成功返回 true
+     * @brief Bind and listen (server mode)
+     * @param host Address to bind
+     * @param port Listening port
+     * @return true on success
      */
     bool listen(const std::string& host, int port);
 
     /**
-     * @brief 接受连接（服务端模式）
-     * @return 新的流通道，调用者负责管理其生命周期
+     * @brief Accept a connection (server mode)
+     * @return A new stream channel; the caller owns its lifetime
      */
     std::unique_ptr<StreamChannel> accept();
 
     /**
-     * @brief 断开连接
+     * @brief Disconnect
      */
     void disconnect();
 
     /**
-     * @brief 发送数据
-     * @param data 数据指针
-     * @param size 数据大小
-     * @return 成功返回 true
+     * @brief Send data
+     * @param data Pointer to the data
+     * @param size Data size
+     * @return true on success
      */
     bool send(const uint8_t* data, size_t size);
 
     /**
-     * @brief 发送数据（vector 版本）
+     * @brief Send data (vector overload)
      */
     bool send(const std::vector<uint8_t>& data);
 
     /**
-     * @brief 发送字符串消息
+     * @brief Send a string message
      */
     bool send(const std::string& data);
 
     /**
-     * @brief 开始异步接收数据
-     * @param dataCallback 数据回调
-     * @param errorCallback 错误回调（可选）
+     * @brief Start receiving data asynchronously
+     * @param dataCallback Data callback
+     * @param errorCallback Error callback (optional)
      */
     void startReceiving(StreamDataCallback dataCallback,
                        StreamErrorCallback errorCallback = nullptr);
 
     /**
-     * @brief 停止接收
+     * @brief Stop receiving
      */
     void stopReceiving();
 
-    // 获取器
+    // Getters
     StreamType getType() const { return type_; }
     StreamState getState() const { return state_.load(); }
     const std::string& getRemoteEndpoint() const { return remoteEndpoint_; }
@@ -139,19 +139,19 @@ public:
     const StreamParams& getParams() const { return params_; }
 
     /**
-     * @brief 检查是否已连接
+     * @brief Check whether connected
      */
     bool isConnected() const {
         return state_.load() == StreamState::Connected;
     }
 
     /**
-     * @brief 设置数据回调（用于 startReceiving）
+     * @brief Set the data callback (used by startReceiving)
      */
     void setDataCallback(StreamDataCallback cb) { dataCallback_ = std::move(cb); }
 
     /**
-     * @brief 设置错误回调
+     * @brief Set the error callback
      */
     void setErrorCallback(StreamErrorCallback cb) { errorCallback_ = std::move(cb); }
 
@@ -169,7 +169,7 @@ private:
     StreamDataCallback dataCallback_;
     StreamErrorCallback errorCallback_;
 
-    // 接收线程
+    // Receive thread
     std::thread receiveThread_;
     std::atomic<bool> receiving_{false};
 
@@ -179,46 +179,46 @@ private:
 };
 
 /**
- * @brief 流通道对（双向通信）
+ * @brief Stream channel pair (bidirectional communication)
  *
- * 客户端使用：一个 StreamChannelPair 包含请求和响应通道
+ * Used by the client: a StreamChannelPair holds a request channel and a response channel
  */
 class StreamChannelPair {
 public:
     /**
-     * @brief 构造函数
-     * @param requestParams 请求通道参数
-     * @param responseParams 响应通道参数
+     * @brief Constructor
+     * @param requestParams Request channel parameters
+     * @param responseParams Response channel parameters
      */
     StreamChannelPair(const StreamParams& requestParams,
                      const StreamParams& responseParams);
 
     ~StreamChannelPair() = default;
 
-    // 禁止拷贝
+    // Copying is disabled
     StreamChannelPair(const StreamChannelPair&) = delete;
     StreamChannelPair& operator=(const StreamChannelPair&) = delete;
 
     /**
-     * @brief 连接到远程
-     * @param host 主机地址
-     * @param requestPort 请求端口
-     * @param responsePort 响应端口
-     * @return 成功返回 true
+     * @brief Connect to the remote endpoint
+     * @param host Host address
+     * @param requestPort Request port
+     * @param responsePort Response port
+     * @return true on success
      */
     bool connect(const std::string& host, int requestPort, int responsePort);
 
     /**
-     * @brief 断开所有连接
+     * @brief Disconnect all connections
      */
     void disconnect();
 
     /**
-     * @brief 检查连接状态
+     * @brief Check connection status
      */
     bool isConnected() const;
 
-    // 获取通道
+    // Channel getters
     StreamChannel* getRequestChannel() { return requestChannel_.get(); }
     StreamChannel* getResponseChannel() { return responseChannel_.get(); }
 

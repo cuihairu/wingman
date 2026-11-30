@@ -16,15 +16,15 @@ std::shared_ptr<StreamChannel> StreamManager::createStream(
 
     std::lock_guard<std::mutex> lock(mutex_);
 
-    // 使用提供的名称或自动生成
+    // Use the provided name, or generate one automatically
     std::string streamName = name.empty() ? generateStreamName(type) : name;
 
-    // 如果已存在同名流，先移除
+    // If a stream with the same name already exists, remove it first
     if (streams_.find(streamName) != streams_.end()) {
         streams_.erase(streamName);
     }
 
-    // 使用默认参数如果未提供
+    // Fall back to default parameters when none are provided
     StreamParams actualParams = params;
     if (actualParams.type != type) {
         actualParams = StreamParams::getDefault(type);

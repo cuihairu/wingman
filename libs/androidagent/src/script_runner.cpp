@@ -18,12 +18,14 @@ namespace wingman::android {
 
 namespace {
 
-// 停止标志指针经 LUA_REGISTRYINDEX 传递给指令 hook（light userdata）。
-// 取地址保证键唯一；runSync 存活期内指针有效。
+// The stop flag pointer is passed to the instruction hook via LUA_REGISTRYINDEX
+// (light userdata). Taking its address guarantees a unique key; the pointer
+// stays valid for the lifetime of runSync.
 char kStopFlagKey = 0;
 
-// 指令计数 hook：脚本线程内执行（lua_State 单线程约束下唯一安全的
-// 中断方式），在停止标志置位后强制 luaL_error 打断执行。
+// Instruction-count hook: runs inside the script thread (the only safe
+// interruption method under the lua_State single-thread constraint); once the
+// stop flag is set it forces a luaL_error to break execution.
 void stopHookThunk(lua_State* L, lua_Debug* /*ar*/) {
     lua_rawgetp(L, LUA_REGISTRYINDEX, &kStopFlagKey);
     auto* stopFlag = static_cast<std::atomic<bool>*>(lua_touserdata(L, -1));
@@ -33,10 +35,12 @@ void stopHookThunk(lua_State* L, lua_Debug* /*ar*/) {
     }
 }
 
-constexpr int kHookInstructionCount = 100000;  // 死循环兜底的检查粒度
+constexpr int kHookInstructionCount = 100000;  // Check granularity for the infinite-loop backstop
 
-// print/log 实现：逐参数走 Lua tostring（number/table/__tostring 全兼容），
-// 以标准 print 语义用 tab 连接。停止标志置位时同样中断（print 循环场景）。
+// print/log implementation: each argument goes through Lua tostring
+// (number/table/__tostring all supported), joined with tab per the standard
+// print semantics. Also interrupts when the stop flag is set (print-loop
+// scenario).
 void luaPrint(sol::state& lua, std::atomic<bool>& stopFlag,
               const ScriptRunner::OutputCallback& output, sol::variadic_args va) {
     std::ostringstream oss;
@@ -54,7 +58,8 @@ void luaPrint(sol::state& lua, std::atomic<bool>& stopFlag,
     }
 }
 
-// wingman.sleep：分片睡眠（每片 50ms），置停止即抛错中断
+// wingman.sleep: sleeps in slices (50ms each); throws to interrupt as soon
+// as stop is requested
 void wingmanSleep(std::atomic<bool>& stopFlag, double milliseconds) {
     if (milliseconds < 0) {
         milliseconds = 0;
@@ -88,9 +93,9 @@ bool ScriptRunner::start(const std::string& executionId, const std::string& cont
     }
     bool expected = false;
     if (!running_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
-        return false;  // 已有脚本在跑
+        return false;  // A script is already running
     }
-    // running_ 已置 false 的上一线程必然已退出，安全回收
+    // The previous thread must have exited since running_ was set to false; safe to reclaim
     if (worker_.joinable()) {
         worker_.join();
     }
@@ -147,11 +152,12 @@ void ScriptRunner::threadMain(std::string executionId, std::string content,
 bool ScriptRunner::runSync(const std::string& executionId, const std::string& content,
                            const std::string& language, std::atomic<bool>& stopFlag,
                            const OutputCallback& output) {
-    (void)language;  // A1 仅 lua
+    (void)language;  // A1: Lua only
 
     sol::state lua;
-    // 白名单标准库：base/string/math/table/os 常规脚本够用；
-    // io/package（文件系统、任意加载）不开放
+    // Standard-library allowlist: base/string/math/table/os are enough for
+    // ordinary scripts; io/package (filesystem, arbitrary loading) are not
+    // exposed
     lua.open_libraries(sol::lib::base, sol::lib::string, sol::lib::math,
                        sol::lib::table, sol::lib::os);
 
@@ -165,11 +171,13 @@ bool ScriptRunner::runSync(const std::string& executionId, const std::string& co
     };
     lua["wingman"]["sleep"] = [&stopFlag](double ms) { wingmanSleep(stopFlag, ms); };
 
-    // A2 能力 API（input/screen/vision）：桥为 null 时函数仍注册但降级
-    // 返回 false/nil（无宿主环境行为可预期，见 android_script_api.hpp）
+    // A2 capability APIs (input/screen/vision): with a null bridge the
+    // functions are still registered but degrade to false/nil (predictable
+    // behavior without a host environment; see android_script_api.hpp)
     registerAndroidApis(lua, stopFlag, hostBridge_, filesDir_);
 
-    // 注册指令计数 hook（注册表携带停止标志指针）
+    // Register the instruction-count hook (the registry carries the stop
+    // flag pointer)
     lua_State* L = lua.lua_state();
     lua_pushlightuserdata(L, &stopFlag);
     lua_rawsetp(L, LUA_REGISTRYINDEX, &kStopFlagKey);

@@ -2,8 +2,8 @@
 
 #include "wingman/agentcore/remote_client_config.hpp"
 
-// 自 apps/agent 下沉（2026-09-22）：桌面 runtime 与 Android agent 同源链接。
-// 命名空间保持 wingman::runtime（与文档/调用方一致）。
+// Moved down from apps/agent (2026-09-22): the desktop runtime and the Android agent
+// link this same source. The namespace stays wingman::runtime (matching docs/callers).
 #include "wingman/transport/transport.hpp"
 #include <atomic>
 #include <chrono>
@@ -20,7 +20,7 @@
 namespace wingman::runtime {
 
 // ========== Command Callback ==========
-// 用于处理 server 下发的命令（如 system.shutdown, run_script）
+// Handles commands delivered by the server (e.g. system.shutdown, run_script)
 
 using CommandData = std::map<std::string, std::string>;
 
@@ -48,11 +48,12 @@ struct CommandResult {
 
 using CommandCallback = std::function<CommandResult(const std::string& command, const CommandData& data)>;
 
-// ========== Notify 下行处理器 ==========
-// server 推送的 Notify 帧中，除 RemoteClient 内建处理的 agent.register_ack /
-// proxy.*（与 auth.challenge）之外（inbox.message、team.error、inbox.*_ack 及
-// 未来新增类型）都经此交给宿主装配层分派。handler 运行在消息线程上，
-// 不得重入 RemoteClient 的加锁方法。
+// ========== Notify downstream handler ==========
+// Of the Notify frames the server pushes, everything except the types RemoteClient
+// handles internally (agent.register_ack, proxy.*, and auth.challenge) — i.e.
+// inbox.message, team.error, inbox.*_ack, and future types — is handed to the host
+// assembly layer through this handler for dispatch. The handler runs on the message
+// thread and must not reenter RemoteClient's locking methods.
 using NotifyHandler = std::function<void(const std::string& type, const nlohmann::json& body)>;
 
 // ========== Connection State ==========
@@ -65,7 +66,7 @@ enum class ConnectionState {
     Error
 };
 
-// ========== 连接事件 ==========
+// ========== Connection events ==========
 
 struct ConnectionEvent {
     ConnectionState state;
@@ -74,7 +75,7 @@ struct ConnectionEvent {
 
 using ConnectionCallback = std::function<void(const ConnectionEvent&)>;
 
-// ========== 主动模式 ==========
+// ========== Active mode ==========
 
 class RemoteClient {
     class Impl;
@@ -83,104 +84,111 @@ public:
     RemoteClient(const RemoteClientConfig& config);
     ~RemoteClient();
 
-    // 启动/停止
+    // Start/stop
     bool start();
     void stop();
     bool isRunning() const { return running_.load(); }
     bool isConnected() const { return connected_.load(); }
 
-    // 事件回调
+    // Event callback
     void setEventCallback(ConnectionCallback callback) {
         eventCallback_ = std::move(callback);
     }
 
-    // 命令回调（用于处理 server 下发的命令）
+    // Command callback (handles commands delivered by the server)
     void setCommandCallback(CommandCallback callback) {
         commandCallback_ = std::move(callback);
     }
 
-    // 获取配置
+    // Get the configuration
     const RemoteClientConfig& getConfig() const;
 
-    // 设置注册身份（须在 start() 前调用）。留空的字段保持默认行为：
-    // agentId 自动生成 agent_<hostname>_<rand>，hostname 取系统主机名。
-    // Android 端经 JNI 由 Kotlin 侧下发设备标识（docs/android-agent-design.md §3.3）。
+    // Set the registration identity (must be called before start()). Empty fields keep
+// the default behavior: agentId is generated as agent_<hostname>_<rand> and hostname
+// comes from the system hostname. On Android the device identity is passed from the
+// Kotlin side over JNI (docs/android-agent-design.md §3.3).
     void setIdentity(const std::string& agentId, const std::string& hostname);
 
-    // 设置 agent.register 的附加字段（须在 start() 前调用），逐键合并进注册
-    // 消息顶层。Android 端传 {"platform": "android", "capabilities": {...}}；
-    // 桌面端不设置，server 侧归一为 desktop。
+    // Set extra agent.register fields (must be called before start()); merged key by key
+// into the top level of the register message. Android passes
+// {"platform": "android", "capabilities": {...}}; the desktop side leaves it unset and
+// the server normalizes that to desktop.
     void setRegisterMetadata(const nlohmann::json& fields);
 
-    // 设置注册鉴权 token（须在 start() 前调用）：写入 register payload 顶层
-    // "token" 字段；留空则不携带该字段（server 鉴权关闭时无需设置）。
-    // 见 docs/agent-token-auth-design.md §2.1/§4.1。
+    // Set the registration auth token (must be called before start()): written to the
+// top-level "token" field of the register payload; when empty the field is not sent
+// (no need to set it while server auth is disabled).
+// See docs/agent-token-auth-design.md §2.1/§4.1.
     void setAuthToken(const std::string& token);
 
-    // 当前连接状态名（connected/connecting/reconnecting/disconnected/error）。
-    // 本地 RPC system.getStatus 经此向 GUI 暴露远程链路状态，修复事件驱动陈旧问题。
+    // Current connection state name
+// (connected/connecting/reconnecting/disconnected/error). The local RPC
+// system.getStatus exposes the remote link state to the GUI through this, fixing the
+// staleness of the event-driven approach.
     std::string connectionStateName() const {
         return stateName(static_cast<ConnectionState>(state_.load(std::memory_order_relaxed)));
     }
 
-    // stateName 将 ConnectionState 映射为远程事件使用的字符串名。
+    // stateName maps a ConnectionState to the string name used in remote events.
     static std::string stateName(ConnectionState state);
 
-    // 事件转发：将运行时事件（trigger_fired / script_state 等）以 agent.event Notify 推送到 Go server。
-    // 对应 server 侧 listener.go handleNotify -> case "agent.event" -> handleEvent（广播到 Dashboard WS）。
+    // Event forwarding: pushes runtime events (trigger_fired / script_state, etc.) to the
+// Go server as an agent.event Notify. Counterpart on the server is listener.go
+// handleNotify -> case "agent.event" -> handleEvent (broadcast to the Dashboard WS).
     void sendAgentEvent(const std::string& event, const nlohmann::json& data);
 
-    // 通用 Notify 发送（server 侧 sendNotify 的对称面）：type + 逐键合并 fields
-    // 构成帧体。queueable=true：断线时入 outbox，重连后 flush。
-    // 团队协同桥（apps/agent）经此转发脚本 wingman.team.* 的 team.outbound 事件
-    // （team.join / team.leave / team.vote_* / team.status_report / team.broadcast）。
+    // Generic Notify send (the counterpart of the server-side sendNotify): type plus
+// fields merged key by key form the frame body. queueable=true: queued to the outbox
+// while disconnected and flushed after reconnect. The team collaboration bridge
+// (apps/agent) forwards team.outbound events of the wingman.team.* scripts through
+// this (team.join / team.leave / team.vote_* / team.status_report / team.broadcast).
     void sendNotify(const std::string& type, const nlohmann::json& fields);
 
-    // Notify 下行分派回调（内建类型之外的帧都经此交给宿主，见 NotifyHandler 注释）
+    // Notify downstream dispatch callback (frames other than the built-in types go to the host through this; see the NotifyHandler comment)
     void setNotifyHandler(NotifyHandler callback) {
         notifyHandler_ = std::move(callback);
     }
 
 private:
-    // 连接管理
+    // Connection management
     void connect();
     void disconnect();
-    void reconnectLoop();           // 持久重连循环（指数退避）
-    int computeBackoff(int attempt) const;          // 计算退避毫秒数（含 0~999ms 抖动，已封顶）
-    bool sleepInterruptible(int milliseconds);      // 可被停止信号打断的睡眠（100ms 轮询粒度）
-    void startReconnectLoop();              // 启动持久重连循环
+    void reconnectLoop();           // Persistent reconnect loop (exponential backoff)
+    int computeBackoff(int attempt) const;          // Backoff in milliseconds (with 0-999ms jitter, capped)
+    bool sleepInterruptible(int milliseconds);      // Sleep interruptible by the stop signal (100ms polling granularity)
+    void startReconnectLoop();              // Start the persistent reconnect loop
 
-    // 出站消息投递（带断线缓冲）
+    // Outbound message delivery (with a disconnect buffer)
     bool deliverMessage(const transport::MessagePtr& msg, bool queueable);
-    void flushOutbox();                     // 重连成功后冲刷缓冲队列
+    void flushOutbox();                     // Flush the buffered queue after a successful reconnect
 
-    // 心跳
+    // Heartbeat
     void startHeartbeat();
     void sendHeartbeat();
 
-    // 链路质量统计（供 agent.heartbeat 携带上报）
-    void markConnected();                    // 连接建立：刷新 connectedAt，非首次则累计重连次数
-    void recordDisconnect(const std::string& reason);  // 记录最近一次断线原因
-    nlohmann::json linkStats() const;        // 组装 link 统计 JSON（线程安全快照）
+    // Link quality statistics (reported inside agent.heartbeat)
+    void markConnected();                    // Connection established: refresh connectedAt; count reconnects after the first
+    void recordDisconnect(const std::string& reason);  // Record the most recent disconnect reason
+    nlohmann::json linkStats() const;        // Assemble the link stats JSON (thread-safe snapshot)
 
-    // 注册
+    // Registration
     void sendRegister();
     void handleRegisterAck(const std::string& data);
 
-    // 消息处理
-    void onMessage(const transport::MessagePtr& msg);  // 接收完整消息（含 header）
-    void handleNotifyMessage(const transport::MessagePtr& msg);  // 处理 Notify 消息
-    void handleRequestMessage(const transport::MessagePtr& msg);  // 处理 Request 消息并回复 Response
-    void handleAuthChallenge(std::uint32_t sequence, const std::string& nonce);  // A3-P2 §6.1：auth.challenge 应答（HMAC-SHA256）
+    // Message handling
+    void onMessage(const transport::MessagePtr& msg);  // Receive a complete message (header included)
+    void handleNotifyMessage(const transport::MessagePtr& msg);  // Handle a Notify message
+    void handleRequestMessage(const transport::MessagePtr& msg);  // Handle a Request message and reply with a Response
+    void handleAuthChallenge(std::uint32_t sequence, const std::string& nonce);  // A3-P2 §6.1: answer auth.challenge (HMAC-SHA256)
     void onEvent(ConnectionState state, const std::string& message);
 
     // P-Impl
     std::unique_ptr<Impl> impl_;
 
-    // 运行状态
+    // Runtime state
     std::atomic<bool> running_{false};
     std::atomic<bool> connected_{false};
-    // 当前 ConnectionState（int 存储，供本地状态查询）
+    // Current ConnectionState (stored as int, for local state queries)
     std::atomic<int> state_{static_cast<int>(ConnectionState::Disconnected)};
 
     ConnectionCallback eventCallback_;

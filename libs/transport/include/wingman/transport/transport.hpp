@@ -1,13 +1,13 @@
 #pragma once
 
 // ========== wingman-transport ==========
-// 分层传输架构
+// Layered transport architecture
 //
-// 架构层次：
-// 1. Session 层 - 单个连接会话管理
-// 2. Channel 层 - 消息通道（多路复用）
-// 3. Transport 层 - 传输抽象（TCP/WebSocket）
-// 4. Handler 层 - 消息处理
+// Architecture layers:
+// 1. Session layer - manages a single connection session
+// 2. Channel layer - message channels (multiplexing)
+// 3. Transport layer - transport abstraction (TCP/WebSocket)
+// 4. Handler layer - message handling
 
 #include "wingman/transport/session/session.hpp"
 #include "wingman/transport/session/tcp_session.hpp"
@@ -16,44 +16,44 @@
 
 namespace wingman::transport {
 
-// ========== 传输类型 ==========
+// ========== Transport types ==========
 
 enum class TransportType {
     TCP,
     WebSocket
 };
 
-// ========== 前向声明 ==========
+// ========== Forward declarations ==========
 
 class TransportServer;
 class TransportClient;
 
-// ========== 消息定义 ==========
+// ========== Message definitions ==========
 
 using MessageHandler = std::function<void(const MessagePtr&)>;
 using EventHandler = std::function<void(Session*, SessionEvent)>;
 
-// ========== 传输层 ==========
+// ========== Transport layer ==========
 
 class Transport {
 public:
     virtual ~Transport() = default;
 
-    // 启动/停止
+    // Start/stop
     virtual bool start() = 0;
     virtual void stop() = 0;
     virtual bool isRunning() const = 0;
 
-    // 会话管理
+    // Session management
     virtual size_t getSessionCount() const = 0;
     virtual std::vector<SessionId> getSessionIds() const = 0;
     virtual Session* getSession(SessionId id) = 0;
     virtual void closeSession(SessionId id) = 0;
 
-    // 广播消息
+    // Broadcast a message
     virtual void broadcast(const MessagePtr& message) = 0;
 
-    // 回调设置
+    // Callback setters
     void setMessageHandler(MessageHandler handler) { messageHandler_ = std::move(handler); }
     void setEventHandler(EventHandler handler) { eventHandler_ = std::move(handler); }
 
@@ -74,7 +74,7 @@ protected:
     }
 };
 
-// ========== 客户端传输 ==========
+// ========== Client transport ==========
 
 class TransportClient : public Transport {
 public:
@@ -82,37 +82,37 @@ public:
 
     using Transport::getSession;
 
-    // 连接
+    // Connect
     virtual bool connect(const std::string& host, int port) = 0;
     virtual void disconnect() = 0;
     virtual bool isConnected() const = 0;
 
-    // 发送消息
+    // Send a message
     virtual bool send(const MessagePtr& message) = 0;
 
-    // 获取当前会话
+    // Get the current session
     virtual Session* getSession() = 0;
 };
 
-// ========== 服务端传输 ==========
+// ========== Server transport ==========
 
 class TransportServer : public Transport {
 public:
     static std::unique_ptr<TransportServer> create(TransportType type);
 
-    // 监听
+    // Listen
     virtual bool listen(const std::string& host, int port) = 0;
 
-    // 发送消息到指定会话
+    // Send a message to a specific session
     virtual bool send(SessionId sessionId, const MessagePtr& message) = 0;
 };
 
-// ========== 便捷类型 ==========
+// ========== Convenience types ==========
 
 using TcpServerPtr = std::unique_ptr<TransportServer>;
 using TcpClientPtr = std::unique_ptr<TransportClient>;
 
-// 创建函数
+// Factory functions
 inline TcpServerPtr createTcpServer() {
     return TransportServer::create(TransportType::TCP);
 }

@@ -1,5 +1,6 @@
-// HMAC-SHA256 / SHA-256 自含实现（见 include/wingman/agentcore/hmac_sha256.hpp
-// 的语义约定）。纯 C++23 标准库，无平台分支。
+// Self-contained HMAC-SHA256 / SHA-256 implementation (see
+// include/wingman/agentcore/hmac_sha256.hpp for the semantic contract).
+// Pure C++23 standard library, no platform branches.
 
 #include "wingman/agentcore/hmac_sha256.hpp"
 
@@ -12,13 +13,13 @@ namespace {
 constexpr std::size_t kSha256BlockSize = 64;
 constexpr std::size_t kSha256DigestSize = 32;
 
-// 标准 SHA-256 初始向量（前 8 个素数平方根小数部分）。
+// Standard SHA-256 initial values (fractional parts of the square roots of the first 8 primes).
 constexpr std::array<std::uint32_t, 8> kInit = {
     0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
 };
 
-// 标准 SHA-256 轮常量（前 64 个素数立方根小数部分）。
+// Standard SHA-256 round constants (fractional parts of the cube roots of the first 64 primes).
 constexpr std::array<std::uint32_t, 64> kRound = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -34,7 +35,7 @@ inline std::uint32_t rotr(std::uint32_t x, std::uint32_t n) {
     return (x >> n) | (x << (32 - n));
 }
 
-// 处理一个 64 字节块（大端加载 + 64 轮压缩）。
+// Process one 64-byte block (big-endian load + 64 compression rounds).
 void sha256Block(std::array<std::uint32_t, 8>& state, const std::uint8_t* block) {
     std::array<std::uint32_t, 64> w{};
     for (int i = 0; i < 16; ++i) {
@@ -77,7 +78,7 @@ void sha256Block(std::array<std::uint32_t, 8>& state, const std::uint8_t* block)
     state[7] += h;
 }
 
-// 大端编码 32 位字到输出缓冲。
+// Encode a 32-bit word into the output buffer in big-endian order.
 void storeBigEndian(std::uint32_t value, std::uint8_t* out) {
     out[0] = static_cast<std::uint8_t>(value >> 24);
     out[1] = static_cast<std::uint8_t>(value >> 16);
@@ -85,7 +86,7 @@ void storeBigEndian(std::uint32_t value, std::uint8_t* out) {
     out[3] = static_cast<std::uint8_t>(value);
 }
 
-// 小写 hex 编码（每字节两字符）。
+// Lowercase hex encoding (two characters per byte).
 std::string toHex(const std::uint8_t* data, std::size_t len) {
     static const char kDigits[] = "0123456789abcdef";
     std::string out;
@@ -102,13 +103,13 @@ std::string toHex(const std::uint8_t* data, std::size_t len) {
 auto sha256(const std::string& message) -> std::string {
     std::array<std::uint32_t, 8> state = kInit;
 
-    // 逐块处理完整块
+    // Process complete blocks one at a time
     std::size_t offset = 0;
     for (; offset + kSha256BlockSize <= message.size(); offset += kSha256BlockSize) {
         sha256Block(state, reinterpret_cast<const std::uint8_t*>(message.data()) + offset);
     }
 
-    // 填充：0x80 + 零填充 + 64 位大端位长，凑齐整块
+    // Padding: 0x80 + zero fill + 64-bit big-endian bit length, padded to a full block
     std::array<std::uint8_t, kSha256BlockSize> tail{};
     const std::size_t remaining = message.size() - offset;
     std::memcpy(tail.data(), message.data() + offset, remaining);
@@ -132,7 +133,7 @@ auto sha256Hex(const std::string& message) -> std::string {
 }
 
 auto hmacSha256(const std::string& key, const std::string& message) -> std::string {
-    // RFC 2104：key 超块长先哈希；不足块长补零
+    // RFC 2104: hash the key first when it exceeds the block size; zero-pad when shorter
     std::string k = key;
     if (k.size() > kSha256BlockSize) {
         k = sha256(k);
@@ -161,8 +162,8 @@ auto hmacSha256(const std::string& key, const std::string& message) -> std::stri
 }
 
 auto hmacSha256HexKey(const std::string& keyHex, const std::string& messageHex) -> std::string {
-    // key/message 均按 hex 串的 ASCII 字节直接参与 HMAC（与 server 侧
-    // tokenMAC 字节语义一致，不做 hex 解码）。
+    // key/message enter the HMAC directly as the ASCII bytes of the hex strings
+    // (matches the server-side tokenMAC byte semantics; no hex decoding).
     return toHex(reinterpret_cast<const std::uint8_t*>(hmacSha256(keyHex, messageHex).data()),
                  kSha256DigestSize);
 }

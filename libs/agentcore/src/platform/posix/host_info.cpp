@@ -1,4 +1,4 @@
-// POSIX 实现（Linux/macOS）：uname
+// POSIX implementation (Linux/macOS): uname
 #include "platform/host_info.hpp"
 
 #include <sys/utsname.h>

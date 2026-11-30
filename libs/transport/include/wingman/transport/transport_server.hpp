@@ -11,7 +11,7 @@
 
 namespace wingman::transport {
 
-// ========== Transport Server 实现 ==========
+// ========== Transport Server implementation ==========
 
 class TcpServer : public TransportServer {
 public:
@@ -24,17 +24,17 @@ public:
         stop();
     }
 
-    // 启动
+    // Start
     bool start() override {
         if (running_) return true;
-        // 重建保活守卫（上一轮 stop() 中已释放）：没有它，ioContext_.run()
-        // 在无异步工作时立即返回、IO 线程空转退出，而 async_accept 是在
-        // 之后的 listen() 里才注册的——start→listen 顺序下 server 将永远
-        // 不接受连接
+        // Recreate the work guard (released in the previous stop()): without it,
+        // ioContext_.run() returns immediately with no async work and the IO thread
+        // exits, while async_accept is registered only in the later listen() — in
+        // the start→listen order the server would never accept connections
         workGuard_.emplace(asio::make_work_guard(ioContext_));
         running_ = true;
 
-        // 启动 IO 线程
+        // Start the IO thread
         ioThread_ = std::thread([this]() {
             ioContext_.run();
         });
@@ -42,32 +42,32 @@ public:
         return true;
     }
 
-    // 停止
+    // Stop
     void stop() override {
         if (!running_) return;
         running_ = false;
 
-        // 关闭所有会话
+        // Close all sessions
         closeAllSessions();
 
-        // 停止接受连接（取消挂起的 async_accept）
+        // Stop accepting connections (cancel pending async_accept)
         asio::error_code ec;
         acceptor_.close(ec);
 
-        // 释放保活守卫，IO 线程排干被取消的回调后
-        // 因无剩余工作自然退出（不调 ioContext_.stop()，避免残留
-        // 处理器在 restart 后执行）
+        // Release the work guard; the IO thread drains cancelled callbacks and
+        // exits naturally when no work remains (do not call ioContext_.stop(), to
+        // avoid leftover handlers running after restart)
         workGuard_.reset();
 
         if (ioThread_.joinable()) {
             ioThread_.join();
         }
 
-        // 为后续可能的 start() 重置 IO 上下文
+        // Reset the IO context for any later start()
         ioContext_.restart();
     }
 
-    // 监听
+    // Listen
     bool listen(const std::string& host, int port) override {
         try {
             asio::ip::tcp::endpoint endpoint(asio::ip::make_address(host), static_cast<asio::ip::port_type>(port));
@@ -76,7 +76,7 @@ public:
             acceptor_.bind(endpoint);
             acceptor_.listen();
 
-            // 开始接受连接
+            // Start accepting connections
             acceptNext();
 
             return true;
@@ -85,7 +85,7 @@ public:
         }
     }
 
-    // 会话管理
+    // Session management
     size_t getSessionCount() const override {
         std::lock_guard lock(sessionsMutex_);
         return sessions_.size();
@@ -125,7 +125,7 @@ public:
         channelManager_.closeAll();
     }
 
-    // 发送消息
+    // Send a message
     bool send(SessionId sessionId, const MessagePtr& message) override {
         std::lock_guard lock(sessionsMutex_);
         auto it = sessions_.find(sessionId);
@@ -135,7 +135,7 @@ public:
         return it->second->send(message);
     }
 
-    // 广播消息
+    // Broadcast a message
     void broadcast(const MessagePtr& message) override {
         std::lock_guard lock(sessionsMutex_);
         for (auto& [id, session] : sessions_) {
@@ -153,53 +153,53 @@ private:
             if (!running_) return;
 
             if (!ec) {
-                // 创建新会话
+                // Create a new session
                 auto sessionId = nextSessionId_++;
                 auto session = TcpSession::create(sessionId, std::move(socket));
 
-                // 回调中只捕获裸指针：回调本身存储在 session 内，
-                // 捕获 shared_ptr 会形成引用环导致会话永远泄漏。
-                // 生命周期安全：回调总是在持有 shared_from_this() 的
-                // 异步处理器内被调用，对象不会在回调期间失效。
+                // Capture only a raw pointer in the callback: the callback itself is stored
+                // in the session, so capturing a shared_ptr would create a reference cycle
+                // and leak the session forever. Lifetime is safe because the callback is
+                // always invoked inside an async handler holding shared_from_this().
                 Session* sessionPtr = session.get();
 
-                // 设置回调
+                // Set callbacks
                 session->setMessageCallback([this, sessionPtr](const MessagePtr& msg) {
                     handleMessage(sessionPtr, msg);
                 });
 
                 session->setEventCallback([this, sessionPtr](SessionEvent event, const std::string& /*info*/) {
                     handleEvent(sessionPtr, event);
-                    // 对端断开表现为 async_read EOF -> Session 发出 Error 事件，
-                    // 因此 Error 与 Disconnected 都需要清理会话，否则会话泄漏在映射表中
+                    // A peer disconnect shows up as an async_read EOF -> Session emits an
+                    // Error event; both Error and Disconnected must clean up the session, or it leaks in the map
                     if (event == SessionEvent::Disconnected || event == SessionEvent::Error) {
                         closeSession(sessionPtr->getId());
                     }
                 });
 
-                // 启动接收
+                // Start receiving
                 session->startReceive();
 
-                // 添加到会话列表
+                // Add to the session list
                 {
                     std::lock_guard lock(sessionsMutex_);
                     sessions_[sessionId] = session;
                 }
 
-                // 触发连接事件
+                // Fire the connected event
                 handleEvent(session.get(), SessionEvent::Connected);
             }
 
-            // 继续接受
+            // Keep accepting
             acceptNext();
         });
     }
 
     asio::io_context ioContext_;
     asio::ip::tcp::acceptor acceptor_;
-    // 保活守卫（start() 建立、stop() 释放）：防止 ioContext_.run() 在无
-    // 异步工作时立即返回——async_accept 是在 listen() 里才注册的，
-    // 晚于 start()。此版 asio 的 guard 不可赋值，用 optional 持有
+    // Work guard (created in start(), released in stop()): prevents ioContext_.run()
+    // from returning immediately when there is no async work — async_accept is
+    // registered in listen(), after start(). This asio version's guard is not assignable, so it is held in optional
     std::optional<asio::executor_work_guard<asio::io_context::executor_type>> workGuard_;
     std::thread ioThread_;
     std::atomic<bool> running_ = false;

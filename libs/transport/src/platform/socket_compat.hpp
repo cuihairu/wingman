@@ -1,12 +1,12 @@
 #pragma once
 
-// transport 的 socket 平台兼容薄层（P2 收编）。
+// Platform compatibility shim for transport sockets (folded in from P2).
 //
-// 独立库自带 platform 层（transport 需独立移植到 Android，不依赖
-// lib/wingman 的 src/platform/）：统一 Winsock / POSIX socket 的
-// 头卫生、句柄类型、错误码与收发原语，让 transport 的公共头与
-// 实现保持零平台条件编译。
-// 规范：docs/platform-abstraction-design.md §8.4「独立库薄层」。
+// The standalone library has its own platform layer (transport must be portable to
+// Android on its own, without depending on lib/wingman's src/platform/): it unifies
+// Winsock/POSIX socket header hygiene, handle types, error codes, and send/receive
+// primitives so transport's public headers and implementation need no platform #ifdefs.
+// Spec: docs/platform-abstraction-design.md §8.4, "standalone library thin layer".
 
 #ifdef _WIN32
 
@@ -24,8 +24,8 @@
 #include <mstcpip.h> // tcp_keepalive / SIO_KEEPALIVE_VALS
 #include <cstddef>
 
-// Windows.h 的宏污染（GetMessage/min/max 等）会撞掉方法名，
-// 在包含 Winsock 的同时一并清除
+// Windows.h macro pollution (GetMessage/min/max, etc.) can clobber method names;
+// clear those macros alongside including Winsock
 #ifdef Get
 #undef Get
 #endif
@@ -40,8 +40,8 @@ namespace wingman::transport {
 
 using SocketType = SOCKET;
 
-// Windows 无 POSIX 的 ssize_t（MSVC 仅在 CRT 宏分歧下偶发提供），
-// 与 POSIX 侧同语义：收发原语的返回类型（<0 错误，0 对端关闭）
+// Windows has no POSIX ssize_t (MSVC only occasionally provides it under CRT macro
+// variations); same semantics as POSIX: return type of send/recv primitives (<0 error, 0 peer closed)
 using ssize_t = std::ptrdiff_t;
 
 #ifndef INVALID_SOCKET_VALUE
@@ -51,7 +51,7 @@ using ssize_t = std::ptrdiff_t;
 #define SOCKET_ERROR_VALUE SOCKET_ERROR
 #endif
 
-// 进程内一次性 Winsock 初始化（POSIX 下为 no-op）
+// One-time Winsock initialization per process (no-op on POSIX)
 inline void ensureWinsock() {
     static bool initialized = false;
     if (!initialized) {
@@ -62,14 +62,14 @@ inline void ensureWinsock() {
     }
 }
 
-// 统一关闭：先 shutdown 唤醒阻塞 recv()（见 StreamChannel::disconnect 注释），
-// 再释放句柄
+// Unified close: first shutdown to wake a blocked recv() (see StreamChannel::disconnect),
+// then release the handle
 inline void closeSocketCompat(SocketType socket) {
     shutdown(socket, SD_BOTH);
     closesocket(socket);
 }
 
-// 收发原语：统一为 ssize_t 语义（<0 错误，0 对端关闭）
+// Send/receive primitives: unified ssize_t semantics (<0 error, 0 peer closed)
 inline ssize_t sendCompat(SocketType socket, const void* data, size_t size) {
     return ::send(socket, static_cast<const char*>(data),
                   static_cast<int>(size), 0);
@@ -88,7 +88,7 @@ inline bool isWouldBlock(int error) {
     return error == WSAEWOULDBLOCK;
 }
 
-// SO_KEEPALIVE + 参数（尽力而为）
+// SO_KEEPALIVE plus parameters (best effort)
 inline void setTcpKeepAlive(SocketType socket, int idleSecs, int intervalSecs, int /*count*/) {
     tcp_keepalive keepalive{};
     keepalive.onoff = 1;

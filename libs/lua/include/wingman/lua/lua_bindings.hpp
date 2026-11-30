@@ -1,6 +1,6 @@
 #pragma once
 
-// Lua 绑定层 - 将 C++ API 暴露给 Lua 脚本
+// Lua binding layer - exposes C++ APIs to Lua scripts
 
 #include <lua.hpp>
 #include <string>
@@ -12,38 +12,38 @@ class ScriptManager;
 
 namespace wingman::lua {
 
-// Lua 状态管理类
+// Lua state management class
 class LuaState {
 public:
     LuaState();
     ~LuaState();
 
-    // 获取原始 Lua 状态
+    // Get the raw Lua state
     lua_State* getState() { return L; }
 
-    // 加载并执行脚本文件
+    // Load and execute a script file
     bool doFile(const std::string& filepath);
 
-    // 加载并执行脚本字符串
+    // Load and execute a script string
     bool doString(const std::string& code);
 
-    // 注册所有 API
+    // Register all APIs
     void registerAPIs();
 
-    // 获取最后的错误信息
+    // Get the last error message
     std::string getLastError() const { return m_lastError; }
 
-    // 设置 ScriptManager 实例（用于 script 模块）
+    // Set the ScriptManager instance (used by the script module)
     static void setScriptManager(wingman::ScriptManager* mgr);
 
 private:
     lua_State* L;
     std::string m_lastError;
 
-    // 报告错误
+    // Report an error
     void reportError(int status);
 
-    // 注册各个模块
+    // Register individual modules
     void registerScreenModule();
     void registerInputModule();
     void registerWindowModule();
@@ -67,9 +67,9 @@ private:
     void registerDebuggerModule();
 };
 
-// === Lua C API 绑定函数 ===
+// === Lua C API binding functions ===
 
-// Screen 模块
+// Screen module
 namespace screen {
     int capture(lua_State* L);
     int captureRegion(lua_State* L);
@@ -81,7 +81,7 @@ namespace screen {
     int findImage(lua_State* L);
 }
 
-// Input 模块
+// Input module
 namespace input {
     int click(lua_State* L);
     int move(lua_State* L);
@@ -94,7 +94,7 @@ namespace input {
     int randomDelay(lua_State* L);
 }
 
-// Window 模块
+// Window module
 namespace window {
     int find(lua_State* L);
     int activate(lua_State* L);
@@ -104,7 +104,7 @@ namespace window {
     int waitFor(lua_State* L);
 }
 
-// Process 模块
+// Process module
 namespace process {
     int find(lua_State* L);
     int start(lua_State* L);
@@ -114,14 +114,14 @@ namespace process {
     int waitFor(lua_State* L);
 }
 
-// Util 模块
+// Util module
 namespace util {
     int sleep(lua_State* L);
     int getTime(lua_State* L);
     int log(lua_State* L);
 }
 
-// Debugger 模块
+// Debugger module
 namespace debugger {
     int debuggerStart(lua_State* L);
     int debuggerStop(lua_State* L);

@@ -3,7 +3,7 @@
 
 namespace wingman::lua {
 
-// ========== LuaEngine 实现 ==========
+// ========== LuaEngine implementation ==========
 
 LuaEngine::LuaEngine() = default;
 

@@ -12,21 +12,21 @@
 
 namespace wingman::transport {
 
-// ========== Channel (消息通道) ==========
-// 用于多路复用和请求-响应匹配
+// ========== Channel (message channel) ==========
+// Used for multiplexing and request-response matching
 
-// 类型别名
+// Type aliases
 using ChannelId = uint64_t;
 
-// 前向声明
+// Forward declarations
 class Channel;
 
 using ChannelPtr = std::shared_ptr<Channel>;
 
 enum class ChannelType : uint8_t {
-    RequestResponse,    // 请求-响应模式
-    Stream,             // 流式模式
-    PubSub              // 发布-订阅模式
+    RequestResponse,    // Request-response mode
+    Stream,             // Streaming mode
+    PubSub              // Publish-subscribe mode
 };
 
 class Channel {
@@ -43,25 +43,25 @@ public:
     ChannelId getId() const { return id_; }
     ChannelType getType() const { return type_; }
 
-    // 发送请求并等待响应
+    // Send a request and wait for a response
     std::future<MessagePtr> request(const MessagePtr& request) {
         auto promise = std::make_shared<std::promise<MessagePtr>>();
 
-        // 设置序列号
+        // Set the sequence number
         request->header.sequence = nextSequence_++;
 
-        // 保存 promise
+        // Save the promise
         {
             std::lock_guard<std::mutex> lock(mutex_);
             pendingRequests_[request->header.sequence] = promise;
         }
 
-        // 发送
+        // Send
         if (auto session = session_.lock()) {
             session->send(request);
         } else {
-            // 会话已失效：立即完成 promise 并从挂起表中移除，
-            // 避免 close()/析构时再次 set_value 导致 future_error
+            // Session is no longer valid: complete the promise immediately and remove it
+            // from the pending table, so a later set_value() in close()/destructor cannot throw future_error
             std::lock_guard<std::mutex> lock(mutex_);
             pendingRequests_.erase(request->header.sequence);
             promise->set_value(nullptr);
@@ -70,7 +70,7 @@ public:
         return promise->get_future();
     }
 
-    // 发送通知（不需要响应）
+    // Send a notification (no response required)
     void notify(const MessagePtr& message) {
         message->header.type = MessageType::Notify;
 
@@ -79,7 +79,7 @@ public:
         }
     }
 
-    // 处理响应（由 Session 调用）
+    // Handle a response (called by Session)
     void handleResponse(const MessagePtr& response) {
         std::lock_guard<std::mutex> lock(mutex_);
 
@@ -90,11 +90,11 @@ public:
         }
     }
 
-    // 关闭通道
+    // Close the channel
     void close() {
         std::lock_guard<std::mutex> lock(mutex_);
 
-        // 取消所有等待的请求
+        // Cancel all waiting requests
         for (auto& [seq, promise] : pendingRequests_) {
             promise->set_value(nullptr);
         }
@@ -119,7 +119,7 @@ public:
         closeAll();
     }
 
-    // 创建通道
+    // Create a channel
     ChannelPtr createChannel(ChannelId id, ChannelType type, std::weak_ptr<Session> session) {
         std::lock_guard<std::mutex> lock(mutex_);
 
@@ -128,14 +128,14 @@ public:
         return channel;
     }
 
-    // 获取通道
+    // Get a channel
     ChannelPtr getChannel(ChannelId id) {
         std::lock_guard<std::mutex> lock(mutex_);
         auto it = channels_.find(id);
         return it != channels_.end() ? it->second : nullptr;
     }
 
-    // 关闭通道
+    // Close a channel
     void closeChannel(ChannelId id) {
         std::lock_guard<std::mutex> lock(mutex_);
         auto it = channels_.find(id);
@@ -145,7 +145,7 @@ public:
         }
     }
 
-    // 关闭所有通道
+    // Close all channels
     void closeAll() {
         std::lock_guard<std::mutex> lock(mutex_);
         for (auto& [id, channel] : channels_) {
@@ -154,7 +154,7 @@ public:
         channels_.clear();
     }
 
-    // 移除会话相关的所有通道
+    // Remove all channels associated with a session
     void removeBySession(SessionId /*sessionId*/) {
         std::lock_guard<std::mutex> lock(mutex_);
         for (auto it = channels_.begin(); it != channels_.end();) {

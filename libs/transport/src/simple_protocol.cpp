@@ -24,12 +24,12 @@ std::vector<uint8_t> SimpleMessage::serialize() const {
     std::vector<uint8_t> result;
     result.reserve(SimpleMessage::LENGTH_SIZE + payload_.size());
 
-    // 写入长度（网络字节序）
+    // Write the length (network byte order)
     uint32_t length = Protocol::hostToNetwork32(static_cast<uint32_t>(payload_.size()));
     const uint8_t* lengthPtr = reinterpret_cast<const uint8_t*>(&length);
     result.insert(result.end(), lengthPtr, lengthPtr + SimpleMessage::LENGTH_SIZE);
 
-    // 写入数据
+    // Write the payload
     result.insert(result.end(), payload_.begin(), payload_.end());
 
     return result;
@@ -43,12 +43,12 @@ SimpleMessage::SimpleMessage(const std::vector<uint8_t>& payload)
 std::vector<std::unique_ptr<SimpleMessage>> MessageReceiver::receive(
     const uint8_t* data, size_t size) {
 
-    // 将新数据追加到缓冲区
+    // Append the new data to the buffer
     buffer_.insert(buffer_.end(), data, data + size);
 
     std::vector<std::unique_ptr<SimpleMessage>> messages;
 
-    // 尝试解析消息
+    // Try to parse messages
     while (auto msg = tryParseMessage()) {
         messages.push_back(std::move(msg));
     }
@@ -65,34 +65,34 @@ void MessageReceiver::clear() {
 }
 
 std::unique_ptr<SimpleMessage> MessageReceiver::tryParseMessage() {
-    // 检查是否有足够的数据读取长度
+    // Check whether there is enough data to read the length
     if (buffer_.size() < SimpleMessage::LENGTH_SIZE) {
         return nullptr;
     }
 
-    // 读取长度
+    // Read the length
     uint32_t length;
     std::memcpy(&length, buffer_.data(), SimpleMessage::LENGTH_SIZE);
     length = Protocol::networkToHost32(length);
 
-    // 检查长度是否合法
+    // Check whether the length is valid
     if (length > SimpleMessage::MAX_MESSAGE_SIZE) {
-        clear();  // 清除非法数据
+        clear();  // Discard the invalid data
         return nullptr;
     }
 
-    // 检查是否有完整的数据
+    // Check whether a complete message is available
     if (buffer_.size() < SimpleMessage::LENGTH_SIZE + length) {
-        return nullptr;  // 数据不完整，等待更多数据
+        return nullptr;  // Incomplete data, wait for more
     }
 
-    // 提取数据
+    // Extract the payload
     std::vector<uint8_t> payload(
         buffer_.begin() + SimpleMessage::LENGTH_SIZE,
         buffer_.begin() + SimpleMessage::LENGTH_SIZE + length
     );
 
-    // 从缓冲区移除已处理的数据
+    // Remove the consumed data from the buffer
     buffer_.erase(
         buffer_.begin(),
         buffer_.begin() + SimpleMessage::LENGTH_SIZE + length
@@ -128,7 +128,7 @@ bool Protocol::sendMessage(SocketType socket, const SimpleMessage& message, std:
 }
 
 std::unique_ptr<SimpleMessage> Protocol::readMessage(SocketType socket, std::error_code& ec) {
-    // 先读取长度
+    // Read the length prefix first
     uint8_t lengthBytes[SimpleMessage::LENGTH_SIZE];
     size_t bytesRead = 0;
 
@@ -140,7 +140,7 @@ std::unique_ptr<SimpleMessage> Protocol::readMessage(SocketType socket, std::err
             return nullptr;
         }
         if (n == 0) {
-            // 连接关闭
+            // Connection closed
             ec.assign(0, std::system_category());
             return nullptr;
         }
@@ -153,12 +153,12 @@ std::unique_ptr<SimpleMessage> Protocol::readMessage(SocketType socket, std::err
     length = Protocol::networkToHost32(length);
 
     if (length > SimpleMessage::MAX_MESSAGE_SIZE) {
-        // 数据过大，视为错误
+        // Payload too large, treat as an error
         ec.assign(EMSGSIZE, std::system_category());
         return nullptr;
     }
 
-    // 读取数据
+    // Read the payload
     std::vector<uint8_t> payload(length);
     bytesRead = 0;
 
@@ -169,7 +169,7 @@ std::unique_ptr<SimpleMessage> Protocol::readMessage(SocketType socket, std::err
             return nullptr;
         }
         if (n == 0) {
-            // 连接关闭
+            // Connection closed
             ec.assign(0, std::system_category());
             return nullptr;
         }

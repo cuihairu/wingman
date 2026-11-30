@@ -6,18 +6,18 @@
 namespace wingman::transport {
 
 /**
- * @brief 流类型
+ * @brief Stream type
  *
- * 三流分离架构：每种流使用独立的 Socket 连接
+ * Three-stream separation: each stream uses its own socket connection
  */
 enum class StreamType : uint8_t {
-    CONTROL = 0,    // 控制流 - 命令、响应、配置
-    SCREEN  = 1,    // 屏幕流 - 截图、帧数据
-    EVENT   = 2,    // 事件流 - 触发器、通知、日志
+    CONTROL = 0,    // Control stream - commands, responses, configuration
+    SCREEN  = 1,    // Screen stream - screenshots, frame data
+    EVENT   = 2,    // Event stream - triggers, notifications, logs
 };
 
 /**
- * @brief 获取流类型名称
+ * @brief Get the stream type name
  */
 inline const char* streamTypeName(StreamType type) {
     switch (type) {
@@ -29,37 +29,37 @@ inline const char* streamTypeName(StreamType type) {
 }
 
 /**
- * @brief 流参数配置
+ * @brief Stream parameter configuration
  *
- * 针对不同流类型优化 Socket 参数
+ * Socket parameters optimized for different stream types
  */
 struct StreamParams {
     StreamType type;
 
-    // Socket 选项
-    bool tcpNoDelay = false;      // 禁用 Nagle 算法（低延迟）
-    bool tcpCork = false;         // 批量传输（高吞吐）
-    bool keepAlive = false;       // 保持连接
-    int sendBufferSize = 0;       // 发送缓冲区大小（字节）
-    int recvBufferSize = 0;       // 接收缓冲区大小（字节）
-    int keepAliveIdle = 0;        // keep-alive 空闲时间（秒）
-    int keepAliveInterval = 0;    // keep-alive 间隔（秒）
-    int keepAliveCount = 0;       // keep-alive 重试次数
+    // Socket options
+    bool tcpNoDelay = false;      // Disable Nagle's algorithm (low latency)
+    bool tcpCork = false;         // Batch transmission (high throughput)
+    bool keepAlive = false;       // Keep the connection alive
+    int sendBufferSize = 0;       // Send buffer size (bytes)
+    int recvBufferSize = 0;       // Receive buffer size (bytes)
+    int keepAliveIdle = 0;        // Keep-alive idle time (seconds)
+    int keepAliveInterval = 0;    // Keep-alive interval (seconds)
+    int keepAliveCount = 0;       // Keep-alive retry count
 
-    // 流配置
-    size_t maxMessageSize = 0;    // 最大消息大小（字节）
-    int timeoutMs = 0;            // 操作超时（毫秒）
+    // Stream configuration
+    size_t maxMessageSize = 0;    // Maximum message size (bytes)
+    int timeoutMs = 0;            // Operation timeout (milliseconds)
 
     /**
-     * @brief 获取默认配置
+     * @brief Get the default configuration
      */
     static StreamParams getDefault(StreamType type) {
         switch (type) {
             case StreamType::CONTROL:
-                // 控制流：低延迟优先
+                // Control stream: low latency first
                 return {
                     .type = type,
-                    .tcpNoDelay = true,           // 禁用 Nagle，立即发送
+                    .tcpNoDelay = true,           // Disable Nagle, send immediately
                     .keepAlive = true,
                     .keepAliveIdle = 30,
                     .keepAliveInterval = 5,
@@ -69,10 +69,10 @@ struct StreamParams {
                 };
 
             case StreamType::SCREEN:
-                // 屏幕流：高吞吐优先
+                // Screen stream: high throughput first
                 return {
                     .type = type,
-                    .tcpCork = true,              // 批量传输
+                    .tcpCork = true,              // Batch transmission
                     .sendBufferSize = 256 * 1024,  // 256KB
                     .recvBufferSize = 256 * 1024,
                     .maxMessageSize = 16 * 1024 * 1024,  // 16MB
@@ -80,7 +80,7 @@ struct StreamParams {
                 };
 
             case StreamType::EVENT:
-                // 事件流：低频、保活
+                // Event stream: low frequency, keep-alive
                 return {
                     .type = type,
                     .tcpNoDelay = true,

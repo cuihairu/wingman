@@ -129,12 +129,12 @@ public:
     }
 
     // Close the socket, cancelling all pending async operations.
-    // 可能被主线程（disconnect/closeAllSessions）与 IO 线程（读失败回调
-    // handleError）同时调用。asio socket 非线程安全，未串行化的并发
-    // close 会双重注销 reactor 描述符导致崩溃，因此用互斥量保证幂等。
+    // May be called concurrently from the main thread (disconnect/closeAllSessions) and
+    // the IO thread (read-failure callback handleError). asio sockets are not thread-safe;
+    // unsynchronized concurrent close calls can deregister the reactor descriptor twice and crash, so a mutex makes close idempotent.
     void close() {
-        // sendMutex_ 同样串行化 close 与 doWrite 的 async_write 发起，
-        // 锁序恒为 sendMutex_ -> closeMutex_，不会死锁。
+        // sendMutex_ also serializes close with the async_write initiation in doWrite;
+        // the lock order is always sendMutex_ -> closeMutex_, so there is no deadlock.
         std::lock_guard sendLock(sendMutex_);
         std::lock_guard closeLock(closeMutex_);
         if (socket_.is_open()) {

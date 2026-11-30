@@ -19,7 +19,7 @@ std::uint16_t toPortValue(int port) {
 
 } // namespace
 
-// ========== StreamChannel 实现 ==========
+// ========== StreamChannel implementation ==========
 
 class StreamChannel::Impl {
 public:
@@ -57,32 +57,33 @@ bool StreamChannel::connect(const std::string& host, int port) {
 
     ensureWinsock();
 
-    // 创建 Socket
+    // Create the socket
     socket_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (socket_ == INVALID_SOCKET_VALUE) {
         setState(StreamState::Error);
         return false;
     }
 
-    // 应用 Socket 选项（尽力而为，选项失败不影响连接建立；
-    // 仅在 connect() 中以刚创建的有效 socket 调用）
+    // Apply socket options on a best-effort basis; a failure here does not
+    // prevent the connection. Only called from connect() with a fresh, valid socket.
     applySocketOptions();
 
-    // 连接到服务器
+    // Connect to the server
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(toPortValue(port));
 
     if (inet_pton(AF_INET, host.c_str(), &addr.sin_addr) <= 0) {
-        // 尝试解析域名
+        // Try to resolve the hostname
         addrinfo hints{};
         hints.ai_family = AF_INET;
         hints.ai_socktype = SOCK_STREAM;
 
         addrinfo* result = nullptr;
         if (getaddrinfo(host.c_str(), nullptr, &hints, &result) == 0) {
-            // 在结果列表中查找有效的 IPv4 条目，避免对首个条目
-            // 做无校验的偏移拷贝（ai_addrlen 不足时读到垃圾数据）
+            // Look for a valid IPv4 entry in the result list instead of blindly
+            // copying an offset from the first entry (an insufficient ai_addrlen
+            // would read garbage data)
             bool resolved = false;
             for (addrinfo* ai = result; ai != nullptr; ai = ai->ai_next) {
                 if (ai->ai_family == AF_INET && ai->ai_addrlen >= sizeof(sockaddr_in)) {
@@ -112,7 +113,7 @@ bool StreamChannel::connect(const std::string& host, int port) {
         return false;
     }
 
-    // 获取本地端口
+    // Get the local port
     sockaddr_in localAddr{};
     socklen_t addrLen = sizeof(localAddr);
     if (getsockname(socket_, reinterpret_cast<sockaddr*>(&localAddr), &addrLen) == 0) {
@@ -138,19 +139,19 @@ bool StreamChannel::listen(const std::string& host, int port) {
 
     ensureWinsock();
 
-    // 创建 Socket
+    // Create the socket
     socket_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (socket_ == INVALID_SOCKET_VALUE) {
         setState(StreamState::Error);
         return false;
     }
 
-    // 设置 SO_REUSEADDR
+    // Set SO_REUSEADDR
     int optval = 1;
     setsockopt(socket_, SOL_SOCKET, SO_REUSEADDR,
                reinterpret_cast<const char*>(&optval), sizeof(optval));
 
-    // 绑定
+    // Bind
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = INADDR_ANY;
@@ -166,7 +167,7 @@ bool StreamChannel::listen(const std::string& host, int port) {
         return false;
     }
 
-    // 监听
+    // Listen
     if (::listen(socket_, SOMAXCONN) != 0) {
         disconnect();
         setState(StreamState::Error);
@@ -174,7 +175,7 @@ bool StreamChannel::listen(const std::string& host, int port) {
     }
 
     localPort_ = port;
-    setState(StreamState::Connected);  // 监听状态视为 Connected
+    setState(StreamState::Connected);  // A listening socket counts as Connected
     return true;
 }
 
@@ -196,12 +197,12 @@ std::unique_ptr<StreamChannel> StreamChannel::accept() {
         return nullptr;
     }
 
-    // 创建新的流通道
+    // Create a new stream channel
     auto clientChannel = std::make_unique<StreamChannel>(type_, params_);
     clientChannel->socket_ = clientSocket;
     clientChannel->setState(StreamState::Connected);
 
-    // 获取客户端信息
+    // Get the client information
     char clientIP[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &clientAddr.sin_addr, clientIP, sizeof(clientIP));
     clientChannel->remoteEndpoint_ = std::string(clientIP) + ":" +
@@ -213,16 +214,16 @@ std::unique_ptr<StreamChannel> StreamChannel::accept() {
 void StreamChannel::disconnect() {
     setState(StreamState::Disconnecting);
 
-    // 先关闭 Socket 以唤醒阻塞的 recv()
-    // 必须在 stopReceiving() 之前关闭，否则 recv() 会永远阻塞
-    // 注意：Linux 上 close() 不会可靠地唤醒阻塞中的 recv()，
-    // 必须先 shutdown 触发 EOF，再 close 释放描述符。
+    // Close the socket first to wake up a blocked recv().
+    // This must happen before stopReceiving(), otherwise recv() may block forever.
+    // Note: on Linux, close() does not reliably wake a blocked recv();
+    // shutdown() must be called first to trigger EOF, then close() to release the descriptor.
     if (socket_ != INVALID_SOCKET_VALUE) {
         closeSocketCompat(socket_);
         socket_ = INVALID_SOCKET_VALUE;
     }
 
-    // 停止接收线程（现在 recv() 会因为 socket 关闭而返回）
+    // Stop the receive thread (recv() now returns because the socket is closed)
     stopReceiving();
 
     remoteEndpoint_.clear();
@@ -255,7 +256,7 @@ bool StreamChannel::send(const std::string& data) {
 void StreamChannel::startReceiving(StreamDataCallback dataCallback,
                                    StreamErrorCallback errorCallback) {
     if (receiving_.load()) {
-        return;  // 已经在接收
+        return;  // Already receiving
     }
 
     dataCallback_ = std::move(dataCallback);
@@ -321,10 +322,10 @@ void StreamChannel::receiveLoop() {
                     }
                 }
             }
-            break; // <0 错误，0 连接关闭
+            break; // <0 error, 0 connection closed
         }
 
-        // 解析消息
+        // Parse messages
         auto messages = receiver.receive(buffer, n);
         for (const auto& msg : messages) {
             if (dataCallback_) {
@@ -333,10 +334,11 @@ void StreamChannel::receiveLoop() {
         }
     }
 
-    // 接收循环因对端关闭/错误而退出（非本地主动停止）时更新状态，
-    // 否则 isConnected() 在对端断开后仍返回 true。
-    // 本地 disconnect() 场景下 stopReceiving() 会先 join 本线程，
-    // 随后 disconnect() 末尾统一写入 Disconnected，不会产生覆盖。
+    // Update the state when the receive loop exits due to a peer close/error
+    // (rather than a local stop); otherwise isConnected() would still return
+    // true after the peer disconnects. In the local disconnect() case,
+    // stopReceiving() joins this thread first and disconnect() writes
+    // Disconnected at the end, so there is no conflicting overwrite.
     if (receiving_.load() && state_.load() == StreamState::Connected) {
         setState(peerError ? StreamState::Error : StreamState::Disconnected);
     }
@@ -344,7 +346,7 @@ void StreamChannel::receiveLoop() {
     receiving_.store(false);
 }
 
-// ========== StreamChannelPair 实现 ==========
+// ========== StreamChannelPair implementation ==========
 
 StreamChannelPair::StreamChannelPair(const StreamParams& requestParams,
                                      const StreamParams& responseParams)

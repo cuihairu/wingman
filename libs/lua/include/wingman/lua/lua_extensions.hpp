@@ -7,7 +7,7 @@
 
 namespace wingman::lua {
 
-// HTTP 模块
+// HTTP module
 namespace http {
 
 int get(lua_State* L);
@@ -18,7 +18,7 @@ int del(lua_State* L);
 
 } // namespace http
 
-// JSON 模块
+// JSON module
 namespace json {
 
 int decode(lua_State* L);
@@ -27,7 +27,7 @@ int null(lua_State* L);
 
 } // namespace json
 
-// KV 存储模块
+// KV storage module
 namespace kv {
 
 int set(lua_State* L);
@@ -54,7 +54,7 @@ int lrange(lua_State* L);
 
 } // namespace kv
 
-// 注册扩展模块（需要 lua_State 参数）
+// Register extension modules (requires a lua_State argument)
 void registerHttpModule(lua_State* L);
 void registerJsonModule(lua_State* L);
 void registerKvModule(lua_State* L);

@@ -10,9 +10,10 @@
 namespace wingman::crash {
 namespace {
 
-// std::filesystem::path::native() 在 POSIX 是 string、Windows 是 wstring，
-// 与 base::FilePath 的平台构造参数一致，避免 string() 在 Windows 上的窄化
-// 编码损失；反向取值用 FilePath::value()。
+// std::filesystem::path::native() is string on POSIX and wstring on Windows,
+// matching base::FilePath's platform-native constructor argument; this avoids
+// the narrowing encoding loss of string() on Windows. For the reverse
+// direction, use FilePath::value().
 base::FilePath toFilePath(const std::filesystem::path& path) {
     return base::FilePath(path.native());
 }
@@ -26,8 +27,10 @@ bool initialize(const CrashpadConfig& config) {
         return false;
     }
 
-    // 上传默认关的双保险之一：数据库设置层面显式关闭（另一道是 uploadUrl 留空
-    // 不传 URL）。将来部署 collector 时由配置统一放开，两处同源。
+    // One of the two safeguards keeping upload off by default: explicitly
+    // disabled at the database settings layer (the other is leaving uploadUrl
+    // empty so no URL is passed). When a collector is deployed later, the
+    // configuration enables both at once — they share one source.
     auto database = crashpad::CrashReportDatabase::Initialize(toFilePath(config.databaseDir));
     if (!database) {
         return false;
@@ -38,7 +41,7 @@ bool initialize(const CrashpadConfig& config) {
     return client.StartHandler(
         toFilePath(config.handlerPath),
         toFilePath(config.databaseDir),
-        toFilePath(config.databaseDir),  // metrics 与数据库同目录（metadata 文件）
+        toFilePath(config.databaseDir),  // metrics share the database directory (metadata file)
         config.uploadUrl,
         config.annotations,
         std::vector<std::string>{},
@@ -47,8 +50,9 @@ bool initialize(const CrashpadConfig& config) {
 }
 
 void testCrashNullPointer() {
-    // volatile 阻止编译器把整个空指针写优化掉；写页 0 在全平台触发 SIGSEGV/
-    // 访问违例。验收断言见 scripts/verify-crashpad.sh。
+    // volatile prevents the compiler from optimizing away the entire null
+    // write; writing page 0 triggers SIGSEGV/an access violation on all
+    // platforms. Acceptance assertions: scripts/verify-crashpad.sh.
     volatile int* nullAddress = nullptr;
     *nullAddress = 0x2a;
     __builtin_unreachable();
@@ -56,7 +60,7 @@ void testCrashNullPointer() {
 
 std::vector<std::filesystem::path> pendingReports(const std::filesystem::path& databaseDir) {
     std::vector<std::filesystem::path> paths;
-    // 只读枚举：数据库不存在（首轮运行）不算错误，返回空
+    // Read-only enumeration: a missing database (first run) is not an error; return empty
     auto database =
         crashpad::CrashReportDatabase::InitializeWithoutCreating(toFilePath(databaseDir));
     if (!database) {

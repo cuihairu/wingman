@@ -10,7 +10,7 @@
 
 namespace wingman::transport {
 
-// ========== Transport Client 实现 ==========
+// ========== Transport Client implementation ==========
 
 class TcpClient : public TransportClient {
 public:
@@ -24,20 +24,20 @@ public:
         disconnect();
     }
 
-    // 连接
+    // Connect
     bool connect(const std::string& host, int port) override {
         try {
-            // 重连入口（RemoteClient 的 reconnectLoop 直接调 connect，不经
-            // disconnect）：此时旧 IO 线程仍 joinable，对其赋值新线程会
-            // std::terminate；旧 socket 已被 move 进 session，reset 后 asio
-            // 会自动重开。故先隐式收口上一条连接再建新连接。
+            // Reconnect entry point (RemoteClient's reconnectLoop calls connect directly,
+            // bypassing disconnect): the old IO thread is still joinable, so assigning
+            // it a new thread would call std::terminate; the old socket was moved into the
+            // session and asio reopens it after reset. Implicitly close the previous connection first.
             if (ioThread_.joinable() || session_) {
                 disconnect();
             }
             asio::ip::tcp::endpoint endpoint(asio::ip::make_address(host), static_cast<asio::ip::port_type>(port));
             asio::error_code ec;
 
-            // 同步连接
+            // Synchronous connect
             socket_.connect(endpoint, ec);
             if (ec) {
                 if (eventHandler_) {
@@ -46,17 +46,17 @@ public:
                 return false;
             }
 
-            // 创建会话
+            // Create the session
             session_ = TcpSession::create(0, std::move(socket_));
 
-            // 设置回调
+            // Set callbacks
             session_->setMessageCallback([this](const MessagePtr& msg) {
                 handleMessage(session_.get(), msg);
             });
 
             session_->setEventCallback([this](SessionEvent event, const std::string& /*info*/) {
-                // 服务端断开表现为 async_read EOF -> Session 发出 Error 事件，
-                // 同样需要清除连接标志，否则 isConnected()/getSessionCount() 状态陈旧
+                // A server disconnect shows up as an async_read EOF -> Session emits an
+                // Error event; clear the flag too, or isConnected()/getSessionCount() becomes stale
                 if (event == SessionEvent::Disconnected || event == SessionEvent::Error) {
                     connected_ = false;
                 }
@@ -65,17 +65,17 @@ public:
                 }
             });
 
-            // 启动接收
+            // Start receiving
             session_->startReceive();
 
-            // 启动 IO 线程
+            // Start the IO thread
             ioThread_ = std::thread([this]() {
                 ioContext_.run();
             });
 
             connected_ = true;
 
-            // 触发连接事件
+            // Fire the connected event
             if (eventHandler_) {
                 eventHandler_(session_.get(), SessionEvent::Connected);
             }
@@ -86,15 +86,15 @@ public:
         }
     }
 
-    // 断开连接
+    // Disconnect
     void disconnect() override {
         connected_ = false;
 
         if (session_) {
-            // 取消挂起的异步操作（close 已做并发串行化）。
-            // 不先 stop()：让 IO 线程把被取消的回调排干后因无工作自然退出，
-            // 否则被中止的处理器会残留在已 restart 的 io_context 中，
-            // 在下一次 connect() 的 run() 里执行并污染新连接的状态。
+            // Cancel pending async operations (close already serializes concurrent calls).
+            // Do not call stop() first: let the IO thread drain cancelled callbacks and exit
+            // naturally when no work remains; otherwise aborted handlers would linger in the
+            // restarted io_context and run in the next connect()'s run(), corrupting state.
             session_->close();
         }
 
@@ -102,15 +102,15 @@ public:
             ioThread_.join();
         }
 
-        // join 之后 IO 线程已退出，此时 reset 无并发读者
+        // After join, the IO thread has exited, so reset has no concurrent readers
         session_.reset();
 
-        // 重置 IO 上下文，为下一次 connect 做准备
+        // Reset the IO context for the next connect
         ioContext_.restart();
         socket_ = asio::ip::tcp::socket(ioContext_);
     }
 
-    // 发送消息
+    // Send a message
     bool send(const MessagePtr& message) override {
         if (!session_ || !connected_) {
             return false;
@@ -118,7 +118,7 @@ public:
         return session_->send(message);
     }
 
-    // 请求-响应模式
+    // Request-response mode
     std::future<MessagePtr> request(const MessagePtr& request) {
         auto promise = std::make_shared<std::promise<MessagePtr>>();
 
@@ -127,33 +127,33 @@ public:
             return promise->get_future();
         }
 
-        // 设置序列号
+        // Set the sequence number
         request->header.sequence = nextSequence_++;
         request->header.type = MessageType::Request;
 
-        // 保存 promise
+        // Save the promise
         {
             std::lock_guard lock(pendingMutex_);
             pendingRequests_[request->header.sequence] = promise;
         }
 
-        // 发送
+        // Send
         session_->send(request);
 
         return promise->get_future();
     }
 
-    // 是否已连接
+    // Check whether connected
     bool isConnected() const override {
         return connected_ && session_ && session_->isConnected();
     }
 
-    // 启动/停止（客户端不需要显式启动）
+    // Start/stop (a client needs no explicit start)
     bool start() override { return true; }
     void stop() override { disconnect(); }
     bool isRunning() const override { return isConnected(); }
 
-    // 会话管理（客户端只有一个会话）
+    // Session management (a client has only one session)
     size_t getSessionCount() const override {
         return connected_ ? 1 : 0;
     }
@@ -183,7 +183,7 @@ public:
 
 private:
     void handleMessage(Session* /*session*/, const MessagePtr& message) {
-        // 检查是否是响应
+        // Check whether this is a response
         if (message->header.type == MessageType::Response) {
             std::lock_guard lock(pendingMutex_);
             auto it = pendingRequests_.find(message->header.sequence);
@@ -194,7 +194,7 @@ private:
             }
         }
 
-        // 其他消息交给处理器
+        // Pass other messages to the handler
         Transport::handleMessage(session_ ? session_.get() : nullptr, message);
     }
 

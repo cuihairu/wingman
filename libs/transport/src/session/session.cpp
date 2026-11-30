@@ -1,5 +1,5 @@
 #include "wingman/transport/session/session.hpp"
 
 namespace wingman::transport {
-// Session 实现在头文件中（模板类）
+// Session implementation is in the header file (template class)
 }

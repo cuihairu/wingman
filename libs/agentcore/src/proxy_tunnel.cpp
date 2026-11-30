@@ -12,7 +12,7 @@
 
 namespace wingman::runtime {
 
-// ========== base64（自含实现：agentcore 层禁止依赖 lib/wingman 的 crypt） ==========
+// ========== base64 (self-contained: the agentcore layer must not depend on lib/wingman's crypt) ==========
 
 namespace {
 
@@ -72,7 +72,7 @@ std::optional<std::vector<std::uint8_t>> base64Decode(const std::string& in) {
     return out;
 }
 
-// 目标地址解析："host:port"（host 允许 IPv6 字面量 [::1]:22 形式）。
+// Parse a target address as "host:port" (host may be an IPv6 literal such as [::1]:22).
 std::optional<std::pair<std::string, std::string>> splitTarget(const std::string& target) {
     if (!target.empty() && target.front() == '[') {
         auto close = target.find(']');
@@ -90,39 +90,43 @@ std::optional<std::pair<std::string, std::string>> splitTarget(const std::string
 
 } // anonymous namespace
 
-// ========== 连接状态 ==========
+// ========== Connection state ==========
 
-// 线程模型：每连接一个 worker 线程跑完整连接生命周期的 io_context，socket
-// 的全部操作（拨号/读泵/写入/关闭）都是该线程内的 async handler；其他线程
-// 只经 post 投递或经 atomic 标志查询，绝不跨线程碰 asio socket。stop() 逐
-// 连接 post 收口后 join 全部 worker——对象析构后不存在游离线程（退出期
-// detached 线程与静态析构竞态是本模型要消灭的根问题）。
+// Thread model: one worker thread per connection runs an io_context for the entire
+// connection lifetime, and every socket operation (dial/read pump/write/close) is an
+// async handler within that thread. Other threads only post work or query atomic flags
+// and never touch an asio socket across threads. stop() posts teardown to each
+// connection and then joins all workers — no stray threads survive object destruction
+// (races between detached threads and static destruction at exit are the root problem
+// this model eliminates).
 //
-// proxy.data 可能先于拨号完成到达（guacd 的 connect 一成功就发协议首包）：
-// 写入先进 per-conn 队列，worker 连接成功后按序冲刷——无需拨号等待原语。
+// proxy.data may arrive before dialing completes (guacd sends its first protocol packet
+// as soon as connect succeeds): writes go into the per-connection queue first and are
+// flushed in order by the worker once connected — no separate dial-wait primitive.
 struct ProxyTunnel::Conn : public std::enable_shared_from_this<Conn> {
     std::string proxyId;
     std::string connId;
     std::string target;
 
     std::shared_ptr<asio::io_context> io = std::make_shared<asio::io_context>();
-    std::optional<asio::ip::tcp::socket> sock; // 仅 worker 线程创建/使用
+    std::optional<asio::ip::tcp::socket> sock; // Created/used only on the worker thread
 
-    std::atomic<bool> dead{false}; // 已收口；重复收口与迟到投递全部忽略
+    std::atomic<bool> dead{false}; // Torn down; ignore duplicate teardowns and late posts
 
-    // ---- 以下字段仅 worker 线程访问 ----
+    // ---- The fields below are worker-thread-only ----
     bool connected = false;
     bool writing = false;
     std::deque<std::vector<std::uint8_t>> outQueue;
-    std::vector<std::uint8_t> writeBuf; // 串行写复用缓冲（单写在途）
-    // 拨号超时定时器：teardown 须能 cancel（否则 stop() 要等 timer 到期才
-    // join 得了 worker）。在 sock 之前构造/析构无关，随 Conn 生命周期。
+    std::vector<std::uint8_t> writeBuf; // Reused buffer for serialized writes (one in flight)
+    // Dial timeout timer: teardown must be able to cancel it (otherwise stop() would
+    // have to wait for the timer to expire before joining the worker). Construction/
+    // destruction order relative to sock is irrelevant; it follows the Conn lifetime.
     std::optional<asio::steady_timer> deadline;
 
     void startRead(const std::shared_ptr<ProxyTunnel>& self);
     void queueWrite(const std::shared_ptr<ProxyTunnel>& self, std::vector<std::uint8_t> payload);
     void flushWrites(const std::shared_ptr<ProxyTunnel>& self);
-    // teardown 收口：置 dead + 关 socket + 摘表 + 可选回发 proxy.close。幂等。
+    // teardown: set dead + close the socket + remove from the map + optionally send proxy.close. Idempotent.
     void teardown(const std::shared_ptr<ProxyTunnel>& self, const std::string& reason, bool notify);
 };
 
@@ -133,7 +137,7 @@ void ProxyTunnel::Conn::teardown(const std::shared_ptr<ProxyTunnel>& self,
     }
     asio::error_code ignored;
     if (deadline) {
-        deadline->cancel(); // 拨号 timer 在途时立即失效，worker 不再等满 5s
+        deadline->cancel(); // Invalidate a pending dial timer immediately; worker no longer waits the full 5s
         deadline.reset();
     }
     if (sock) {
@@ -160,16 +164,16 @@ void ProxyTunnel::Conn::startRead(const std::shared_ptr<ProxyTunnel>& self) {
     sock->async_read_some(asio::buffer(*buf),
         [self, conn = shared_from_this(), buf](asio::error_code ec, std::size_t n) {
             if (conn->dead.load()) {
-                return; // stop/server 关闭所致：不回发
+                return; // Caused by stop/server close: no reply
             }
             if (n > 0) {
-                // base64 在 handler 内完成：EncodeToString 立即拷贝，buf 复用安全
+                // Base64 encoding happens inside the handler: it copies immediately, so buffer reuse is safe
                 if (!self->send_("proxy.data", {
                         {"proxyId", conn->proxyId},
                         {"connId", conn->connId},
                         {"data", base64Encode(buf->data(), n)},
                     })) {
-                    // 远程链路失效：代理流不可缓冲重放，收口等 server 侧清理
+                    // Remote link lost: the proxy stream cannot be buffered and replayed; tear down and let the server clean up
                     conn->teardown(self, "agent link lost", false);
                     return;
                 }
@@ -180,7 +184,7 @@ void ProxyTunnel::Conn::startRead(const std::shared_ptr<ProxyTunnel>& self) {
                     true);
                 return;
             }
-            conn->startRead(self); // 继续读
+            conn->startRead(self); // Continue reading
         });
 }
 
@@ -189,8 +193,9 @@ void ProxyTunnel::Conn::queueWrite(const std::shared_ptr<ProxyTunnel>& self,
     if (dead.load()) {
         return;
     }
-    // 统一入队 + 冲刷：未拨通时 flushWrites 静默返回，connected 后由拨号
-    // 成功 handler 冲刷——保序且无「拨号中丢首包」窗口
+    // Always enqueue, then flush: before the dial completes flushWrites returns silently,
+    // and the successful-connect handler flushes once connected — preserving order with
+    // no window in which the first packet could be lost during dialing.
     outQueue.push_back(std::move(payload));
     flushWrites(self);
 }
@@ -216,7 +221,7 @@ void ProxyTunnel::Conn::flushWrites(const std::shared_ptr<ProxyTunnel>& self) {
         });
 }
 
-// ========== 生命周期 ==========
+// ========== Lifetime ==========
 
 ProxyTunnel::ProxyTunnel(SendFunc send) : send_(std::move(send)) {}
 
@@ -236,12 +241,13 @@ void ProxyTunnel::stop() {
             }
             conns_.clear();
         }
-        workers.swap(workers_); // 只允许一个线程收集并 join
+        workers.swap(workers_); // Only one thread may collect and join
     }
     for (auto& conn : conns) {
-        // 全部 socket 操作收在 worker 线程：post 收口 handler。若 worker 尚
-        // 未进入 run()，该 handler 排在队首，连接建立前即被关闭（后续
-        // async_connect 对已关 socket 立即失败，走同一条失败收口）。
+        // All socket operations stay on the worker thread: post the teardown handler. If
+        // the worker has not entered run() yet, this handler is queued first and closes the
+        // connection before it is established (a later async_connect on the closed socket
+        // fails immediately and follows the same teardown path).
         asio::post(*conn->io, [self = shared_from_this(), conn] {
             conn->teardown(self, "shutting down", false);
         });
@@ -251,10 +257,10 @@ void ProxyTunnel::stop() {
             w.join();
         }
     }
-    // 未登记 worker 的迟到 handleNew：stopped_ 已置位，会在锁内被拒
+    // A late handleNew with no registered worker: stopped_ is already set, so it is rejected under the lock
 }
 
-// ========== server → runtime 指令 ==========
+// ========== server-to-runtime commands ==========
 
 void ProxyTunnel::handleNotify(const std::string& type, const nlohmann::json& msg) {
     if (type == "proxy.new") {
@@ -285,7 +291,7 @@ void ProxyTunnel::handleNew(const nlohmann::json& msg) {
     {
         std::lock_guard<std::mutex> lock(mu_);
         if (stopped_) {
-            // 链路收口后的迟到指令：回 error 让 server 中继立即拆链
+            // Late command after link teardown: reply with an error so the server relay tears down immediately
             send_("proxy.error", {{"proxyId", proxyId}, {"connId", connId}, {"error", "shutting down"}});
             return;
         }
@@ -310,7 +316,7 @@ void ProxyTunnel::handleData(const nlohmann::json& msg) {
         std::lock_guard<std::mutex> lock(mu_);
         auto it = conns_.find(proxyId + "/" + connId);
         if (it == conns_.end()) {
-            return; // 与 proxy.close 竞态：连接已拆，静默忽略（同 cockpit 幂等语义）
+            return; // Race with proxy.close: the connection is gone; ignore silently (same idempotent semantics as cockpit)
         }
         conn = it->second;
     }
@@ -319,7 +325,7 @@ void ProxyTunnel::handleData(const nlohmann::json& msg) {
         spdlog::warn("ProxyTunnel: proxy.data bad base64 for {}", connId);
         return;
     }
-    // 解码在调用线程完成；入队与写入收在 worker 线程（保序、无跨线程 socket）
+    // Decoding happens on the calling thread; enqueueing and writing are confined to the worker thread (order preserved, no cross-thread socket use)
     asio::post(*conn->io, [self = shared_from_this(), conn, payload = std::move(*data)]() mutable {
         conn->queueWrite(self, std::move(payload));
     });
@@ -345,10 +351,10 @@ void ProxyTunnel::handleClose(const nlohmann::json& msg) {
     });
 }
 
-// ========== worker：拨号 + 读泵生命周期 ==========
+// ========== worker: dial + read pump lifetime ==========
 
 void ProxyTunnel::runConn(std::shared_ptr<Conn> conn) {
-    // DNS 解析为同步调用（注册表上报地址通常为 IP 字面量；失败立即收口）
+    // DNS resolution is synchronous (registry-reported addresses are usually IP literals; failures tear down immediately)
     asio::error_code resolveEc;
     asio::ip::tcp::resolver resolver(*conn->io);
     asio::ip::tcp::resolver::results_type endpoints;
@@ -369,17 +375,19 @@ void ProxyTunnel::runConn(std::shared_ptr<Conn> conn) {
     conn->deadline.emplace(*conn->io);
     auto self = shared_from_this();
 
-    // 拨号：async_connect 与 5s 定时器竞速；两个 handler 都收口到同一条
-    // 失败路径（connect 被 timer 关闭后以 operation_aborted 回调）。
-    // settled/delay 引用的生命周期 = runConn 栈帧 ⊇ io->run() 执行期。
+    // Dialing: async_connect races a 5-second timer; both handlers converge on the same
+    // failure path (closing the socket from the timer makes connect call back with
+    // operation_aborted). The lifetime of the settled/delay references is the runConn
+    // stack frame, which encloses the io->run() execution.
     bool settled = false;
     asio::steady_timer& deadline = *conn->deadline;
-    // 单端点 connect（本 asio 版本 async_connect 完成签名为 void(error_code)；
-    // 多地址回退语义未启用——注册表上报地址为单宿主字面量）
+    // Single-endpoint connect (in this asio version async_connect completes with
+    // void(error_code); multi-address fallback is not enabled — registry-reported
+    // addresses are single-host literals).
     conn->sock->async_connect(*endpoints.begin(),
         [self, conn, &settled](asio::error_code ec) {
             if (conn->dead.load()) {
-                return; // 收口先行：失败原因由收口方负责
+                return; // Teardown happened first: the teardown owner records the failure reason
             }
             settled = true;
             if (ec) {
@@ -393,23 +401,25 @@ void ProxyTunnel::runConn(std::shared_ptr<Conn> conn) {
             }
             conn->connected = true;
             spdlog::info("ProxyTunnel: {} connected to {}", conn->connId, conn->target);
-            conn->flushWrites(self);   // 冲刷拨号期间积压的 proxy.data
-            conn->startRead(self);     // 读泵：target → server
+            conn->flushWrites(self);   // Flush proxy.data accumulated during dialing
+            conn->startRead(self);     // Read pump: target → server
         });
     deadline.expires_after(std::chrono::seconds(5));
     deadline.async_wait([self, conn, &settled](asio::error_code) {
         if (!settled && !conn->dead.load() && conn->sock) {
             asio::error_code ignored;
-            conn->sock->close(ignored); // 中止 connect → 其 handler 以 aborted 收口
+            conn->sock->close(ignored); // Abort connect → its handler tears down with aborted
         }
     });
 
-    // run() 持续到连接生命周期结束（读/写/收口 handler 全部完成）。
-    // 一切异常路径都以 teardown 关闭 socket、清空在途操作，run 有界返回。
+    // run() continues until the connection lifetime ends (all read/write/teardown
+    // handlers complete). Every error path closes the socket via teardown and clears
+    // outstanding operations, so run returns in bounded time.
     conn->io->run();
 
-    // 兜底：run 返回即连接已收口（handler 内 teardown 或 stop 收口）。
-    // 这里只保证 socket 资源最终释放（如 stop 收口先于 sock 创建的窗口）。
+    // Backstop: when run returns, the connection has been torn down (either by a
+    // handler or by stop). This only guarantees the socket resource is eventually
+    // released (e.g. the window where stop tears down before sock is created).
     asio::error_code ignored;
     if (conn->sock) {
         conn->sock->close(ignored);

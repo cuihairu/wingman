@@ -8,8 +8,8 @@ namespace wingman::android {
 
 namespace {
 
-constexpr int kMinCheckIntervalMs = 50;   // TriggerDef.checkIntervalMs 下界
-constexpr int kWatchTickMs = 25;          // 共享监视线程滴答（响应 stop/新增）
+constexpr int kMinCheckIntervalMs = 50;   // Lower bound for TriggerDef.checkIntervalMs
+constexpr int kWatchTickMs = 25;          // Shared watch thread tick (responsive to stop/add)
 
 bool colorNear(const Color& a, const Color& b, int tolerance) {
     return std::abs(static_cast<int>(a.r) - static_cast<int>(b.r)) <= tolerance &&
@@ -139,7 +139,8 @@ int64_t AndroidTriggerManager::nowMs() {
 }
 
 void AndroidTriggerManager::ensureWatchThread() {
-    // 调用方持 mutex_；线程生命周期与实例一致，析构在锁外 join（见析构序）
+    // Caller holds mutex_; thread lifetime matches the instance; the
+    // destructor joins outside the lock (see destructor ordering)
     if (watchThread_.joinable()) {
         return;
     }
@@ -164,7 +165,8 @@ void AndroidTriggerManager::commitState(const std::string& name, const Entry& ev
     if (it == triggers_.end()) {
         return;
     }
-    // 触发次数只增不减；running 以引擎侧结论为准（maxTriggers 自停/STOP 动作）
+    // Fire count never decreases; running follows the engine's decision
+    // (maxTriggers self-stop / STOP action)
     it->second.fireCount.store(evaluated.fireCount.load(std::memory_order_relaxed),
                                std::memory_order_relaxed);
     it->second.running.store(evaluated.running.load(std::memory_order_relaxed),
@@ -177,7 +179,7 @@ void AndroidTriggerManager::commitState(const std::string& name, const Entry& ev
 void AndroidTriggerManager::watchLoop() {
     while (!watchStop_.load(std::memory_order_acquire)) {
         {
-            // 停止/登记变更即刻响应的滴答等待
+            // Tick wait that responds promptly to stop/registration changes
             std::unique_lock wakeLock(wakeMutex_);
             wake_.wait_for(wakeLock, std::chrono::milliseconds(kWatchTickMs));
         }
@@ -199,15 +201,16 @@ void AndroidTriggerManager::watchLoop() {
             if (now - entry.startedAtMs < entry.def.checkIntervalMs) {
                 continue;
             }
-            // checkIntervalMs 轮询门：距上次检查不足间隔则本轮跳过
-            //（timer 条件的有效粒度 = max(checkIntervalMs, timerMs)）
+            // checkIntervalMs polling gate: skip this round when less than
+            // one interval has passed since the last check
+            // (effective granularity of a timer condition = max(checkIntervalMs, timerMs))
             if (entry.lastCheckedMs != 0 &&
                 now - entry.lastCheckedMs < entry.def.checkIntervalMs) {
                 continue;
             }
 
             bool allMet = true;
-            std::unique_ptr<Bitmap> frame;  // 同一触发器的一轮检查共用一帧
+            std::unique_ptr<Bitmap> frame;  // One round of checks per trigger shares a single frame
             vision::ImageAnalyzer analyzer;
 
             for (auto& condition : entry.def.conditions) {
@@ -216,7 +219,7 @@ void AndroidTriggerManager::watchLoop() {
                         const int64_t base = condition.lastMetMs == 0
                             ? entry.startedAtMs : condition.lastMetMs;
                         if (now - base >= condition.timerMs) {
-                            condition.lastMetMs = now;  // 边沿：一次满足只记一次
+                            condition.lastMetMs = now;  // Edge: one met occurrence records once
                         } else {
                             allMet = false;
                         }
@@ -246,7 +249,7 @@ void AndroidTriggerManager::watchLoop() {
                         if (frame) {
                             const Color current = frame->getPixel(condition.x, condition.y);
                             if (!condition.hasPrevColor) {
-                                // 首拍只建立基线，不算变化
+                                // The first frame only establishes the baseline; no change is counted
                                 condition.hasPrevColor = true;
                                 condition.prevColor = current;
                             } else if (!colorNear(current, condition.prevColor,
@@ -283,8 +286,9 @@ void AndroidTriggerManager::watchLoop() {
                             break;
                     }
                 }
-                // maxTriggers 自停（与桌面 SmartTrigger 一致：停而不注销，
-                // remove+add 或重新 start 前不再触发）
+                // maxTriggers self-stop (same as desktop SmartTrigger: stop
+                // without unregistering; no further firing until remove+add
+                // or a fresh start)
                 if (entry.def.maxTriggers > 0 &&
                     entry.fireCount.load(std::memory_order_relaxed) >= entry.def.maxTriggers) {
                     entry.running.store(false, std::memory_order_release);

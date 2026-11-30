@@ -59,7 +59,7 @@ script::ScriptValue toScriptValue(const sol::object& obj) {
 	case sol::type::boolean:
 		return script::ScriptValue::fromBool(obj.as<bool>());
 	case sol::type::number: {
-		// 通过 push 到栈顶后用 lua_isinteger 检查
+		// Push onto the stack, then check with lua_isinteger
 		lua_State* L = obj.lua_state();
 		obj.push(L);
 		bool isInt = lua_isinteger(L, -1) != 0;
@@ -80,9 +80,11 @@ script::ScriptValue toScriptValue(const sol::object& obj) {
 		// Check if callable (function or cxxfunction)
 		if (obj.valid() && (obj.get_type() == sol::type::function || obj.is<sol::function>())) {
 			// Wrap Lua function as ScriptValue callable (NOT thread-safe)
-			// 显式持 protected_function：sol::function 只在 SOL_SAFE_FUNCTION_OBJECTS
-			// （Debug/NDEBUG 关）档默认是 protected 腿，Release 下 Lua error 会以
-			// C++ 异常穿透调用方。钉死 protected 腿，两档构建同契约。
+			// Hold a protected_function explicitly: sol::function defaults to the
+			// protected variant only when SOL_SAFE_FUNCTION_OBJECTS is on (Debug,
+			// NDEBUG off); in Release, a Lua error propagates to the caller as a C++
+			// exception. Pin the protected variant so both build flavors share one
+			// contract.
 			sol::protected_function func = obj;
 			return script::ScriptValue::fromCallable([func](const std::vector<script::ScriptValue>& args) -> script::ScriptValue {
 				std::vector<sol::object> luaArgs;
@@ -105,7 +107,7 @@ script::ScriptValue toScriptValue(const sol::object& obj) {
 }
 
 script::ScriptValue tableToScriptValue(const sol::table& tbl) {
-	// 区分数组和对象：检查是否有从 1 开始的连续整数键
+	// Distinguish arrays from objects: check for consecutive integer keys starting at 1
 	bool isArray = true;
 	int maxIndex = 0;
 
@@ -135,7 +137,7 @@ script::ScriptValue tableToScriptValue(const sol::table& tbl) {
 		return script::ScriptValue::fromArray(std::move(arr));
 	}
 
-	// 对象
+	// Object
 	std::unordered_map<std::string, script::ScriptValue> obj;
 	for (const auto& [key, val] : tbl) {
 		if (key.get_type() == sol::type::string) {

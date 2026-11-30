@@ -11,9 +11,9 @@
 namespace wingman::transport {
 
 /**
- * @brief 简化的消息格式
+ * @brief Simplified message format
  *
- * 由于三流分离，每个流只处理一种数据类型，协议可以大幅简化：
+ * With the three streams separated, each stream carries a single data type, so the protocol can be greatly simplified:
  *
  * +--------+--------+--------+--------+--------+--------+--------+--------+
  * |                    LENGTH (4 bytes, network byte order)           |
@@ -21,12 +21,12 @@ namespace wingman::transport {
  * |                          PAYLOAD (LENGTH bytes)                   |
  * +--------+--------+--------+--------+--------+--------+--------+--------+
  *
- * 即: [4字节长度] [数据]
+ * That is: [4-byte length] [data]
  *
- * 不需要 MAGIC 的原因:
- * 1. 每个 Socket 连接只传输一种类型的数据
- * 2. 连接建立时已协商好数据格式
- * 3. TCP 是可靠传输，不需要额外的同步标记
+ * Why no MAGIC is needed:
+ * 1. Each socket connection carries only one type of data
+ * 2. The data format is negotiated when the connection is established
+ * 3. TCP is reliable transport, so no extra synchronization marker is needed
  */
 class SimpleMessage {
 public:
@@ -35,42 +35,42 @@ public:
     static constexpr size_t LENGTH_SIZE = 4;
 
     /**
-     * @brief 创建消息
-     * @param payload 消息负载数据
-     * @return 消息对象，如果数据过大则返回 nullptr
+     * @brief Create a message
+     * @param payload Message payload data
+     * @return The message object, or nullptr if the data is too large
      */
     static std::unique_ptr<SimpleMessage> create(const std::vector<uint8_t>& payload);
 
     /**
-     * @brief 从字符串创建消息
-     * @param payload 消息负载字符串
-     * @return 消息对象
+     * @brief Create a message from a string
+     * @param payload Message payload string
+     * @return The message object
      */
     static std::unique_ptr<SimpleMessage> create(const std::string& payload);
 
     /**
-     * @brief 序列化消息（网络字节序）
-     * @return 序列化后的字节数组
+     * @brief Serialize the message (network byte order)
+     * @return The serialized byte array
      */
     std::vector<uint8_t> serialize() const;
 
     /**
-     * @brief 获取负载
-     * @return 负载数据的常量引用
+     * @brief Get the payload
+     * @return A const reference to the payload data
      */
     const std::vector<uint8_t>& getPayload() const { return payload_; }
 
     /**
-     * @brief 获取负载作为字符串
-     * @return 负载数据的字符串形式
+     * @brief Get the payload as a string
+     * @return The payload data as a string
      */
     std::string getPayloadAsString() const {
         return std::string(payload_.begin(), payload_.end());
     }
 
     /**
-     * @brief 获取负载大小
-     * @return 负载数据的字节数
+     * @brief Get the payload size
+     * @return The size of the payload data in bytes
      */
     size_t size() const { return payload_.size(); }
 
@@ -81,42 +81,42 @@ private:
 };
 
 /**
- * @brief 消息接收器
+ * @brief Message receiver
  *
- * 处理 TCP 流的分包和粘包问题
+ * Handles packet fragmentation and coalescing on a TCP stream
  */
 class MessageReceiver {
 public:
     MessageReceiver() = default;
     ~MessageReceiver() = default;
 
-    // 禁止拷贝
+    // Copying is disabled
     MessageReceiver(const MessageReceiver&) = delete;
     MessageReceiver& operator=(const MessageReceiver&) = delete;
 
     /**
-     * @brief 接收数据，返回完整消息
-     * @param data 新接收到的数据
-     * @param size 数据大小
-     * @return 完整的消息列表（可能为空）
+     * @brief Receive data and return complete messages
+     * @param data Newly received data
+     * @param size Data size
+     * @return A list of complete messages (may be empty)
      */
     std::vector<std::unique_ptr<SimpleMessage>> receive(const uint8_t* data, size_t size);
 
     /**
-     * @brief 接收数据（字符串版本）
-     * @param data 字符串数据
-     * @return 完整的消息列表
+     * @brief Receive data (string version)
+     * @param data String data
+     * @return A list of complete messages
      */
     std::vector<std::unique_ptr<SimpleMessage>> receive(const std::string& data);
 
     /**
-     * @brief 清除缓冲区
+     * @brief Clear the buffer
      */
     void clear();
 
     /**
-     * @brief 获取缓冲区大小
-     * @return 当前缓冲区字节数
+     * @brief Get the buffer size
+     * @return Current number of bytes in the buffer
      */
     size_t getBufferSize() const { return buffer_.size(); }
 
@@ -124,28 +124,28 @@ private:
     std::vector<uint8_t> buffer_;
 
     /**
-     * @brief 尝试从缓冲区解析消息
-     * @return 解析出的消息，如果没有完整消息则返回 nullptr
+     * @brief Try to parse a message from the buffer
+     * @return The parsed message, or nullptr if no complete message is available
      */
     std::unique_ptr<SimpleMessage> tryParseMessage();
 };
 
 /**
- * @brief 协议辅助函数
+ * @brief Protocol helper functions
  *
- * 提供网络字节序转换和 Socket I/O 操作
+ * Provides network byte order conversion and socket I/O operations
  */
 namespace Protocol {
 
 /**
- * @brief Socket 类型定义
+ * @brief Socket type definition
  */
 using SocketType = wingman::transport::SocketType;
 
 /**
- * @brief 32位整数转网络字节序（大端）
- * @param hostlong 主机字节序的32位整数
- * @return 网络字节序的32位整数
+ * @brief Convert a 32-bit integer to network byte order (big-endian)
+ * @param hostlong 32-bit integer in host byte order
+ * @return 32-bit integer in network byte order
  */
 inline uint32_t hostToNetwork32(uint32_t hostlong) {
     return ((hostlong & 0xFF) << 24) |
@@ -155,9 +155,9 @@ inline uint32_t hostToNetwork32(uint32_t hostlong) {
 }
 
 /**
- * @brief 网络字节序转32位整数（大端转主机序）
- * @param netlong 网络字节序的32位整数
- * @return 主机字节序的32位整数
+ * @brief Convert a 32-bit integer from network byte order to host byte order
+ * @param netlong 32-bit integer in network byte order
+ * @return 32-bit integer in host byte order
  */
 inline uint32_t networkToHost32(uint32_t netlong) {
     return ((netlong & 0xFF) << 24) |
@@ -167,19 +167,19 @@ inline uint32_t networkToHost32(uint32_t netlong) {
 }
 
 /**
- * @brief 写入消息（完整发送）
- * @param socket Socket 句柄
- * @param message 要发送的消息
- * @param ec 错误码（输出）
- * @return 成功返回 true，失败返回 false
+ * @brief Write a message (send in full)
+ * @param socket Socket handle
+ * @param message The message to send
+ * @param ec Error code (output)
+ * @return true on success, false on failure
  */
 bool sendMessage(SocketType socket, const SimpleMessage& message, std::error_code& ec);
 
 /**
- * @brief 读取消息（完整接收）
- * @param socket Socket 句柄
- * @param ec 错误码（输出）
- * @return 读取到的消息，失败返回 nullptr
+ * @brief Read a message (receive in full)
+ * @param socket Socket handle
+ * @param ec Error code (output)
+ * @return The message read, or nullptr on failure
  */
 std::unique_ptr<SimpleMessage> readMessage(SocketType socket, std::error_code& ec);
 

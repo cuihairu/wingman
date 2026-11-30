@@ -13,11 +13,11 @@
 
 namespace wingman::runtime {
 
-/// 单条通过 local IPC 下发到 GUI 的事件。
+/// A single event delivered to the GUI over local IPC.
 struct IpcEvent {
-	std::string method;        ///< 事件类型，如 "log.line" / "trigger.fired" / "screenshot.frame"
-	nlohmann::json payload;    ///< 事件负载
-	uint64_t timestamp = 0;    ///< 毫秒级 epoch 时间戳
+	std::string method;        ///< Event type, e.g. "log.line" / "trigger.fired" / "screenshot.frame"
+	nlohmann::json payload;    ///< Event payload
+	uint64_t timestamp = 0;    ///< Epoch timestamp in milliseconds
 
 	nlohmann::json toJson() const {
 		return {
@@ -28,35 +28,37 @@ struct IpcEvent {
 	}
 };
 
-/// 线程安全的事件缓冲区。
+/// Thread-safe event buffer.
 ///
-/// runtime 各子系统（日志 sink、触发器、截图）将事件 push 进来，
-/// GUI 通过 RPC `events.drain` 拉取并清空。采用 pull 模型而非主动推送，
-/// 避免 Rust IPC 客户端引入异步读取循环（Windows 阻塞 IO 下的帧错位风险）。
+/// Runtime subsystems (log sinks, triggers, screenshots) push events in, and the GUI
+/// pulls and clears them via the `events.drain` RPC. A pull model is used instead of
+/// active pushing, so the Rust IPC client needs no async read loop (which would risk
+/// frame misalignment with blocking IO on Windows).
 class EventBuffer {
 public:
-	/// 缓冲区容量上限，超出后丢弃最旧事件。
+	/// Buffer capacity limit; the oldest events are dropped once exceeded.
 	static constexpr std::size_t kMaxEvents = 1000;
 
 	static EventBuffer& instance();
 
-	/// 追加一条事件（线程安全）。
+	/// Append an event (thread-safe).
 	void push(std::string method, nlohmann::json payload);
 
-	/// 拉取并移除最多 max 条事件（线程安全）。
+	/// Pull and remove up to max events (thread-safe).
 	std::vector<IpcEvent> drain(std::size_t max = 500);
 
-	/// 清空缓冲区。
+	/// Clear the buffer.
 	void clear();
 
-	/// 当前缓冲区内事件数（线程安全，近似值）。
+	/// Current number of buffered events (thread-safe, approximate).
 	std::size_t size() const;
 
-	/// 累计因容量上限被丢弃的事件数。
+	/// Cumulative count of events dropped due to the capacity limit.
 	std::size_t dropped() const;
 
-	/// 注册远程转发 sink：每次 push 时（在锁外）回调，用于把事件转发到 Go server。
-	/// sink 自行决定转发哪些 method（避免把高频 log.line 全量推到服务端）。
+	/// Register a remote forwarding sink: invoked on every push (outside the lock) to
+/// forward events to the Go server. The sink decides which methods to forward (to
+/// avoid pushing every high-frequency log.line event to the server).
 	using RemoteSink = std::function<void(const std::string& method, const nlohmann::json& payload)>;
 	void setRemoteSink(RemoteSink sink);
 
