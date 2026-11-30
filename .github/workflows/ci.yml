@@ -300,18 +300,24 @@ jobs:
           key: ${{ runner.os }}-vcpkg-${{ hashFiles('vcpkg.json') }}
 
   cpp-linux-tests:
-    # Linux 完整构建 + 全量 core_tests。cpp-compat 只编译 wingman_transport
-    # 单 target，Linux 核心测试此前无 CI 覆盖（全量测试仅 Windows job 独跑）。
-    # xvfb-run 提供 DISPLAY（显式 1280x800x24，与 WmEnvironment 自起参数一致）：
-    # XTest 注入/窗口枚举/剪贴板用例在 Xvfb 下真实执行；openbox/xclip 作为运行
-    # 期可选依赖随 apt 安装，缺失时对应用例 GTEST_SKIP 而非失败。
-    # 串行执行（ctest 默认单进程、每用例独立进程）：并行模式下实测 4 处用例
-    # 不安全——两处 TearDown 清理共享临时目录竞态（storage_test 固定种子目录名
-    # 碰撞、trigger_engine_test 完全固定路径被并行进程抢先删除）、team 用例对
-    # TeamManager 单例前置状态的依赖、X11 同标题窗口跨进程串扰。
-    # 【2026-09-24 更新】4 处并行安全债已全部修复（随机目录名 / 进程唯一路径 /
-    # 用例自备前置状态 / 窗口标题 PID 唯一化），本地 -j4 两轮 2202/2202 全绿；
-    # CI 暂保持串行（已验证稳定），并行提速留作观察项。
+    # Full Linux build + full core_tests. cpp-compat only compiles the single
+    # wingman_transport target, so Linux core tests previously had no CI coverage
+    # (the full suite ran only in the Windows job).
+    # xvfb-run provides DISPLAY (explicit 1280x800x24, matching WmEnvironment's own
+    # launch args): XTest injection / window enumeration / clipboard cases really
+    # execute under Xvfb; openbox/xclip are runtime-optional deps installed via apt
+    # and the corresponding tests GTEST_SKIP when absent rather than fail.
+    # Serial execution (ctest defaults to single-process, one process per test):
+    # under parallel mode 4 spots were measured unsafe — two TearDown races on
+    # shared temp directory cleanup (storage_test's fixed seed directory name
+    # colliding, trigger_engine_test's fully fixed path deleted first by a parallel
+    # process), team tests depending on TeamManager singleton precondition state,
+    # and X11 cross-process interference between same-titled windows.
+    # [2026-09-24 update] all 4 parallel-safety debts fixed (random directory names /
+    # process-unique paths / tests carrying their own precondition state / PID-
+    # uniquified window titles); two local -j4 rounds passed 2202/2202;
+    # CI stays serial for now (proven stable), parallel speedup remains an
+    # observation item.
     name: C++ Linux (full tests)
     runs-on: ubuntu-24.04
     env:
@@ -407,17 +413,19 @@ jobs:
           key: ${{ runner.os }}-vcpkg-tests-${{ hashFiles('vcpkg.json') }}
 
   cpp-linux-python-tests:
-    # Python 引擎维度进主 CI（ROADMAP Phase 8 收口）。与 cpp-linux-tests
-    # 同一套全量构建+测试，仅叠加 -DWINGMAN_ENABLE_PYTHON=ON + manifest
-    # feature python（vcpkg python3 + pybind11 端口，include/lib 与 triplet
-    # 一致，不碰 runner 系统 CPython）。全量跑而非只跑 Python 子集——
-    # 同时证明「开 Python 不破坏 Lua/既有路径」：该开关只追加
-    # WINGMAN_ENABLE_PYTHON 编译定义并新增 libs/python 子目录，Lua 侧
-    # 源码与注册路径不变。
-    # 独立 job 而非给 cpp-linux-tests 加矩阵：Lua 默认路径的 job 保持原样
-    # （不许改既有 job）。缓存键带 -python- 后缀：本 job 的归档缓存是
-    # 基础 job 的超集（多 python3/pybind11），restore 时先回退共享前缀，
-    # save 时写自己的键，避免两个 job 争同一个精确键。
+    # Python engine dimension enters main CI (ROADMAP Phase 8 wrap-up). Same full
+    # build+test set as cpp-linux-tests, just adding -DWINGMAN_ENABLE_PYTHON=ON +
+    # manifest feature python (vcpkg python3 + pybind11 ports; include/lib match the
+    # triplet, never touching the runner's system CPython). Runs the full suite
+    # rather than a Python-only subset — proving at the same time that "enabling
+    # Python doesn't break Lua/existing paths": the flag only appends the
+    # WINGMAN_ENABLE_PYTHON compile definition and adds the libs/python subdirectory;
+    # Lua-side sources and registration paths stay unchanged.
+    # A separate job instead of a matrix on cpp-linux-tests: the Lua default-path job
+    # stays untouched (existing jobs must not change). The cache key carries the
+    # -python- suffix: this job's archive cache is a superset of the base job's
+    # (extra python3/pybind11), so restore falls back to the shared prefix first and
+    # save writes its own key, avoiding the two jobs fighting over one exact key.
     name: C++ Linux (full tests, Python engine)
     runs-on: ubuntu-24.04
     env:
@@ -434,8 +442,8 @@ jobs:
           submodules: recursive
 
       - name: Install Linux dependencies
-        # autoconf-archive：vcpkg python3 → libb2 的 configure 需要
-        # （aclocal 缺 autoconf-archive 宏会直接 BUILD_FAILED，本地实测）
+        # autoconf-archive: needed by vcpkg python3 → libb2's configure
+        # (missing autoconf-archive macros in aclocal fail outright with BUILD_FAILED, observed locally)
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libx11-dev libxrandr-dev libxext-dev libxtst-dev libxinerama-dev ninja-build xvfb xclip openbox autoconf-archive
@@ -466,11 +474,12 @@ jobs:
         run: mkdir -p "${{ github.workspace }}/vcpkg/archives" "${{ github.workspace }}/vcpkg/downloads"
 
       - name: Seed vcpkg downloads
-        # sourceforge 单点旁路：python3 → libuuid（vcpkg_from_sourceforge）
-        # 在 SF 事故窗口（源站 522 + 全镜像坏内容）曾致本 job 恒红。
-        # 预置 vendor tarball 进 downloads，vcpkg 按 portfile SHA512 复验、
-        # 命中零网络；清单哈希与 builtin-baseline 钉值一致。详见
-        # build-scripts/ci/seed-vcpkg-downloads.sh 头注释。
+        # sourceforge single-point bypass: python3 → libuuid (vcpkg_from_sourceforge)
+        # kept this job permanently red during the SF incident window (origin 522 +
+        # all mirrors serving corrupt content). Vendor tarballs are pre-seeded into
+        # downloads; vcpkg re-verifies them against the portfile SHA512 and hits with
+        # zero network; manifest hashes match the builtin-baseline pinned values. See
+        # the build-scripts/ci/seed-vcpkg-downloads.sh header comment for details.
         run: bash ./build-scripts/ci/seed-vcpkg-downloads.sh
 
       - name: Configure CMake
@@ -526,9 +535,10 @@ jobs:
           key: ${{ runner.os }}-vcpkg-tests-python-${{ hashFiles('vcpkg.json') }}
 
   cpp-python:
-    # 实验性 job：验证 WINGMAN_ENABLE_PYTHON（vcpkg CPython + pybind11 嵌入构建）
-    # 在 CI 环境的可用性。Python 引擎默认关闭，此 job 仅用于回归 Python 绑层
-    # （如 camelCase/snake_case 双注册），不阻塞主构建矩阵。
+    # Experimental job: validates that WINGMAN_ENABLE_PYTHON (vcpkg CPython +
+    # pybind11 embedded build) works in the CI environment. The Python engine is off
+    # by default; this job only regression-tests the Python binding layer (e.g.
+    # camelCase/snake_case dual registration) and does not block the main build matrix.
     name: C++ Windows (Python engine)
     runs-on: windows-2022
     defaults:
@@ -541,10 +551,11 @@ jobs:
         with:
           submodules: recursive
 
-      # Python 引擎完全使用 vcpkg python3 端口（headers/libs 与 triplet 一致，
-      # debug 库齐全）。不要混入 setup-python 的 CPython：其 pyconfig.h 带
-      # #pragma comment(lib, "python312.lib") 裸名自动链接，且 debug 库缺失，
-      # 混用会导致 LNK1104 / ABI 不一致。
+      # The Python engine uses the vcpkg python3 port exclusively (headers/libs match
+      # the triplet, debug libraries included). Do not mix in setup-python's CPython:
+      # its pyconfig.h carries #pragma comment(lib, "python312.lib") bare-name
+      # auto-linking and its debug libraries are missing; mixing the two causes
+      # LNK1104 / ABI mismatches.
 
       - name: Cache vcpkg binaries
         uses: actions/cache@v6.1.0
@@ -601,9 +612,10 @@ jobs:
         run: cmake --build build --config Debug --parallel
 
       - name: Run Python name-conversion tests
-        # best-effort：构建通过即证明 WINGMAN_ENABLE_PYTHON 链路（pybind11 + CPython
-        # + wingman_python + camelToSnake 双注册）可编译链接；测试可执行文件路径随
-        # 生成器布局变化，找不到时降级为警告而非失败。
+        # Best-effort: a passing build already proves the WINGMAN_ENABLE_PYTHON chain
+        # (pybind11 + CPython + wingman_python + camelToSnake dual registration)
+        # compiles and links; the test executable's path varies with the generator
+        # layout, so if it can't be found degrade to a warning instead of failing.
         run: |
           $testExe = Get-ChildItem -Path build -Recurse -Filter "python_name_conversion_tests.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($testExe) {

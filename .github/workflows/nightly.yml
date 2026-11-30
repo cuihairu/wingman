@@ -2,7 +2,7 @@ name: Nightly Build
 
 on:
   schedule:
-    - cron: '0 20 * * *' # UTC 20:00 = 北京时间次日 04:00
+    - cron: '0 20 * * *' # UTC 20:00 = next day 04:00 Beijing time
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
       - name: Check if repo has recent activity
         id: check
         run: |
-          # 获取最近 commit 的时间
+          # Get the timestamp of the most recent commit
           LAST_COMMIT=$(gh api repos/${{ github.repository }}/commits/main --jq '.commit.author.date' 2>/dev/null || echo "")
           if [ -z "$LAST_COMMIT" ]; then
             echo "should_run=false" >> $GITHUB_OUTPUT
@@ -26,7 +26,7 @@ jobs:
             exit 0
           fi
 
-          # 计算距今天数
+          # Compute days since that commit
           SECONDS_SINCE=$(($(date +%s) - $(date -d "$LAST_COMMIT" +%s 2>/dev/null || date -j -f "%Y-%m-%dT%H:%M:%SZ" "$LAST_COMMIT" +%s)))
           DAYS_SINCE=$((SECONDS_SINCE / 86400))
 
@@ -68,8 +68,9 @@ jobs:
       release_tag: nightly
       prerelease: true
 
-  # Agent 单二进制矩阵（scripts/install.sh / install.ps1 一键安装的
-  # 分发产物）：linux/macos/windows × x64/arm64，上传同一 nightly release
+  # Agent single-binary matrix (distribution artifacts of the one-shot install
+  # scripts scripts/install.sh / install.ps1): linux/macos/windows × x64/arm64,
+  # uploaded to the same nightly release
   build-agent:
     name: Agent Matrix
     needs: resolve-version
@@ -80,10 +81,12 @@ jobs:
       release_tag: nightly
       prerelease: true
 
-  # build-package 不再写入 release body，nightly 说明在此统一维护
+  # build-package no longer writes the release body; nightly notes are
+  # maintained here in one place
   nightly-notes:
     name: Nightly Release Notes
-    # 说明正文引用 needs.resolve-version.outputs.version，该 job 必须在 needs 里
+    # The body references needs.resolve-version.outputs.version, so this job
+    # must be listed in needs
     needs: [resolve-version, build, build-agent]
     runs-on: ubuntu-latest
     steps:
@@ -95,7 +98,7 @@ jobs:
           body: |
             ## Wingman Nightly ${{ needs.resolve-version.outputs.version }}
 
-            每日自动构建（UTC 20:00 / 北京时间次日 04:00），基于 main 分支最新提交。
+            Automatic daily build (UTC 20:00 / next day 04:00 Beijing time), based on the latest commit on the main branch.
 
             ### Package Contents
             | File | Description |
@@ -103,24 +106,27 @@ jobs:
             | `wingman-*-windows-x64.zip` | C++ Runtime / Tauri GUI Installer / Go Server / Dashboard / scripts / config |
             | `wingman-*-linux-x64.tar.gz` | C++ Runtime / Tauri AppImage+deb / Go Server / Dashboard / scripts / config |
             | `wingman-*-macos-x64.tar.gz` | C++ Runtime / Tauri dmg+app / Go Server / Dashboard / scripts / config |
-            | `wingman-*-android-arm64.apk` | Android Agent（arm64，debug 签名；iOS 因无签名证书暂不提供） |
-            | `wingman-agent-*-{linux,macos,windows}-{x64,arm64}.tar.gz/.zip` | Wingman Agent 单二进制（一键安装 `scripts/install.sh` / `install.ps1` 的分发产物） |
-            | `wingman-agent-*-linux-{x64,arm64}.deb/.rpm` | Wingman Agent 原生安装包（Linux deb / rpm） |
-            | `wingman-agent-*-windows-{x64,arm64}.zip/.msi` | Wingman Agent 原生安装包（Windows 绿色 zip / MSI 安装包） |
-            | `SHA256SUMS.txt` | 本次发布全部资产的 SHA256 校验和（每日重新生成覆盖） |
+            | `wingman-*-android-arm64.apk` | Android Agent (arm64, debug-signed; iOS not provided for now due to missing signing certificate) |
+            | `wingman-agent-*-{linux,macos,windows}-{x64,arm64}.tar.gz/.zip` | Wingman Agent single binary (distributed by the one-shot installers `scripts/install.sh` / `install.ps1`) |
+            | `wingman-agent-*-linux-{x64,arm64}.deb/.rpm` | Wingman Agent native packages (Linux deb / rpm) |
+            | `wingman-agent-*-windows-{x64,arm64}.zip/.msi` | Wingman Agent native packages (Windows portable zip / MSI installer) |
+            | `SHA256SUMS.txt` | SHA256 checksums of all assets in this release (regenerated and overwritten daily) |
 
-            ⚠️ nightly 为预发布构建，仅供测试，不建议生产使用。
+            ⚠️ nightly is a pre-release build, for testing only; not recommended for production use.
           prerelease: true
           draft: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # 全部资产 SHA256 收口（含既有整包/apk/agent 单体）：发布侧只保留
-  # 一份滚动 SHA256SUMS.txt（每日 --clobber 覆盖），避免各 publish job
-  # 各写一份同名文件互相截断（后写者只含自己那批资产）。
-  # 本 job 与 cleanup-assets 故意不加 always()：某条腿失败时应连同清理一起跳过，
-  # 保留昨日完整资产集与对应校验和；build-agent 的 publish-assets 才用
-  # always()，只多传已成功腿的产物，不做删除。
+  # Single source of truth for SHA256 of all assets (existing full packages /
+  # apk / agent single binaries): the release keeps one rolling SHA256SUMS.txt
+  # (overwritten daily with --clobber) so the publish jobs don't each write a
+  # same-named file truncating one another (the last writer would only contain
+  # its own batch of assets).
+  # This job and cleanup-assets deliberately omit always(): when one leg fails,
+  # cleanup should be skipped along with it so yesterday's full asset set and
+  # its checksums survive; build-agent's publish-assets is the one using
+  # always(), uploading only the succeeded legs' artifacts without deleting.
   asset-checksums:
     name: Asset Checksums
     needs: [build, build-agent]
@@ -149,9 +155,11 @@ jobs:
           cat SHA256SUMS.txt
           gh release upload nightly SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
 
-  # 发布成功后修剪历史资产：nightly 只提供最新构建——保留今日资产中
-  # 最新 sha 的一组，删除其余全部（历史日期、同日旧 sha、旧格式遗留包）。
-  # 今日尚无构建资产时不动，避免误删昨天唯一可用版本。
+  # Prune historical assets after a successful release: nightly only provides
+  # the latest build — keep the group of today's assets with the newest sha and
+  # delete everything else (older dates, older shas from the same day, legacy
+  # old-format packages). If there are no assets from today yet, do nothing to
+  # avoid accidentally deleting yesterday's only usable build.
   cleanup-assets:
     name: Prune Old Nightly Assets
     needs: [resolve-version, build, build-agent]
@@ -164,12 +172,14 @@ jobs:
         run: |
           set -euo pipefail
           export REPO="${{ github.repository }}"
-          # 分组日期必须取 resolve-version 的版本首段（资产名日期的同一来源），
-          # 不能取清理时的运行钟：构建腿跨 UTC 午夜完成时（run 43654005814
-          # 实证：23:35Z 开跑、00:03Z 出包、00:04Z 清理），运行钟已是次日 →
-          # today_groups 恒空 → 兜底「全保留」空转，旧 sha 组滞留、
-          # keep-only-latest 失效。version 形如 2026.11.14-nightly-<sha>；
-          # 格式异常时才回退运行钟。
+          # The grouping date must come from the first segment of resolve-version's
+          # version (the same source as the date in asset names), not from the run
+          # clock at cleanup time: when build legs finish across UTC midnight (run
+          # 43654005814 proved it: started 23:35Z, packaged 00:03Z, cleanup 00:04Z),
+          # the run clock is already the next day → today_groups stays empty → the
+          # "keep everything" fallback spins idly, old sha groups linger and
+          # keep-only-latest breaks. version looks like 2026.11.14-nightly-<sha>;
+          # fall back to the run clock only when the format is unexpected.
           export TODAY="$(printf '%s' "$VERSION" | cut -d- -f1)"
           case "$TODAY" in
             [0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]) ;;
@@ -183,34 +193,36 @@ jobs:
               ["gh", "api", f"repos/{repo}/releases/tags/nightly"]))
 
           def delete(a):
-              print("删除:", a["name"])
+              print("delete:", a["name"])
               subprocess.check_call(["gh", "api", "-X", "DELETE",
                   f"repos/{repo}/releases/assets/{a['id']}"])
 
           groups = {}  # (date, sha) -> [asset]
           for a in rel["assets"]:
-              # 校验和清单不带日期，由 asset-checksums job 每日 --clobber
-              # 覆盖更新（内容与今日资产集合绑定），不参与日期分组
+              # The checksum manifest carries no date; asset-checksums updates it
+              # daily with --clobber (content tied to today's asset set) and it
+              # never joins date grouping
               if a["name"] == "SHA256SUMS.txt":
-                  print("保留(校验和清单):", a["name"])
+                  print("keep (checksum manifest):", a["name"])
                   continue
-              # 整包 wingman-<date>-nightly-<sha>-* 与 agent 单体
-              # wingman-agent-<date>-nightly-<sha>-* 同组归属（同一 sha 一组保留）
+              # Full packages wingman-<date>-nightly-<sha>-* and agent single
+              # binaries wingman-agent-<date>-nightly-<sha>-* belong to the same
+              # group (one sha = one group kept)
               m = re.match(r"^wingman-(agent-)?(\d{4}\.\d{2}\.\d{2})-nightly-([0-9a-f]+)-", a["name"])
               if not m:
-                  delete(a)  # 不带日期的旧格式遗留包
+                  delete(a)  # legacy old-format package without a date
                   continue
               groups.setdefault((m.group(2), m.group(3)), []).append(a)
 
           today_groups = {k: v for k, v in groups.items() if k[0] == today}
           if not today_groups:
-              print("今日尚无构建资产，保留全部日期资产不动")
+              print("no assets built today, keeping all dated assets untouched")
               raise SystemExit(0)
           keep = max(today_groups, key=lambda k: max(
-              a["updated_at"] for a in today_groups[k]))  # REST API 为 snake_case
-          print("保留今日最新组:", keep)
+              a["updated_at"] for a in today_groups[k]))  # REST API is snake_case
+          print("keeping today's latest group:", keep)
           for key, assets in groups.items():
               for a in assets:
-                  delete(a) if key != keep else print("保留:", a["name"])
-          print("清理完成")
+                  delete(a) if key != keep else print("keep:", a["name"])
+          print("cleanup done")
           PY

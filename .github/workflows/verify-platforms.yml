@@ -1,21 +1,25 @@
 name: Platform Verification
 
-# 真机/真实环境验证腿（development-todo 平台验证项的 CI 化）：
-# - macOS：macos-latest runner 即真实 macOS 环境，跑 scripts/verify-macos-runtime.sh
-#   （vcpkg manifest 构建 core_tests + Clipboard/FileWatcher/Screen/Input/
-#   UnixSocketChannel 五套件）。CGEvent 辅助功能授权、录屏授权弹窗等 TCC
-#   交互项无法在无人值守 runner 上授予，仍属人工观察清单（脚本尾注同口径）。
-# - Linux XRecord 真桌面：本机 Xvfb 已实证可用（RECORD 1.13），由主 CI 的
-#   cpp-linux job（xvfb-run 全量 ctest，含 RecorderX11E2E.*）覆盖，不在此重复。
+# Real-device / real-environment verification legs (CI-ized forms of the
+# development-todo platform verification items):
+# - macOS: the macos-latest runner is a real macOS environment; runs
+#   scripts/verify-macos-runtime.sh (vcpkg manifest build of core_tests plus
+#   the Clipboard/FileWatcher/Screen/Input/UnixSocketChannel suites). TCC
+#   interactive items such as CGEvent accessibility grants and screen-recording
+#   permission prompts cannot be granted on an unattended runner and remain on
+#   the manual observation checklist (same scope as the script's tail notes).
+# - Linux XRecord on a real desktop: local Xvfb has proven usable (RECORD 1.13);
+#   covered by the main CI cpp-linux job (xvfb-run full ctest incl.
+#   RecorderX11E2E.*), not duplicated here.
 #
-# 手动触发（不随 push 燃分钟）：Actions → Platform Verification → Run workflow，
-# 可选输入 ref 指定要验证的提交/分支。
+# Manual trigger only (does not burn minutes on push): Actions → Platform
+# Verification → Run workflow; optional ref input selects the commit/branch.
 
 on:
   workflow_dispatch:
     inputs:
       ref:
-        description: '要验证的 ref（留空 = 当前默认分支）'
+        description: 'Ref to verify (empty = current default branch)'
         required: false
         default: ''
 
@@ -26,13 +30,14 @@ env:
   VCPKG_ROOT: ${{ github.workspace }}/vcpkg
   VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg/archives
   VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}/vcpkg/archives,readwrite'
-  # macOS runner 步骤环境默认无 LANG（C locale）——bash 3.2 在 C locale 下
-  # 会把紧跟变量的多字节字符并入变量名（首跑实测 unbound variable）
+  # macOS runner step environments default to no LANG (C locale) — under the C
+  # locale bash 3.2 folds multibyte characters right after a variable into the
+  # variable name (unbound variable observed on first run)
   LANG: en_US.UTF-8
 
 jobs:
   macos-runtime:
-    name: macOS runtime 真机验证（五套件）
+    name: macOS runtime real-device verification (five suites)
     runs-on: macos-latest
     timeout-minutes: 90
     defaults:

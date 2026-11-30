@@ -1,10 +1,12 @@
 name: Build Agent
 
-# Agent 单二进制矩阵（wingman-agent-<ver>-<os>-<arch>）：一键安装脚本
-# （scripts/install.sh / install.ps1）的分发产物，与 build-package.yml 的
-# 整包（GUI/Dashboard/server）分离——agent 只含 C++ runtime，构建快、包体
-# 小，跨架构矩阵（linux/macos × x64/arm64、windows × x64/arm64）成本可控。
-# 分发走 release 资产匿名直链（Actions artifacts 需登录，不作分发面）。
+# Agent single-binary matrix (wingman-agent-<ver>-<os>-<arch>): distribution
+# artifacts of the one-shot install scripts (scripts/install.sh / install.ps1),
+# kept separate from build-package.yml's full packages (GUI/Dashboard/server) —
+# the agent contains only the C++ runtime, builds fast and ships small, keeping
+# the cross-arch matrix (linux/macos × x64/arm64, windows × x64/arm64)
+# cost-manageable. Distribution goes through anonymous direct links to release
+# assets (Actions artifacts require login and are not a distribution surface).
 
 on:
   workflow_call:
@@ -63,15 +65,16 @@ on:
 permissions:
   contents: write
 
-# 顶层禁 env（同 build-package.yml 2026-10-03 规避）：workflow_call callee
-# 顶层 env 会导致 caller 侧 job 静默 startup_failure。vcpkg 路径下沉到 build job。
+# Top-level env forbidden (same 2026-10-03 workaround as build-package.yml): a
+# workflow_call callee's top-level env silently startup_failures the caller-side
+# jobs. vcpkg paths are sunk into the build job.
 
 jobs:
   build:
     name: Agent ${{ matrix.os }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    # Linux/macOS 不配 NuGet 认证（同 build-package.yml：仅 Windows 配
-    # readwrite 源），binary cache 走本地目录
+    # Linux/macOS get no NuGet auth (same as build-package.yml: only Windows configures
+    # the readwrite source); the binary cache uses a local directory
     env:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg/archives
@@ -86,8 +89,9 @@ jobs:
           - { os: macos,   arch: x64,   runner: macos-15-intel,    triplet: x64-osx }
           - { os: macos,   arch: arm64, runner: macos-latest,      triplet: arm64-osx }
           - { os: windows, arch: x64,   runner: windows-2022,      triplet: x64-windows-static,      vs-generator: 'Visual Studio 17 2022' }
-          # arm64 也用全静态 triplet：根 CMakeLists 无条件 /MT，static-md
-          # （静态库+动态 CRT）会 LNK2038 RuntimeLibrary mismatch
+          # arm64 also uses the fully static triplet: the root CMakeLists unconditionally
+          # uses /MT, and static-md (static libs + dynamic CRT) would hit LNK2038
+          # RuntimeLibrary mismatch
           - { os: windows, arch: arm64, runner: windows-11-arm,    triplet: arm64-windows-static, vs-generator: 'Visual Studio 18 2026' }
 
     steps:
@@ -99,12 +103,12 @@ jobs:
           submodules: recursive
 
       # ====== Linux / macOS ======
-      # arm64 runner 的 vcpkg-tool 不像 x64 腿那样自动下载 host cmake
-      # （x64：A suitable version of cmake was not found → 下载
-      # cmake-4.4.0-linux-x86_64），落回系统 cmake(<4.4)，而 vcpkg 基线
-      # 脚本用了 string(JSON STRING_ENCODE)（CMake 4.4+ 新模式，
-      # z_vcpkg_spdx.cmake），asio 等端口直接 BUILD_FAILED——预装 Kitware
-      # cmake 4.4.0 aarch64 到 /usr/local（PATH 优先于 /usr/bin）
+      # On arm64 runners vcpkg-tool doesn't auto-download host cmake the way the x64
+      # leg does (x64: "A suitable version of cmake was not found" → downloads
+      # cmake-4.4.0-linux-x86_64), falling back to system cmake (<4.4), while vcpkg
+      # baseline scripts use string(JSON STRING_ENCODE) (a CMake 4.4+ feature,
+      # z_vcpkg_spdx.cmake), so ports like asio fail outright with BUILD_FAILED —
+      # pre-install Kitware cmake 4.4.0 aarch64 into /usr/local (PATH precedes /usr/bin)
       - name: Install cmake 4.4 (linux arm64)
         if: matrix.os == 'linux' && matrix.arch == 'arm64'
         run: |
@@ -134,7 +138,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build ccache mono-complete
           sudo apt-get install -y libx11-dev libxrandr-dev libxext-dev libxtst-dev libxt-dev libxinerama-dev
-          # rpmbuild：nightly 原生包（CPack RPM generator）需要
+          # rpmbuild: needed by the nightly native package (CPack RPM generator)
           sudo apt-get install -y rpm
 
       - name: Install build tools (macos)
@@ -222,7 +226,7 @@ jobs:
         run: cmake --build build --config Release --target wingman-agent --parallel
 
       # ====== Package ======
-      # 单二进制产物 + VERSION.txt（无 GUI/Dashboard/server——agent 安装面）
+      # Single-binary product + VERSION.txt (no GUI/Dashboard/server — the agent install surface)
       - name: Package (unix)
         if: matrix.os != 'windows'
         env:
@@ -233,8 +237,9 @@ jobs:
           mkdir -p "$dist"
           cp "build/apps/agent/wingman-agent" "$dist/wingman-agent"
           chmod +x "$dist/wingman-agent"
-          # Linux crashpad 构建的 agent 启动需要同目录 crashpad_handler
-          # （argv[0] 同目录解析，缺失即 FATAL）；macOS 默认无该目标
+          # The Linux crashpad build's agent needs crashpad_handler in the same
+          # directory at startup (resolved next to argv[0]; missing = FATAL);
+          # macOS has no such target by default
           [ -f build/apps/agent/crashpad_handler ] && \
             cp build/apps/agent/crashpad_handler "$dist/" || true
           cat > "$dist/VERSION.txt" << EOF
@@ -246,10 +251,12 @@ jobs:
           tar czf "wingman-agent-${VERSION}-${{ matrix.os }}-${{ matrix.arch }}.tar.gz" -C "$dist" .
           ls -la wingman-agent-*.tar.gz
 
-      # ====== 原生安装包（仅 nightly：version_suffix 非空即 nightly 线）======
-      # CPack 消费根 CMakeLists 的 install 规则（/usr/bin/wingman-agent +
-      # /usr/share/wingman-agent），deb 依赖由 dpkg-shlibdeps 自动推导。
-      # 冒烟：version 子命令能跑通即证明包内二进制可执行（同 install.sh 的验证口径）。
+      # ====== Native packages (nightly only: non-empty version_suffix = the nightly line) ======
+      # CPack consumes the install rules from the root CMakeLists (/usr/bin/wingman-agent +
+      # /usr/share/wingman-agent); deb dependencies are derived automatically by
+      # dpkg-shlibdeps.
+      # Smoke test: the version subcommand running cleanly proves the packaged binary
+      # is executable (same check as install.sh).
       - name: Package native (deb + rpm)
         if: matrix.os == 'linux' && inputs.version_suffix != ''
         env:
@@ -258,7 +265,8 @@ jobs:
         run: |
           set -euo pipefail
           ./build/apps/agent/wingman-agent version
-          # 双 generator 必须分号列表一次传入（-G 重复指定时后者覆盖前者）
+          # Both generators must be passed as one semicolon list (repeating -G lets the
+          # latter override the former)
           (cd build && cpack -G "DEB;RPM")
           for f in build/wingman-agent-*.deb; do
             mv "$f" "wingman-agent-${VERSION}-linux-${ARCH}.deb"
@@ -286,9 +294,10 @@ jobs:
           Compress-Archive -Path "$dist\*" -DestinationPath "wingman-agent-$env:VERSION-${{ matrix.os }}-${{ matrix.arch }}.zip" -Force
           Get-ChildItem wingman-agent-*.zip
 
-      # ====== 原生安装包（仅 nightly：version_suffix 非空即 nightly 线）======
-      # WiX v3 在 windows-2022 预装（3.14.1.8722）；未预装时如实跳过。
-      # 本地验证命令（ProductVersion 取 agent 二进制上报的版本，如 0.1.2）：
+      # ====== Native packages (nightly only: non-empty version_suffix = the nightly line) ======
+      # WiX v3 comes preinstalled on windows-2022 (3.14.1.8722); skipped honestly when absent.
+      # Local verification commands (ProductVersion comes from the version the agent binary
+      # reports, e.g. 0.1.2):
       #   candle.exe -arch x64 -dProductVersion=0.1.2 \
       #     -dAgentExe=<path>\wingman-agent.exe build-scripts\packaging\wingman-agent.wxs
       #   light.exe -out wingman-agent.msi wingman-agent.wixobj
@@ -310,14 +319,15 @@ jobs:
           $version = $env:VERSION
           if ([string]::IsNullOrWhiteSpace($version)) { throw "VERSION env is empty" }
 
-          # 冒烟：包内二进制可执行（与 linux 腿的 version 子命令同口径），并顺带
-          # 取真实版本号（Product/@Version 的单一事实源，不硬编码进 wxs）
+          # Smoke test: the packaged binary is executable (same check as the linux leg's
+          # version subcommand), and grab the real version number at the same time
+          # (single source of truth for Product/@Version, not hardcoded into the wxs)
           $exe = (Resolve-Path '.\build\apps\agent\Release\wingman-agent.exe').Path
           $banner = (& $exe version | Out-String).Trim()
           Write-Host "agent banner: $banner"
-          # banner 形如 "Wingman 0.1.2-2026.11.14-nightly"：剥非数字前缀与 nightly 后缀
+          # banner looks like "Wingman 0.1.2-2026.11.14-nightly": strip the non-numeric prefix and the nightly suffix
           $productVersion = ($banner -replace '^[^0-9]*', '') -replace '-.*$', ''
-          # MSI 版本属性按位宽强约束：major/minor<256、build<65536
+          # MSI version attributes are strictly bit-width constrained: major/minor<256, build<65536
           if ($productVersion -notmatch '^(\d+)\.(\d+)\.(\d+)$') {
             throw "could not read numeric version from banner '$banner'"
           }
@@ -325,7 +335,7 @@ jobs:
             throw "productVersion '$productVersion' exceeds MSI bit width (256/256/65536)"
           }
 
-          # define 值拼进单个数组元素：裸词 -dX=$var 在原生调用里可能不展开
+          # define values folded into single array elements: a bare -dX=$var may not expand in a native call
           $candleArgs = @(
             '-arch', $env:ARCH,
             "-dProductVersion=$productVersion",
@@ -342,35 +352,46 @@ jobs:
           $msi = "wingman-agent-$version-windows-$env:ARCH.msi"
           Move-Item wingman-agent.msi $msi
 
-          # 结构冒烟（不安装）。判据=dark -x 的抽出物里有与源 exe SHA256 逐位一致
-          # 的文件——CI 内可当场变红的最强判据。查表/查反编译源没有区分度：空壳
-          # MSI（MediaTemplate 漏配）同样解析成功且 File/Component 表照样满（本地
-          # wixl 复现：9728B 空壳 File 行照记载荷名与字节数、Media 表零数据行、
-          # 解包 0 文件；真包 Media 多一行 #cab1.cab 数据行），而 dark 反编译自表
-          # → 反编译源必然含组件 Id。抽出对账则空壳 0 文件必拦下。
-          # 不按名找：cab 成员名=File 表主键（MSDN Cabinet Files：cab 内文件键须
-          # 与 File 表 File 列一致，本包即 AgentExeFile 无扩展名）；wix3 Unbinder
-          # 把 cab 成员解到 msi-extract\<表名>\、嵌入 cab 落 %TEMP% 不进导出目录
-          # ——按 *.exe 找必假红、*.cab 兜底是死路，只对内容。
-          # dark 产物写进**调用者 CWD**：<msi 基名>.wxs + .wixloc 落当前目录，
-          # msi-extract\<表名>\ 装抽出物。CWD 必须在子目录，否则 .wxs 会匹配
-          # Upload artifacts 的 path glob 被当成资产上传到 release。
-          # msi 先取绝对路径：Push-Location 后原生子进程 CWD 随 PowerShell 位置
-          # 变，裸相对路径会解析到 msi-smoke 下面去（dark 打不开输入即 nonzero）。
+          # Structural smoke test (no install). Criterion = among dark -x's extracted
+          # files there is one whose SHA256 matches the source exe bit-for-bit — the
+          # strongest criterion that can turn red inside CI. Table inspection / inspecting
+          # decompiled sources have no discriminating power: a hollow MSI (missing
+          # MediaTemplate entry) parses just as successfully and its File/Component tables
+          # are just as full (reproduced locally with wixl: a 9728B hollow package's File
+          # rows still record the payload name and byte count, its Media table has zero
+          # data rows, extraction yields 0 files; a real package's Media table has one
+          # extra #cab1.cab data row) — but dark decompiles from the tables, so the
+          # decompiled source necessarily contains component Ids. Reconciling against the
+          # extraction catches a hollow package at 0 files.
+          # Don't search by name: cab member names = File table primary keys (MSDN
+          # Cabinet Files: keys of files inside a cab must match the File table's File
+          # column; for this package that's AgentExeFile with no extension); the wix3
+          # Unbinder extracts cab members into msi-extract\<table-name>\ while embedded
+          # cabs land in %TEMP%, not the export directory — searching for *.exe is a
+          # guaranteed false red, falling back to *.cab is a dead end; only match content.
+          # dark writes its outputs into the **caller's CWD**: <msi base name>.wxs +
+          # .wixloc land in the current directory, and msi-extract\<table-name>\ holds
+          # the extracted files. The CWD must be a subdirectory, otherwise the .wxs would
+          # match the Upload artifacts path glob and get uploaded to the release as an asset.
+          # Resolve the msi to an absolute path first: after Push-Location the child
+          # process CWD follows PowerShell's location, and a bare relative path would
+          # resolve under msi-smoke (dark exits nonzero when it can't open its input).
           $msiPath = (Resolve-Path $msi).Path
           $srcHash = (Get-FileHash $exe -Algorithm SHA256).Hash
           Write-Host "source exe sha256=$srcHash size=$((Get-Item $exe).Length)"
           Push-Location (New-Item -ItemType Directory -Force -Path 'msi-smoke').FullName
           & $dark -x msi-extract $msiPath
           if ($LASTEXITCODE -ne 0) { throw "dark failed with exit code $LASTEXITCODE" }
-          # dark 命名时**剥掉 .msi 后缀**再补 .wxs（dark.cs ChangeExtension，实测
-          # 产物名 …-windows-x64.wxs，不是 …-windows-x64.msi.wxs）——按 msi 全名
-          # 拼会永远找不到。
+          # dark **strips the .msi suffix** before appending .wxs when naming (dark.cs
+          # ChangeExtension; observed output name …-windows-x64.wxs, not
+          # …-windows-x64.msi.wxs) — building the name from the full msi name will
+          # never find it.
           $decompiled = Join-Path (Get-Location) ((Split-Path $msiPath -Leaf) -replace '\.msi$', '.wxs')
           if (-not (Test-Path $decompiled)) { throw "dark produced no $decompiled (empty msi?)" }
 
-          # 抽出物清单先进日志（首次跑看清 dark 抽取布局，断言别盲写），再按内容
-          # 对账：抽出物中与源 exe SHA256 一致的文件即证 MSI 内嵌的就是这份 exe。
+          # Log the extraction manifest first (see dark's extraction layout on the first
+          # run; don't write assertions blind), then reconcile by content: a file in the
+          # extraction whose SHA256 matches the source exe proves the MSI embeds that exe.
           Get-ChildItem msi-extract -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
           $payload = @(Get-ChildItem msi-extract -Recurse -File -ErrorAction SilentlyContinue |
             Where-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash -eq $srcHash })
@@ -387,14 +408,16 @@ jobs:
           retention-days: 30
           overwrite: true
 
-  # 统一上传 release 资产（release_tag 为空则只保留 artifacts）：与
-  # build-package.yml publish-assets 同款纪律——gh release upload --clobber
-  # + 指数退避重试 + 远端大小校验（上传 API 超时会留下半截资产）。
+  # Unified release asset upload (artifacts only when release_tag is empty): same
+  # discipline as build-package.yml's publish-assets — gh release upload --clobber
+  # + exponential-backoff retry + remote size verification (an upload API timeout
+  # leaves a truncated asset behind).
   publish-assets:
     name: Publish Agent Assets
     needs: build
-    # 任一带失败也要跑：矩阵腿互相独立，已成功腿（如 linux deb/rpm）的产物
-    # 不该被另一腿（如 windows msi）的失败连带吞掉。
+    # Run even when a leg fails: matrix legs are independent; a succeeded leg's
+    # artifacts (e.g. linux deb/rpm) must not be swallowed by another leg's failure
+    # (e.g. windows msi).
     if: always() && inputs.release_tag != ''
     runs-on: ubuntu-latest
     steps:
@@ -421,7 +444,7 @@ jobs:
             exit 1
           fi
 
-          # release 不存在时兜底创建（正常路径：nightly 滚动 tag 已存在）
+          # Fallback creation when the release doesn't exist (normal path: the nightly rolling tag already exists)
           if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG does not exist, creating"
             create_args=(--title "$RELEASE_TAG")
@@ -446,12 +469,14 @@ jobs:
             return 1
           }
 
-          # 按 tag 查 release 的端点（/releases/tags/<tag>）对 draft 恒返回
-          # 404——GitHub API 不允许按 tag 取未发布的 release。正式版走
-          # create-release 建的正是 draft，因此这里必须走 release id：
-          # 先从 /releases 列表按 tag 筛出 id（列表端点包含 draft），再用
-          # id 取资产大小。上传本身用 gh release upload（其内部按 id 或
-          # fallback 解析），此前失败全在校验环节而非上传。
+          # The release-by-tag endpoint (/releases/tags/<tag>) always returns 404 for
+          # drafts — the GitHub API doesn't allow fetching an unpublished release by
+          # tag. A release build is exactly the draft that create-release made, so this
+          # must go through the release id: filter the id by tag from the /releases
+          # list (the list endpoint includes drafts), then get asset sizes by id. The
+          # upload itself uses gh release upload (which resolves by id or fallback
+          # internally); all past failures were in the verification step, not the
+          # upload.
           release_id() {
             gh api "repos/$GITHUB_REPOSITORY/releases" \
               --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id" | head -1

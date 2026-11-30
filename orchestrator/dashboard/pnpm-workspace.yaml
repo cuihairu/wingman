@@ -1,9 +1,10 @@
 packages:
   - '.'
 
-# pnpm 11 使用 allowBuilds 管理依赖构建脚本白名单/黑名单。
-# esbuild / unrs-resolver 需要执行构建脚本安装原生二进制；
-# core-js / es5-ext 的脚本仅用于赞助提示，显式禁用即可，避免 CI 触发 ERR_PNPM_IGNORED_BUILDS。
+# pnpm 11 uses allowBuilds to manage the allow/deny list of dependency build scripts.
+# esbuild / unrs-resolver need their build scripts to install native binaries;
+# core-js / es5-ext scripts only print sponsorship notices - disable them
+# explicitly to keep CI from hitting ERR_PNPM_IGNORED_BUILDS.
 allowBuilds:
   esbuild: true
   unrs-resolver: true

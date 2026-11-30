@@ -1,4 +1,4 @@
-// 为所有代码块添加行号
+// Add line numbers to all code blocks
 
 const fs = require('fs');
 const path = require('path');
@@ -9,21 +9,21 @@ function convertFile(filePath) {
   let content = fs.readFileSync(filePath, 'utf8');
   let modified = false;
 
-  // 替换 ```python 为 ```python:line-numbers
+  // Replace ```python with ```python:line-numbers
   const pythonRegex = /```python\n/g;
   if (pythonRegex.test(content)) {
     content = content.replace(pythonRegex, '```python:line-numbers\n');
     modified = true;
   }
 
-  // 替换 ```lua 为 ```lua:line-numbers
+  // Replace ```lua with ```lua:line-numbers
   const luaRegex = /```lua\n/g;
   if (luaRegex.test(content)) {
     content = content.replace(luaRegex, '```lua:line-numbers\n');
     modified = true;
   }
 
-  // 替换 ```typescript 为 ```typescript:line-numbers
+  // Replace ```typescript with ```typescript:line-numbers
   const tsRegex = /```typescript\n/g;
   if (tsRegex.test(content)) {
     content = content.replace(tsRegex, '```typescript:line-numbers\n');
@@ -38,7 +38,7 @@ function convertFile(filePath) {
   return false;
 }
 
-// 处理所有 API 文档
+// Process all API docs
 const files = fs.readdirSync(apiDir).filter(f => f.endsWith('.md'));
 let count = 0;
 

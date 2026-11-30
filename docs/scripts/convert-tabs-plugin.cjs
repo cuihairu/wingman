@@ -1,4 +1,4 @@
-// 将 code-group 语法转换为 vitepress-plugin-tabs 语法
+// Convert code-group syntax to vitepress-plugin-tabs syntax
 
 const fs = require('fs');
 const path = require('path');
@@ -9,8 +9,8 @@ function convertFile(filePath) {
   let content = fs.readFileSync(filePath, 'utf8');
   let modified = false;
 
-  // 替换 code-group 为 tabs
-  // 模式: ::: code-group ... ```python [Python] ... ```lua [Lua] ... :::
+  // Replace code-group with tabs
+  // Pattern: ::: code-group ... ```python [Python] ... ```lua [Lua] ... :::
   const codeGroupRegex = /::: code-group\n\n```python \[Python\]([\s\S]*?)```\n\n```lua \[Lua\]([\s\S]*?)```\n\n:::/g;
 
   content = content.replace(codeGroupRegex, (match, pythonCode, luaCode) => {
@@ -26,7 +26,7 @@ function convertFile(filePath) {
   return false;
 }
 
-// 处理所有 API 文档
+// Process all API docs
 const files = fs.readdirSync(apiDir).filter(f => f.endsWith('.md'));
 let count = 0;
 

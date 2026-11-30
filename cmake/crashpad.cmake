@@ -1,27 +1,30 @@
-# Crashpad 构建接入（crashpad-cmake 包装，钉版子模块直供源码）。
+# Crashpad build integration (crashpad-cmake wrapper; pinned submodules supply sources directly).
 #
-# 不走包装仓根 CMakeLists 的 FetchContent 路径（其 GIT_REPOSITORY 会在配置期触网，
-# 且单参 FetchContent_Populate 在 CMake 4.x 已弃用），改为直接设置其模块文件
-# 依赖的 *_git_SOURCE_DIR 变量后 include 模块层，与包装仓根文件的包含顺序一致。
-# 子模块钉版见 .gitmodules；升级走子模块指针更新。
+# Skips the wrapper repo's root-CMakeLists FetchContent path (its GIT_REPOSITORY
+# would touch the network at configure time, and the single-argument
+# FetchContent_Populate is deprecated in CMake 4.x). Instead, sets the
+# *_git_SOURCE_DIR variables its module files depend on and then includes the
+# module layer, matching the include order of the wrapper repo's root file.
+# Submodule pins live in .gitmodules; upgrades go through submodule pointer updates.
 
-find_package(ZLIB 1.2.8 REQUIRED)  # vcpkg manifest 提供
+find_package(ZLIB 1.2.8 REQUIRED)  # provided by the vcpkg manifest
 find_package(Threads REQUIRED)
 
-# 非 MSVC 平台的 .S 源（Linux ELF note / mac capture context）需要 ASM 语言；
-# 未启用时 CMake 会把 .S 当头文件静默跳过，链接期才炸 undefined reference。
+# The .S sources on non-MSVC platforms (Linux ELF note / mac capture context)
+# need the ASM language; without it CMake silently skips .S files as headers
+# and the link stage blows up with undefined references.
 if(NOT MSVC)
     enable_language(ASM)
 endif()
 
-# 包装仓根文件在 APPLE 下填充框架，其余平台保持空接口目标。
+# The wrapper repo's root file fills in frameworks on APPLE; other platforms keep an empty interface target.
 add_library(AppleFrameworks INTERFACE)
 
 set(mini_chromium_git_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mini_chromium")
 set(crashpad_git_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/crashpad")
 set(lss_git_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lss")
 
-# lss 头文件拷入 crashpad 树（等价于上游 gn 构建的 dependency 拷贝步骤）。
+# Copy the lss header into the crashpad tree (equivalent to the upstream gn build's dependency copy step).
 file(COPY "${lss_git_SOURCE_DIR}/linux_syscall_support.h"
      DESTINATION "${crashpad_git_SOURCE_DIR}/third_party/lss")
 
@@ -37,10 +40,14 @@ include(crashpad-minidump)
 include(crashpad-snapshot)
 include(crashpad-handler)
 
-# 钉版源码冻结于 2021，两条对新工具链的豁免（GCC 15 已验证需要）：
-# 1) -Werror 会把新版编译器的新增告警变成硬错，第三方代码告警不作为本仓构建闸门；
-# 2) GCC 13+ 不再传递包含 <cstdint>，钉版 chromium 系代码普遍缺失该 include
-#    （限定 CXX：-include cstdint 传给 .S 汇编编译会因无 C++ 头路径而报错）。
+# The pinned sources are frozen at 2021; two exemptions for newer toolchains
+# (verified required with GCC 15):
+# 1) -Werror would turn new warnings from newer compilers into hard errors;
+#    third-party code warnings are not a build gate for this repo.
+# 2) GCC 13+ no longer transitively includes <cstdint>, and the pinned
+#    chromium-lineage code widely lacks that include
+#    (CXX only: passing -include cstdint to .S assembly compilation fails
+#    because there is no C++ header search path).
 if(NOT MSVC)
     target_compile_options(crashpad_common INTERFACE
         -Wno-error

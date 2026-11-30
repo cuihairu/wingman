@@ -40,14 +40,14 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "ref=$TAG" >> "$GITHUB_OUTPUT"
 
-          # 预发布版本自动判定（v0.2.0-rc1 / -beta / -nightly 等）
+          # Automatic prerelease detection (v0.2.0-rc1 / -beta / -nightly etc.)
           if [[ "$TAG" =~ -(rc|beta|alpha|nightly|dev|pre) ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
-          # 从 CHANGELOG.md 提取该 tag 的段落作为 release notes
+          # Extract this tag's section from CHANGELOG.md as release notes
           awk -v tag="$TAG" '
             $0 ~ "^## \\[" tag "\\]" { found = 1; next }
             found && /^## \[/ { exit }
@@ -58,17 +58,20 @@ jobs:
             {
               echo "Wingman ${TAG}"
               echo ""
-              echo "变更详情见 [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/main/CHANGELOG.md)。"
+              echo "See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/main/CHANGELOG.md) for the full change list."
             } > release_notes.md
           fi
 
-          # GitHub release body 上限 125000 字符，超出部分被**静默截断**：写入不
-          # 报错，读回来才发现尾巴没了。v0.1.2 实测：CHANGELOG 段落 218411 字节，
-          # release body 只剩 124994 字符——尾部条目与 create-release 追加的
-          # Package Contents 附录整段丢失（2026-10-03 run 37086451387 后的 draft）。
-          # 官方文档只说"限制"，不报错，故在此源头按 100000 字符截断并补指针：
-          # 保留头部（本就有 🎉 摘要 + 最近条目，用户最先看的部分），完整记录
-          # 指向 CHANGELOG。
+          # GitHub release body is capped at 125000 characters and anything beyond is
+          # **silently truncated**: the write does not error, you only notice the tail
+          # is gone when reading it back. Measured on v0.1.2: the CHANGELOG section
+          # was 218411 bytes but the release body ended up at 124994 characters —
+          # the trailing entries plus the Package Contents appendix that
+          # create-release appends were lost wholesale (draft after 2026-10-03 run
+          # 37086451387). Official docs only mention the "limit", without an error,
+          # so truncate at 100000 characters here at the source and add a pointer:
+          # keep the head (already has the 🎉 summary + most recent entries, the part
+          # users read first) and point the full record at the CHANGELOG.
           python3 - <<'PY'
           import os
 
@@ -77,12 +80,12 @@ jobs:
           text = open(path, encoding="utf-8").read()
           if len(text) > LIMIT:
               head = text[:LIMIT]
-              # 回退到最后一个换行，避免把条目/UTF-8 字符切成两半
+              # Back off to the last newline to avoid splitting an entry/UTF-8 character in half
               head = head[: head.rfind("\n")]
               tail = (
                   "\n\n---\n\n"
-                  "以上为节选（完整记录见 [CHANGELOG.md]"
-                  f"(https://github.com/{os.environ['GITHUB_REPOSITORY']}/blob/main/CHANGELOG.md)）。\n"
+                  "This is an excerpt (full record: [CHANGELOG.md]"
+                  f"(https://github.com/{os.environ['GITHUB_REPOSITORY']}/blob/main/CHANGELOG.md)).\n"
               )
               text = head + tail
               open(path, "w", encoding="utf-8").write(text)
@@ -99,10 +102,12 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  # 先创建 draft release：
-  # 1. release notes 仅在此处写入一次，避免三平台构建 job 并行上传时互相覆盖 body
-  # 2. workflow_dispatch 指定尚不存在的 tag 时，此处会基于当前 commit 创建 tag，
-  #    保证后续 build job 能按 ref=tag 检出与 release 一致的代码
+  # Create the draft release first:
+  # 1. release notes are written exactly once here, avoiding the three platform
+  #    build jobs overwriting each other's body while uploading in parallel
+  # 2. when workflow_dispatch names a tag that doesn't exist yet, this creates the
+  #    tag from the current commit, ensuring later build jobs can check out the
+  #    same code as the release via ref=tag
   create-release:
     name: Create Draft Release
     needs: resolve-version
@@ -128,18 +133,21 @@ jobs:
           | `wingman-*-windows-x64.zip` | Windows x64 | C++ runtime / Tauri GUI installer (NSIS) / Go orchestrator server / dashboard / scripts / config |
           | `wingman-*-linux-x64.tar.gz` | Linux x64 | C++ runtime / Tauri GUI (AppImage, deb) / Go orchestrator server / dashboard / scripts / config |
           | `wingman-*-macos-x64.tar.gz` | macOS x64 | C++ runtime / Tauri GUI (dmg, app) / Go orchestrator server / dashboard / scripts / config |
-          | `wingman-*-android-arm64.apk` | Android arm64 | wingman agent（手势注入 / 屏幕采集 / 找色找图 / 远程截图），装在目标安卓设备上 |
-          | `wingman-agent-*`（六腿） | linux / macos / windows × x64 / arm64 | agent 单二进制，供 `install.sh` / `install.ps1` 一键安装分发；arm64 桌面的 agent 覆盖由此承担（暂无 arm64 桌面全量包） |
+          | `wingman-*-android-arm64.apk` | Android arm64 | wingman agent (gesture injection / screen capture / color & image matching / remote screenshots), installed on the target Android device |
+          | `wingman-agent-*` (six legs) | linux / macos / windows × x64 / arm64 | agent single binary for one-shot installation via `install.sh` / `install.ps1`; covers arm64 desktop agent support (no arm64 desktop full package yet) |
 
-          校验和见 `SHA256SUMS.txt`，逐包校验步骤见 `VERIFY.md`，构建元信息见 `BUILD_INFO.txt`。
+          Checksums: `SHA256SUMS.txt`. Per-package verification steps: `VERIFY.md`. Build metadata: `BUILD_INFO.txt`.
           EOF
 
-      # 守卫：拒绝把已发布的正式版替换成空 draft。2026-10-03 事故（run
-      # 37094346293）：对已发布的 v0.1.2 误 dispatch Release，softprops 以
-      # draft:true 重建 release——原 release 对象被删、tag 消失、后续 build
-      # 全部 checkout 404。已发布版的重发必须先显式删 release+tag（发布面
-      # 纪律同禁 force push）；中途回归重跑（既有 draft）不受影响——draft
-      # 无 tag ref，/releases/tags/ 查不到，照旧走 softprops 就地更新。
+      # Guard: refuse to replace an already-published release with an empty draft.
+      # 2026-10-03 incident (run 37094346293): Release was mistakenly dispatched
+      # against the published v0.1.2, and softprops rebuilt the release with
+      # draft:true — the original release object was deleted, the tag vanished, and
+      # all subsequent builds got checkout 404. Re-releasing a published version
+      # requires explicitly deleting the release + tag first (same release-surface
+      # discipline as the force-push ban); re-running mid-release with an existing
+      # draft is unaffected — a draft has no tag ref, /releases/tags/ can't see it,
+      # and softprops updates it in place as before.
       - name: Guard against replacing a published release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -170,18 +178,21 @@ jobs:
       version: ${{ needs.resolve-version.outputs.version }}
       release_tag: ${{ needs.resolve-version.outputs.tag }}
       ref: ${{ needs.resolve-version.outputs.ref }}
-      # fromJSON 转型是必需的，不是风格问题：callee 把 prerelease 声明为
-      # type: boolean，而 job outputs 一律是字符串（"true"/"false"）。GitHub 在
-      # 图构建期做类型校验，字符串直传 boolean 类型的 with: 会让整个 reusable
-      # job 被静默丢弃——run 里只剩 resolve-version/create-release，无
-      # check-run、无 annotation、内层 run 不创建，publish-release 随之 skipped
-      # 而整条 run 记 failure（37081668034 / 37085699901 复现）。fromJSON
-      # 把 outputs 字符串还原成真 boolean，job 正常创建。
+      # The fromJSON cast is required, not a style choice: the callee declares
+      # prerelease as type: boolean, but job outputs are always strings
+      # ("true"/"false"). GitHub type-checks at graph build time; passing a string
+      # straight into a boolean with: silently drops the entire reusable job — the
+      # run would only contain resolve-version/create-release, with no check-run,
+      # no annotation, the inner run never created, publish-release consequently
+      # skipped while the whole run records failure (reproduced in 37081668034 /
+      # 37085699901). fromJSON turns the outputs string back into a real boolean so
+      # the job is created normally.
       prerelease: ${{ fromJSON(needs.resolve-version.outputs.prerelease) }}
     secrets: inherit
 
-  # Agent 单二进制矩阵（linux/macos/windows × x64/arm64，与 nightly 同源）：
-  # 一键安装脚本的分发产物；arm64 桌面全量包暂无构建矩阵，arm64 覆盖由此承担
+  # Agent single-binary matrix (linux/macos/windows × x64/arm64, same source as
+  # nightly): distribution artifacts of the one-shot install scripts; no build
+  # matrix exists yet for arm64 desktop full packages, so this carries arm64 coverage
   build-agent:
     name: Agent Matrix
     needs: [resolve-version, create-release]
@@ -193,10 +204,12 @@ jobs:
       prerelease: ${{ fromJSON(needs.resolve-version.outputs.prerelease) }}
     secrets: inherit
 
-  # 全部平台构建成功后才发布：
-  # 1. 汇总三平台产物生成 SHA256SUMS.txt（含 APK）+ BUILD_INFO.txt + VERIFY.md
-  # 2. 将 draft release 正式发布（draft=false）
-  # 若任一平台构建失败，draft 保留在 Releases 页面便于排查，不会发布半成品
+  # Publish only after all platform builds succeed:
+  # 1. Aggregate the three platforms' artifacts into SHA256SUMS.txt (incl. APK)
+  #    + BUILD_INFO.txt + VERIFY.md
+  # 2. Publish the draft release (draft=false)
+  # If any platform build fails, the draft stays on the Releases page for
+  # triage; no half-finished release gets published
   publish-release:
     name: Publish Release
     needs: [resolve-version, build, build-agent]
@@ -227,16 +240,16 @@ jobs:
           } > "$GITHUB_WORKSPACE/BUILD_INFO.txt"
 
           {
-            echo "# 校验下载完整性（VERIFY）"
+            echo "# Verify download integrity (VERIFY)"
             echo
-            echo '下载 \`SHA256SUMS.txt\` 与目标包到同一目录后执行：'
+            echo 'Download \`SHA256SUMS.txt\` into the same directory as the target packages, then run:'
             echo
             echo '```bash'
             echo 'sha256sum -c SHA256SUMS.txt --ignore-missing'
             echo '```'
             echo
-            echo 'macOS 可用 \`shasum -a 256 -c SHA256SUMS.txt --ignore-missing\`；'
-            echo 'Windows PowerShell 可用 \`Get-FileHash\` 对照 SHA256SUMS.txt 中的值。'
+            echo 'On macOS use \`shasum -a 256 -c SHA256SUMS.txt --ignore-missing\`;'
+            echo 'on Windows PowerShell use \`Get-FileHash\` to compare against the values in SHA256SUMS.txt.'
           } > "$GITHUB_WORKSPACE/VERIFY.md"
 
       - name: Upload checksums & build info

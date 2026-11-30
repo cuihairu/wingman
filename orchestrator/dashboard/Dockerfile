@@ -1,6 +1,7 @@
 ARG NODE_IMAGE=node:22-alpine
-# nginx-unprivileged：以 nginx 用户（uid 101）运行，监听 8080（非特权端口）。
-# nginx.conf 同步改为 listen 8080，宿主端口映射保持 8080:8080 不变。
+# nginx-unprivileged: runs as the nginx user (uid 101) listening on 8080
+# (unprivileged port). nginx.conf was switched to listen 8080 in step; the
+# host port mapping stays 8080:8080.
 ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:alpine
 
 FROM ${NODE_IMAGE} AS build
@@ -10,7 +11,8 @@ ARG NPM_REGISTRY=
 RUN if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi
 
 COPY package.json pnpm-lock.yaml ./
-# corepack 对 registry.npmjs.org 偶发连不上（2026-11-11 部署连败），重试兜底
+# corepack occasionally cannot reach registry.npmjs.org (deployment failures
+# on 2026-11-11), so retry as a fallback
 RUN corepack enable && for i in 1 2 3; do \
       corepack prepare pnpm@9 --activate && break; \
       [ "$i" -lt 3 ] && sleep 10; \

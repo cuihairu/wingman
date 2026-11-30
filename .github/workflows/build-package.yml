@@ -31,18 +31,21 @@ permissions:
   packages: write
   contents: write
 
-# 顶层 env 于 2026-10-03 下沉到各 job 的 env：顶层（workflow 级）env 存在时，
-# 本 workflow 作为 workflow_call callee 被 release.yml 调用会导致 caller 侧
-# build job 静默 startup_failure（无 check-run、无 annotation、内层 run 不创建），
-# nightly.yml 调用却正常——GitHub 对 callee 顶层 env 在两类调用路径下行为
-# 不一致。job 级 env 的 github.* 求值与顶层等价（github.workspace/
-# repository_owner 同值），下沉是无行为差异的规避。
+# Top-level env was pushed down into each job's env on 2026-10-03: when a
+# top-level (workflow-level) env exists and this workflow is invoked as a
+# workflow_call callee by release.yml, the caller-side build jobs silently
+# startup_failure (no check-run, no annotation, inner run never created), while
+# nightly.yml's invocation works fine — GitHub behaves inconsistently for
+# callee top-level env across the two invocation paths. Job-level env evaluates
+# github.* identically to top-level (github.workspace /
+# repository_owner resolve to the same values), so sinking it down is a
+# behavior-neutral workaround.
 
 jobs:
   build-windows:
     name: Windows x64
     runs-on: windows-2022
-    # 原顶层 env 的完整下沉（含 GitHub Packages vcpkg 二进制缓存源）
+    # Full sink of the former top-level env (incl. the GitHub Packages vcpkg binary cache source)
     env:
       ACTIONS_NODE_VERSION: '24'
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -237,13 +240,14 @@ jobs:
           retention-days: 30
           overwrite: true
 
-      # Release 上传由末尾 publish-assets job 统一顺序执行（重试 + 大小校验，
-      # 消除三平台并发上传的竞态与单次网络抖动敏感）
+      # Release uploads happen sequentially at the end in the publish-assets job
+      # (retry + size verification, eliminating races between the three platforms'
+      # concurrent uploads and sensitivity to a single network hiccup)
 
   build-linux:
     name: Linux x64
     runs-on: ubuntu-latest
-    # 原顶层 env 下沉；VCPKG_BINARY_SOURCES 保持 job 级 "clear"（不用共享缓存）
+    # Sink of the former top-level env; VCPKG_BINARY_SOURCES stays job-level "clear" (no shared cache)
     env:
       ACTIONS_NODE_VERSION: '24'
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -396,7 +400,7 @@ jobs:
   build-macos:
     name: macOS x64
     runs-on: macos-15-intel
-    # 原顶层 env 下沉；VCPKG_BINARY_SOURCES 保持 job 级 "clear"（不用共享缓存）
+    # Sink of the former top-level env; VCPKG_BINARY_SOURCES stays job-level "clear" (no shared cache)
     env:
       ACTIONS_NODE_VERSION: '24'
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -541,13 +545,14 @@ jobs:
           retention-days: 30
           overwrite: true
 
-  # Android Agent（arm64，docs/android-agent-design.md §6）：Kotlin 壳 +
-  # NDK C++ 核心（vcpkg arm64-android 依赖，桌面同源）。debug APK 自动
-  # debug 签名，无需发布证书；iOS 因无签名证书不提供（docs/mobile-support-feasibility.md）。
+  # Android Agent (arm64, docs/android-agent-design.md §6): Kotlin shell +
+  # NDK C++ core (vcpkg arm64-android deps, same source as desktop). The debug
+  # APK is auto debug-signed, no release certificate needed; iOS is not provided
+  # due to missing signing certificate (docs/mobile-support-feasibility.md).
   build-android:
     name: Android arm64
     runs-on: ubuntu-latest
-    # 原顶层 env 下沉；VCPKG_BINARY_SOURCES 保持 job 级 "clear"（不用共享缓存）
+    # Sink of the former top-level env; VCPKG_BINARY_SOURCES stays job-level "clear" (no shared cache)
     env:
       ACTIONS_NODE_VERSION: '24'
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -601,19 +606,21 @@ jobs:
       - name: Prepare vcpkg cache
         run: mkdir -p "${{ env.VCPKG_DEFAULT_BINARY_CACHE }}"
 
-      # AGP 只自动安装默认 cmake 组件（3.22.1），非默认版本需显式预装
+      # AGP only auto-installs the default cmake component (3.22.1); non-default versions need explicit pre-install
       - name: Install SDK CMake 3.31.1
         run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "cmake;3.31.1" > /dev/null
 
-      # A3：JVM 单测（RestartPolicy/BootStartGate/WatchdogPolicy 可靠性纯逻辑）
-      # ——不依赖 NDK/vcpkg，先于 APK 构建执行；Kotlin 逻辑回归自此有 CI 门禁
-      # （此前 per-push CI 不编 Kotlin，只有 nightly assembleDebug 的编译检查）
+      # A3: JVM unit tests (pure reliability logic: RestartPolicy/BootStartGate/WatchdogPolicy)
+      # — no NDK/vcpkg dependency, runs before the APK build; Kotlin logic regressions
+      # get a CI gate from now on (per-push CI previously never compiled Kotlin; the
+      # only check was nightly assembleDebug's compile pass)
       - name: Android JVM unit tests
         working-directory: apps/android
         run: gradle :app:testDebugUnitTest --no-daemon
 
-      # NDK 工程消费 apps/android/cpp/vcpkg.json manifest（与桌面同构）：
-      # gradle → NDK CMake configure 时经 vcpkg toolchain 自动安装依赖
+      # The NDK project consumes the apps/android/cpp/vcpkg.json manifest (same shape
+      # as desktop): gradle → NDK CMake configure auto-installs deps via the vcpkg
+      # toolchain
       - name: Build Android APK
         working-directory: apps/android
         run: |
@@ -626,8 +633,8 @@ jobs:
             sleep 120
           done
 
-      # AGP 的 "error parsing CMake File API result" 只给结论不给现场，
-      # 失败时上传 .cxx（含 File API reply）供离线分析
+      # AGP's "error parsing CMake File API result" gives only the verdict, not the scene;
+      # on failure upload .cxx (containing the File API reply) for offline analysis
       - name: Collect CMake diagnostics on failure
         if: failure()
         run: |
@@ -660,16 +667,19 @@ jobs:
           retention-days: 30
           overwrite: true
 
-  # 统一 Release 发布：三平台构建全部成功后，顺序上传产物（gh release upload
-  # --clobber + 指数退避重试 + 远端大小校验）。替代原先各平台 job 里的并发
-  # softprops 上传——2026-09-17 一晚两次上传抖动（Windows Headers Timeout /
-  # macOS 网关 HTML 错误页），且超时会留下 release 上的半截资产。构建产物
-  # 经 artifacts 传递，release notes 仍由调用方统一写入（不携带 body）。
+  # Unified release publishing: after all platform builds succeed, upload artifacts
+  # sequentially (gh release upload --clobber + exponential-backoff retry + remote
+  # size verification). Replaces the concurrent softprops uploads that used to live
+  # in each platform job — two upload flaps in one night on 2026-09-17 (Windows
+  # Headers Timeout / macOS gateway HTML error page), and timeouts leave truncated
+  # assets on the release. Build products travel via artifacts; release notes are
+  # still written once by the caller (no body carried here).
   publish-assets:
     name: Publish Release Assets
     needs: [build-windows, build-linux, build-macos, build-android]
     runs-on: ubuntu-latest
-    # 原顶层 env 中作用于 JS actions 的部分（上传重试/大小校验逻辑保持原环境）
+    # The part of the former top-level env that affects JS actions (upload retry / size
+    # verification logic keeps the original environment)
     env:
       ACTIONS_NODE_VERSION: '24'
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -691,8 +701,8 @@ jobs:
           cd assets
           ls -la
 
-          # release 不存在时兜底创建（正常路径：nightly 滚动 tag 已存在 /
-          # release.yml create-release 已建 draft）
+          # Fallback creation when the release doesn't exist (normal path: the nightly
+          # rolling tag already exists / release.yml's create-release already made a draft)
           if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG does not exist, creating"
             create_args=(--title "$RELEASE_TAG")
@@ -717,8 +727,9 @@ jobs:
             return 1
           }
 
-          # draft release 不能按 tag 查（/releases/tags/<tag> 对未发布恒 404），
-          # 故先从 /releases 列表取 id（含 draft），再按 id 取资产大小。
+          # A draft release can't be looked up by tag (/releases/tags/<tag> is always
+          # 404 for unpublished ones), so fetch the id from the /releases list
+          # (drafts included) first, then get asset sizes by id.
           release_id() {
             gh api "repos/$GITHUB_REPOSITORY/releases" \
               --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id" | head -1
@@ -751,8 +762,10 @@ jobs:
                 exit 1
               fi
 
-              # 远端大小校验：上传 API 可能超时中断但留下半截资产（2026-09-17
-              # Windows 实例：31.6 MB 包只落了 3.65 MB），不校验会静默发布坏包
+              # Remote size verification: the upload API can time out mid-transfer and
+              # leave a truncated asset behind (2026-09-17 Windows instance: only 3.65 MB
+              # of a 31.6 MB package landed); without verification a broken package gets
+              # published silently
               remote_size=$(remote_size_of "$RELEASE_ID" "$f")
               if [ -n "$remote_size" ] && [ "$remote_size" -eq "$local_size" ]; then
                 echo "$f: $local_size bytes verified"

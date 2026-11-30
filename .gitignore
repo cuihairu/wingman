@@ -109,7 +109,7 @@ vcpkg-cache/
 .DS_Store
 Thumbs.db
 
-# Node 依赖/缓存兜底（各前端子目录已各自忽略；防止工具在仓库根误生成 node_modules 被误提交）
+# Node deps/cache fallback (each frontend subdirectory ignores its own; prevents tools from accidentally creating node_modules at repo root and committing it)
 node_modules/
 
 # Database
@@ -164,7 +164,7 @@ clients/
 /*.cmake
 
 # Test/coverage artifacts
-# *.gcov: gcov/gcovr 在错误工作目录（例如仓库根）运行时的散落文本产物
+# *.gcov: stray text artifacts from gcov/gcovr running in the wrong working directory (e.g. repo root)
 *.gcov
 coverage.zip
 coverage_ci/

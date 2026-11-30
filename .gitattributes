@@ -1,7 +1,7 @@
-# 默认：仓库内统一以 LF 存储，签出也用 LF（跨平台一致，消除 autocrlf 警告）。
+# Default: store everything as LF in the repo, check out as LF too (consistent across platforms, silences autocrlf warnings).
 * text=auto eol=lf
 
-# Windows 脚本保留 CRLF（部分工具/解释器要求）
+# Keep CRLF for Windows scripts (required by some tools/interpreters)
 *.bat   text eol=crlf
 *.cmd   text eol=crlf
 *.ps1   text eol=crlf
@@ -9,7 +9,7 @@
 *.vcxproj      text eol=crlf
 *.vcxproj.filters text eol=crlf
 
-# 源码 / 文本 — 显式 LF
+# Source / text — explicit LF
 *.cpp   text eol=lf
 *.hpp   text eol=lf
 *.h     text eol=lf
@@ -32,7 +32,7 @@
 *.html  text eol=lf
 *.sh    text eol=lf
 
-# 二进制 — 不做任何换行转换
+# Binary — no line-ending conversion
 *.png   binary
 *.jpg   binary
 *.jpeg  binary

@@ -1,28 +1,28 @@
--- Wingman Hello World 示例
--- 演示基本 API 使用
+-- Wingman Hello World example
+-- Demonstrates basic API usage
 
 local wingman = require("wingman")
 
 print("=== Wingman Hello World ===")
 
--- 获取屏幕尺寸
+-- Get screen size
 local width = wingman.screen.getScreenWidth()
 local height = wingman.screen.getScreenHeight()
-print(string.format("屏幕尺寸: %dx%d", width, height))
+print(string.format("Screen size: %dx%d", width, height))
 
--- 获取前台窗口标题
+-- Get foreground window title
 local hwnd = wingman.window.getForeground()
 if hwnd and hwnd ~= 0 then
     local title = wingman.window.getTitle(hwnd)
-    print(string.format("前台窗口: %s", title))
+    print(string.format("Foreground window: %s", title))
 end
 
--- 查找进程（返回数组：result[1]=PID或nil，result[2]=是否找到）
+-- Find a process (returns array: result[1]=PID or nil, result[2]=whether found)
 local result = wingman.process.find("chrome.exe")
 if result[2] then
-    print(string.format("Chrome 进程 PID: %d", result[1]))
+    print(string.format("Chrome process PID: %d", result[1]))
 else
-    print("Chrome 未运行")
+    print("Chrome is not running")
 end
 
-print("=== 完成 ===")
+print("=== Done ===")

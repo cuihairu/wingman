@@ -1,24 +1,31 @@
-# 部署工作流（wingman.cuihairu.site 演示环境，照 atlas deploy-docker.yml 同法）
+# Deployment workflow (wingman.cuihairu.site demo environment, same pattern as
+# atlas deploy-docker.yml)
 #
-# 链路：ci.yml 在 main 上全绿（门禁）→ 本工作流构建 server/dashboard 镜像推
-# GHCR（tag = sha-<full>，精确锚定本次部署）→ 部署机 runner（标签 wingman）
-# 拉镜像、起 deployments/docker/docker-compose.yml 栈 → 本机/线上两层验活 →
-# 失败自动回滚上一组镜像 tag 再报失败。
+# Chain: ci.yml is fully green on main (gate) → this workflow builds the
+# server/dashboard images and pushes them to GHCR (tag = sha-<full>, precisely
+# anchoring this deployment) → the deploy host runner (label wingman) pulls the
+# images and starts the deployments/docker/docker-compose.yml stack → two
+# health-check layers (local/public) → on failure, automatically roll back to
+# the previous image tags before reporting failure.
 #
-# 触发：
-#   workflow_run：CI 在 main 上跑成功即自动部署（「主分支绿才部署」的门禁本体，
-#     绿之外任何结论直接不开工）；
-#   workflow_dispatch：手动补部署，gate 会轮询 ci.yml 对该 SHA 的结论；
-#     drill_failure=true 时在部署全链成功后强制失败一次，专门演练回滚路径。
+# Triggers:
+#   workflow_run: auto-deploy when CI succeeds on main (the "deploy only when
+#     main is green" gate itself; any conclusion other than green does nothing);
+#   workflow_dispatch: manual deployment; the gate polls ci.yml's conclusion for
+#     that SHA; with drill_failure=true, force one failure after the full
+#     deployment succeeds, specifically to exercise the rollback path.
 #
-# 幂等与接管：
-#   - 同 tag 重复 compose up -d 无副作用；.env 只滚动镜像 tag，不覆盖其他变量；
-#   - wingman-net / wingman-data / wingman-scripts 以 external 引用，接管旧
-#     docker run 部署留下的同名资源（数据不丢）；旧容器在移除前记录镜像 ID，
-#     作为首次 compose 部署失败时的回滚锚点。
+# Idempotence and takeover:
+#   - Repeating compose up -d with the same tag has no side effects; .env only
+#     rotates the image tag and does not overwrite other variables;
+#   - wingman-net / wingman-data / wingman-scripts are referenced as external,
+#     taking over same-named resources left by old docker run deployments (no
+#     data loss); old containers have their image IDs recorded before removal
+#     as rollback anchors in case the first compose deployment fails.
 #
-# secrets（WINGMAN_JWT_SECRET / WINGMAN_ADMIN_PASSWORD / WINGMAN_DEMO_PASSWORD）
-# 经 step env 传给 compose 插值与 demo 账号步骤，不写进部署机 .env 落盘。
+# Secrets (WINGMAN_JWT_SECRET / WINGMAN_ADMIN_PASSWORD / WINGMAN_DEMO_PASSWORD)
+# reach compose interpolation and the demo account step via step env and are
+# never written to the deploy host's .env on disk.
 
 name: Deploy Server & Dashboard
 
@@ -30,16 +37,17 @@ on:
   workflow_dispatch:
     inputs:
       drill_failure:
-        description: '回滚演练：部署成功后强制失败触发回滚（验证回滚后站点恢复 200）'
+        description: 'Rollback drill: force a failure after deployment succeeds to trigger rollback (verify the site returns 200 afterward)'
         type: boolean
         default: false
 
 permissions:
   contents: read
   packages: write
-  actions: read   # gate 轮询 ci.yml 运行结论
+  actions: read   # gate polls ci.yml run conclusions
 
-# 同时只允许一个部署在跑：并发 up -d 会互相 --remove-orphans。
+# Only one deployment at a time: concurrent up -d runs would --remove-orphans
+# each other's containers.
 concurrency:
   group: deploy-wingman
   cancel-in-progress: false
@@ -50,7 +58,8 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
-  # CI 不绿时把部署 run 显式标红（否则全 skip 会显示成绿色 success，像是部署过）
+  # Mark the deployment run explicitly red when CI is not green (otherwise all
+  # skips would show as green success, as if a deployment had happened)
   gate-rejected:
     name: Gate — CI not green, deploy skipped
     if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success'
@@ -59,7 +68,7 @@ jobs:
     steps:
       - name: Report
         run: |
-          echo "CI for ${{ github.event.workflow_run.head_sha }} concluded: ${{ github.event.workflow_run.conclusion }} — 主分支不绿，不部署"
+          echo "CI for ${{ github.event.workflow_run.head_sha }} concluded: ${{ github.event.workflow_run.conclusion }} — main is not green, skipping deployment"
           exit 1
 
   gate:
@@ -79,13 +88,15 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            # workflow_run 触发时 CI 已 success（gate job 的 if 条件保证），
-            # 直接开工，不再轮询（2026-10-03 事故：GitHub API 返回带空格的
-            # "status": "..."，下方 grep 无空格模式永远解析失败，gate 死循环
-            # 50 分钟，deploy-wingman 并发组被占导致后续 run 全排队）
+            # On workflow_run, CI has already succeeded (guaranteed by this job's
+            # if condition), so start immediately without polling (2026-10-03
+            # incident: the GitHub API returned "status": "..." with spaces, the
+            # space-free grep pattern below never parsed, the gate looped for
+            # 50 minutes, and the deploy-wingman concurrency group being held
+            # queued up all subsequent runs)
             sha="${{ github.event.workflow_run.head_sha }}"
             echo "sha=$sha" >> "$GITHUB_OUTPUT"
-            echo "workflow_run: CI concluded success for $sha — 直接开工"
+            echo "workflow_run: CI concluded success for $sha — starting immediately"
             exit 0
           fi
           sha="${{ github.sha }}"
@@ -104,7 +115,7 @@ jobs:
                 echo "ci.yml green for $sha"
                 exit 0
               fi
-              echo "ci.yml $concl for $sha — 主分支不绿，不部署" >&2
+              echo "ci.yml $concl for $sha — main is not green, skipping deployment" >&2
               exit 1
             else
               echo "ci.yml $status ..."
@@ -144,7 +155,8 @@ jobs:
           context: ./orchestrator/server
           file: ./orchestrator/server/Dockerfile
           push: true
-          # sha-<full> 供 compose 精确引用（回滚 = 滚回上一组 sha tag）；latest 给人看
+          # sha-<full> is what compose references precisely (rollback = rotate back
+          # to the previous sha tags); latest is for humans
           tags: |
             ${{ env.REGISTRY }}/${{ github.repository_owner }}/wingman-server:sha-${{ needs.gate.outputs.sha }}
             ${{ env.REGISTRY }}/${{ github.repository_owner }}/wingman-server:latest
@@ -175,8 +187,9 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
-        # 镜像内执行 pnpm install + pnpm build，lockfile 变化时 Docker 层缓存
-        # 全部失效，自托管 runner 网络慢时可能超过 15 分钟
+        # pnpm install + pnpm build run inside the image; any lockfile change
+        # invalidates every Docker layer cache, which can exceed 15 minutes when
+        # the self-hosted runner's network is slow
         timeout-minutes: 45
         uses: docker/build-push-action@v7.4.0
         with:
@@ -189,15 +202,19 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # 截图镜像（alpine + chromium + CJK 字体，~1GB 未压缩）：mcr playwright 2.5GB
-  # 在部署机带宽下拉不完，自建后 push GHCR，部署步秒拉。Dockerfile 变更才重建，
-  # 层缓存命中时秒过。
+  # Screenshot image (alpine + chromium + CJK fonts, ~1GB uncompressed): the mcr
+  # playwright 2.5GB image cannot finish downloading within the deploy host's
+  # bandwidth, so we build our own and push it to GHCR for second-level pulls in
+  # the deploy step. Rebuilt only when the Dockerfile changes; layer cache hits
+  # make it nearly instant.
   build-screenshot:
     name: Build screenshot image
     needs: gate
     runs-on: [self-hosted, wingman]
-    # TUNA 冷缓存拉 chromium+fonts 实测 35-50min（30min 会超时被取消，
-    # run 级 conclusion 连带 cancelled；部署 job 不依赖本镜像故不影响上线）
+    # Pulling chromium+fonts through TUNA with a cold cache measured 35-50min
+    # (30min would time out and cancel the job, dragging the run-level
+    # conclusion to cancelled; the deploy job does not depend on this image, so
+    # go-live is unaffected)
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -218,13 +235,14 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
-        # alpine apk 拉包慢时可能超 10 分钟，给 30 分钟余量
+        # Slow alpine apk package fetches can exceed 10 minutes; 30 minutes of headroom
         timeout-minutes: 30
         uses: docker/build-push-action@v7.4.0
         with:
           context: ./deployments/docker/screenshot
           push: true
-          # tag 含版本 pin，升级 chromium/alpine 时同步改截图步的 shot_img
+          # Tag carries a version pin; update the screenshot step's shot_img when
+          # upgrading chromium/alpine
           tags: |
             ${{ env.REGISTRY }}/${{ github.repository_owner }}/wingman-screenshot:chromium131-alpine3.20
             ${{ env.REGISTRY }}/${{ github.repository_owner }}/wingman-screenshot:latest
@@ -234,11 +252,13 @@ jobs:
   deploy:
     name: Deploy compose stack
     needs: [gate, build-server, build-dashboard, build-screenshot]
-    # 截图镜像构建失败不阻塞部署（部署内截图步本身也是 warning 降级）：
-    # 只要门禁与两个业务镜像绿就照常部署
+    # Screenshot image build failure does not block deployment (the screenshot
+    # step inside deploy itself degrades to warning): deploy proceeds as long as
+    # the gate and the two business images are green
     if: ${{ !cancelled() && needs.gate.result == 'success' && needs.build-server.result == 'success' && needs.build-dashboard.result == 'success' }}
     runs-on: [self-hosted, wingman]
-    # 截图镜像走 GHCR（本机秒拉），无需为大镜像下载留余量
+    # The screenshot image comes from GHCR (pulled in seconds locally); no headroom
+    # needed for large image downloads
     timeout-minutes: 60
     env:
       DEPLOY_DIR: /data/deploy/wingman
@@ -258,7 +278,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # ── 部署目录与 .env（记录上一组 tag，供失败回滚） ─────────────
+      # ── Deploy directory and .env (records the previous tag set for failure rollback) ─────────────
       - name: Prepare deploy directory
         timeout-minutes: 3
         run: |
@@ -275,30 +295,35 @@ jobs:
           if [ -f "$DEPLOY_DIR/.env" ]; then
             prev_tag="$(grep '^WINGMAN_TAG=' "$DEPLOY_DIR/.env" | tail -1 | cut -d= -f2- || true)"
           fi
-          # 回滚锚只认 GHCR 上真实可 pull 的 sha-* 新契约 tag。rollback-legacy /
-          # rollback 是回滚段写的本地别名（旧 root 镜像 listen 80），拿它当回滚
-          # 目标会 pull not found 且按新契约映射 8080:8080（旧镜像 listen 80）→
-          # 站点 502（2026-10-03 事故根因）
+          # The rollback anchor only accepts sha-* tags of the new contract that can
+          # actually be pulled from GHCR. rollback-legacy / rollback are local aliases
+          # written by the rollback section (old root image listens on 80); using one
+          # as a rollback target would fail with pull not found, and under the new
+          # contract it would map 8080:8080 (the old image listens on 80) → site 502
+          # (root cause of the 2026-10-03 incident)
           case "$prev_tag" in
             sha-*) ;;
             *)   prev_tag="" ;;
           esac
           echo "PREV_TAG=$prev_tag" >> "$GITHUB_ENV"
 
-          # .env 只放镜像 tag/owner；secrets 由各 step 的进程环境传入 compose 插值
+          # .env holds only the image tag/owner; secrets reach compose interpolation
+          # through each step's process environment
           if [ ! -f "$DEPLOY_DIR/.env" ]; then
             printf 'GHCR_OWNER=%s\nWINGMAN_TAG=%s\n' "$IMAGE_OWNER" "$DEPLOY_TAG" > "$DEPLOY_DIR/.env"
           else
-            # WINGMAN_DASHBOARD_TARGET 只在回滚到旧 root 镜像（listen 80）时由
-            # 回滚段写入；新 compose 部署必须清掉，否则宿主 8080 会映射到新的
-            # nginx-unprivileged 镜像的错误容器端口 80，health 必败
+            # WINGMAN_DASHBOARD_TARGET is only written by the rollback section when
+            # rolling back to the old root image (listens on 80); a fresh compose
+            # deployment must remove it, otherwise host 8080 would map to the wrong
+            # container port 80 of the new nginx-unprivileged image and health
+            # checks would always fail
             sed -i '/^GHCR_OWNER=/d;/^WINGMAN_TAG=/d;/^WINGMAN_DASHBOARD_TARGET=/d' "$DEPLOY_DIR/.env"
             printf 'GHCR_OWNER=%s\nWINGMAN_TAG=%s\n' "$IMAGE_OWNER" "$DEPLOY_TAG" >> "$DEPLOY_DIR/.env"
           fi
           echo "--- $DEPLOY_DIR/.env ---"
           cat "$DEPLOY_DIR/.env"
 
-      # ── 网络与卷（external 引用，接管旧 docker run 时代的同名资源） ──
+      # ── Network and volumes (external references, taking over same-named resources from the old docker run era) ──
       - name: Prepare docker resources & take over legacy containers
         timeout-minutes: 5
         run: |
@@ -307,8 +332,9 @@ jobs:
           docker volume create wingman-data >/dev/null
           docker volume create wingman-scripts >/dev/null
 
-          # 旧 docker run 容器与 compose 的 container_name 同名冲突：非本项目
-          # 接管的先记录镜像 ID（首次部署失败时的回滚锚点）再移除
+          # Old docker run containers collide with compose's container_name: ones not
+          # managed by this project get their image ID recorded first (rollback anchor
+          # if the first deployment fails) and are then removed
           prev_server_img=""
           prev_dash_img=""
           for c in wingman-server wingman-dashboard; do
@@ -328,15 +354,16 @@ jobs:
           echo "PREV_SERVER_IMAGE=$prev_server_img" >> "$GITHUB_ENV"
           echo "PREV_DASHBOARD_IMAGE=$prev_dash_img" >> "$GITHUB_ENV"
 
-          # 镜像内以 uid 10001 跑：存量卷是旧 root 容器写的 root 属主，迁移之
-          # （幂等；全新空卷首次挂载会继承镜像属主，此处 chown 为无害空操作）
+          # The image runs as uid 10001: existing volumes are root-owned from the old
+          # root containers, so migrate them (idempotent; a brand-new empty volume
+          # inherits the image's owner on first mount, making this chown a harmless no-op)
           docker run --rm -v wingman-data:/d -v wingman-scripts:/s alpine:latest \
             sh -c 'chown -R 10001:10001 /d /s'
 
       - name: Pull images
         timeout-minutes: 10
         env:
-          # compose 即使对 pull 也做全文件插值，占位值即可（不进容器）
+          # compose interpolates the whole file even for pull; placeholder values suffice (never enter containers)
           WINGMAN_JWT_SECRET: x
           WINGMAN_ADMIN_PASSWORD: x
         run: |
@@ -350,31 +377,33 @@ jobs:
           WINGMAN_ADMIN_PASSWORD: ${{ secrets.WINGMAN_ADMIN_PASSWORD }}
         run: |
           set -euo pipefail
-          # up -d 对同 tag 重复执行即幂等：镜像未变则原样不动，变了才重建
+          # up -d is idempotent when repeated with the same tag: unchanged images stay as-is, changed ones get recreated
           docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" \
             up -d --remove-orphans
           docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" ps
 
-      # ── 验活第 1 层：部署机本机端口 ─────────────────────────────
+      # ── Health check layer 1: deploy host local ports ─────────────────────────────
       - name: Wait for health (local)
         timeout-minutes: 8
         run: |
           set -euo pipefail
-          # 端口从 .env 读（运维可能改过），缺省与 compose 默认一致
+          # Ports read from .env (ops may have changed them); defaults match compose defaults
           read_env() { grep -E "^$1=" "$DEPLOY_DIR/.env" | tail -1 | cut -d= -f2 || true; }
           dash_port="$(read_env WINGMAN_DASHBOARD_PORT)"; dash_port="${dash_port:-8080}"
           http_port="$(read_env WINGMAN_HTTP_PORT)"; http_port="${http_port:-9527}"
           for i in $(seq 1 40); do
             ok=1
-            # dashboard SPA 首页
+            # dashboard SPA homepage
             curl -fsS -o /dev/null --max-time 3 "http://127.0.0.1:$dash_port/" || ok=0
-            # 经 dashboard 同源反代的 API：GET /api/v1/status 无 token 应答 401。
-            # 不用 POST /auth/login 做探测——login 有按 IP 的 5 次/15 分钟限流
-            #（成功也不清计数），CI 反复部署会把自己限进去并连累同 IP 的真实用户
+            # API behind the dashboard's same-origin reverse proxy: GET /api/v1/status
+            # answers 401 without a token. Do not probe with POST /auth/login — login
+            # is rate-limited per IP at 5 per 15 minutes (successes don't reset the
+            # counter), so repeated CI deployments would rate-limit themselves and
+            # take down real users on the same IP
             code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 \
               "http://127.0.0.1:$dash_port/api/v1/status" || echo 000)"
             case "$code" in 502|503|000) ok=0 ;; esac
-            # server 直连（宿主 nginx / 调试用端口）
+            # server direct (host nginx / debug port)
             curl -fsS -o /dev/null --max-time 3 "http://127.0.0.1:$http_port/swagger/index.html" || ok=0
             if [ "$ok" = 1 ]; then
               echo "stack healthy after $i probes"
@@ -389,7 +418,7 @@ jobs:
             sleep 10
           done
 
-      # ── 验活第 2 层：线上域名（Cloudflare 隧道 → 宿主 nginx → dashboard） ──
+      # ── Health check layer 2: public domain (Cloudflare tunnel → host nginx → dashboard) ──
       - name: Verify online (https://wingman.cuihairu.site)
         timeout-minutes: 5
         run: |
@@ -397,7 +426,7 @@ jobs:
           echo "--- homepage ---"
           curl -fsS --retry 8 --retry-delay 3 --retry-all-errors -o /dev/null \
             -w 'HTTP %{http_code} in %{time_total}s\n' https://wingman.cuihairu.site/
-          echo "--- API endpoint through the tunnel (GET /api/v1/status, 无 token 预期 401) ---"
+          echo "--- API endpoint through the tunnel (GET /api/v1/status, expect 401 without a token) ---"
           code="$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors \
             --max-time 10 https://wingman.cuihairu.site/api/v1/status)"
           case "$code" in
@@ -405,7 +434,7 @@ jobs:
             *) echo "::error::unexpected API HTTP $code through tunnel"; exit 1 ;;
           esac
 
-      # ── 演示账号（demo/viewer，幂等；README 公开的演示入口） ─────
+      # ── Demo account (demo/viewer, idempotent; the demo entry point published in the README) ─────
       - name: Ensure demo account (idempotent)
         timeout-minutes: 5
         env:
@@ -415,18 +444,18 @@ jobs:
           set -euo pipefail
           read_env() { grep -E "^$1=" "$DEPLOY_DIR/.env" | tail -1 | cut -d= -f2 || true; }
           dash_port="$(read_env WINGMAN_DASHBOARD_PORT)"; dash_port="${dash_port:-8080}"
-          base="http://127.0.0.1:$dash_port"   # 走 dashboard 同源代理，与线上同链路
+          base="http://127.0.0.1:$dash_port"   # via the dashboard same-origin proxy, same path as production
           [ -n "$WINGMAN_ADMIN_PASSWORD" ] || { echo "::error::WINGMAN_ADMIN_PASSWORD secret is not set"; exit 1; }
           [ -n "$WINGMAN_DEMO_PASSWORD" ] || { echo "::error::WINGMAN_DEMO_PASSWORD secret is not set"; exit 1; }
 
-          # admin 登录取 token（响应：{"success":true,"token":"...","user":{...}}）
+          # Admin login for a token (response: {"success":true,"token":"...","user":{...}})
           login_body="$(printf '{"username":"admin","password":"%s"}' "$WINGMAN_ADMIN_PASSWORD" \
             | curl -fsS -X POST "$base/api/v1/auth/login" -H 'Content-Type: application/json' --data @- || true)"
           token="$(printf '%s' "$login_body" | grep -o '"token":"[^"]*"' | head -1 | cut -d'"' -f4 || true)"
           [ -n "$token" ] || { echo "::error::admin login failed: $login_body"; exit 1; }
           auth=(-H "Authorization: Bearer $token" -H 'Content-Type: application/json')
 
-          # keyword=demo 过滤后列表里实际只有 demo 一个用户，取首个 id 足够
+          # After keyword=demo filtering the list actually contains only the demo user; the first id is enough
           list="$(curl -fsS "${auth[@]}" "$base/api/admin/users?keyword=demo&page=1&size=20" || true)"
           if printf '%s' "$list" | grep -q '"username":"demo"'; then
             demo_id="$(printf '%s' "$list" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2 || true)"
@@ -441,7 +470,7 @@ jobs:
               | curl -fsS -X POST "$base/api/admin/users" "${auth[@]}" --data @- | head -c 200; echo
           fi
 
-          # 验证 demo 能从线上域名登录（README 口径的入口）
+          # Verify demo can log in from the public domain (the README-documented entry)
           sleep 1
           demo_code="$(printf '{"username":"demo","password":"%s"}' "$WINGMAN_DEMO_PASSWORD" \
             | curl -s -o "$RUNNER_TEMP/demo-login.json" -w '%{http_code}' --max-time 10 \
@@ -456,20 +485,23 @@ jobs:
           fi
           rm -f "$RUNNER_TEMP/demo-login.json"
 
-      # ── 部署记录：线上验证截图（尽力而为，不因截图工具失败回滚服务） ──
-      # 截图工具三轮换代（2026-10-03，选型详见 Dockerfile 注释）：
-      #   chromedp/headless-shell 内核 7.0 上 zygote 崩溃（about:blank 都挂死）→
-      #   mcr playwright 2.5GB 部署机带宽 1500s 拉不完 → 自建 alpine+chromium
-      #   由 build-screenshot job 推 GHCR，本步秒拉。完整 chromium 必须
-      #   --headless（非 headless-shell），root 跑容器要 --no-sandbox。
-      # 截图失败只降级为 warning：线上探测已通过，部署保持绿，仅缺 artifact。
+      # ── Deployment record: live-site screenshot (best effort; the service is not rolled back over a screenshot tool failure) ──
+      # Three screenshot tool generations (2026-10-03; selection details in the
+      # Dockerfile comments):
+      #   chromedp/headless-shell crashed in zygote on kernel 7.0 (even about:blank hung) →
+      #   mcr playwright 2.5GB could not finish downloading within the deploy host's
+      #   bandwidth in 1500s → self-built alpine+chromium pushed to GHCR by the
+      #   build-screenshot job, pulled in seconds by this step. Full chromium needs
+      #   --headless (not headless-shell); running the container as root needs --no-sandbox.
+      # Screenshot failure only degrades to warning: the live probe already passed,
+      # the deployment stays green, only the artifact is missing.
       - name: Screenshot the live site
         timeout-minutes: 15
         run: |
           mkdir -p "$DEPLOY_DIR/records"
           shot_img=ghcr.io/$IMAGE_OWNER/wingman-screenshot:chromium131-alpine3.20
           if ! timeout 300 docker pull "$shot_img"; then
-            echo "::warning::screenshot image pull failed — 线上探测已通过，仅缺截图 artifact"
+            echo "::warning::screenshot image pull failed — live probe already passed, only the screenshot artifact is missing"
             exit 0
           fi
           for i in 1 2 3; do
@@ -486,7 +518,7 @@ jobs:
             echo "screenshot attempt $i failed; retrying in 10s"
             sleep 10
           done
-          echo "::warning::screenshot failed after 3 attempts — 线上探测已通过，部署保持绿，仅缺截图 artifact"
+          echo "::warning::screenshot failed after 3 attempts — live probe already passed, deployment stays green, only the screenshot artifact is missing"
 
       - name: Upload screenshot
         if: always()
@@ -498,15 +530,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-      # ── 回滚演练：部署全链成功后强制失败，让下面的 Rollback 真跑一遍 ─────
-      # 截图/演示账号等步骤都已通过，演练不破坏数据（回滚只换镜像 tag，卷不动）
+      # ── Rollback drill: force a failure after the full deployment succeeds so the Rollback below actually runs ─────
+      # Screenshot/demo account steps have all passed by then; the drill does not
+      # damage data (rollback only swaps image tags, volumes untouched)
       - name: Drill — force failure to exercise rollback
         if: inputs.drill_failure == true
         run: |
-          echo "::error::rollback drill requested — 部署已成功，现强制失败以触发回滚演练"
+          echo "::error::rollback drill requested — deployment succeeded, now failing on purpose to trigger the rollback drill"
           exit 1
 
-      # ── 失败自动回滚：滚回上一组镜像 tag 重新 up 并验活 ────────────
+      # ── Automatic rollback on failure: rotate back to the previous image tags, up again and re-verify ────────────
       - name: Rollback to previous images
         if: failure()
         timeout-minutes: 10
@@ -516,16 +549,18 @@ jobs:
         run: |
           set -uo pipefail
           if [ -n "${PREV_TAG:-}" ]; then
-            echo "回滚到上一组镜像 tag：${PREV_TAG}"
+            echo "rolling back to previous image tags: ${PREV_TAG}"
             sed -i '/^WINGMAN_TAG=/d;/^WINGMAN_DASHBOARD_TARGET=/d' "$DEPLOY_DIR/.env"
             printf 'WINGMAN_TAG=%s\n' "$PREV_TAG" >> "$DEPLOY_DIR/.env"
             docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" pull || true
           elif [ -n "${PREV_SERVER_IMAGE:-}" ] || [ -n "${PREV_DASHBOARD_IMAGE:-}" ]; then
-            # 首次 compose 部署失败：滚回被接管的旧 docker run 镜像。
-            # 旧 dashboard 镜像 listen 80（非 8080），容器侧端口随回滚一起改。
-            echo "首次 compose 部署失败：回滚到部署前的旧容器镜像"
-            # 别名叫 rollback-legacy：prepare 只认 sha-* 当回滚锚，本地别名
-            # 不会被下一轮部署误当成可 pull 的回滚目标
+            # First compose deployment failed: roll back to the old docker run images
+            # that were taken over. The old dashboard image listens on 80 (not 8080),
+            # so the container-side port changes along with the rollback.
+            echo "first compose deployment failed: rolling back to the pre-deployment legacy container images"
+            # Aliased rollback-legacy: prepare only accepts sha-* as rollback anchors,
+            # so the local alias won't be mistaken by the next deployment for a
+            # pullable rollback target
             [ -n "${PREV_SERVER_IMAGE:-}" ] && docker tag "$PREV_SERVER_IMAGE" \
               "ghcr.io/$IMAGE_OWNER/wingman-server:rollback-legacy"
             [ -n "${PREV_DASHBOARD_IMAGE:-}" ] && docker tag "$PREV_DASHBOARD_IMAGE" \
@@ -533,10 +568,10 @@ jobs:
             sed -i '/^WINGMAN_TAG=/d;/^WINGMAN_DASHBOARD_TARGET=/d' "$DEPLOY_DIR/.env"
             printf 'WINGMAN_TAG=rollback-legacy\nWINGMAN_DASHBOARD_TARGET=80\n' >> "$DEPLOY_DIR/.env"
           else
-            echo "没有可回滚的旧镜像（全新环境）——保持现状并报告失败。" >&2
+            echo "no previous image to roll back to (fresh environment) — keeping current state and reporting failure." >&2
             exit 1
           fi
-          # rollback tag 只在本地存在，不能再 pull；直接 up
+          # The rollback tag exists only locally and cannot be pulled again; up directly
           docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" \
             up -d --remove-orphans || true
           docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" ps || true
@@ -547,10 +582,10 @@ jobs:
               "http://127.0.0.1:$dash_port/api/v1/status" || echo 000)"
             case "$code" in
               502|503|000) sleep 6 ;;
-              *) echo "回滚完成，旧版本恢复（部署仍按失败报告）。"; exit 1 ;;
+              *) echo "rollback finished, previous version restored (deployment still reported as failed)."; exit 1 ;;
             esac
           done
-          echo "回滚后仍未通过健康检查——需要人工介入。" >&2
+          echo "health checks still failing after rollback — manual intervention required." >&2
           docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" logs --tail 80 || true
           exit 1
 
@@ -559,18 +594,19 @@ jobs:
         timeout-minutes: 3
         run: |
           {
-            echo "### Wingman 部署记录"
+            echo "### Wingman deployment record"
             echo
-            echo "- 部署 run：<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}>"
-            echo "- 提交：\`${{ needs.gate.outputs.sha }}\`"
-            echo "- 镜像标签：\`${DEPLOY_TAG}\`（回滚目标：\`${PREV_TAG:-${PREV_SERVER_IMAGE:+rollback-legacy}}\`）"
-            echo "- 部署目录：\`$DEPLOY_DIR\`"
-            echo "- 站点：<https://wingman.cuihairu.site/>（线上验证截图见 artifact \`deploy-screenshot\`）"
-            echo "- 演示账号：demo（viewer 只读，幂等同步，经线上域名验证登录）"
-            echo "- 结论：${{ job.status }}"
+            echo "- Deploy run: <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}>"
+            echo "- Commit: \`${{ needs.gate.outputs.sha }}\`"
+            echo "- Image tag: \`${DEPLOY_TAG}\` (rollback target: \`${PREV_TAG:-${PREV_SERVER_IMAGE:+rollback-legacy}}\`)"
+            echo "- Deploy directory: \`$DEPLOY_DIR\`"
+            echo "- Site: <https://wingman.cuihairu.site/> (live verification screenshot in artifact \`deploy-screenshot\`)"
+            echo "- Demo account: demo (viewer read-only, idempotent sync, login verified through the public domain)"
+            echo "- Result: ${{ job.status }}"
             echo
             echo '```'
-            # compose 插值要求 secrets 变量存在；summary 只读状态，用占位值即可
+            # compose interpolation requires the secrets variables to exist; the summary only
+            # reads status, so placeholder values suffice
             WINGMAN_JWT_SECRET=x WINGMAN_ADMIN_PASSWORD=x \
               docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" \
               ps --format '{{.Name}}\t{{.Image}}\t{{.Status}}' 2>/dev/null || true

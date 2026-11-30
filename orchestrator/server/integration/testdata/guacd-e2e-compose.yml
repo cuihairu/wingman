@@ -1,46 +1,55 @@
-# Guacamole e2e 链路测试的本地容器栈（仅测试用，勿用于生产）。
+# Local container stack for the Guacamole e2e path tests (test use only, do not use in production).
 #
-#   scripts/verify-guacd-e2e.sh up      # 拉起 + 等就绪
-#   scripts/verify-guacd-e2e.sh test    # 跑三协议链路用例
-#   scripts/verify-guacd-e2e.sh down    # 拆栈
+#   scripts/verify-guacd-e2e.sh up      # start + wait for readiness
+#   scripts/verify-guacd-e2e.sh test    # run the three-protocol path cases
+#   scripts/verify-guacd-e2e.sh down    # tear the stack down
 #
-# 全部 network_mode: host：guacd(4822) / sshd(2222) / vnc(5901) / xrdp(3389)
-# 直接监听宿主回环，agent 注册表以 127.0.0.1 作为目标 IP。
+# All services use network_mode: host: guacd(4822) / sshd(2222) / vnc(5901) /
+# xrdp(3389) listen on the host loopback directly, and the agent registry
+# uses 127.0.0.1 as the target IP.
 #
-# 镜像策略（供应链治理）：guacd 仍为运行时拉取的官方镜像，**钉 digest**（不只
-# 是 tag）——三条目标端点上游曾用 `latest`，任何一次重建都会静默换掉镜像内容，
-# e2e 会在无人改代码的情况下变红。sshd/vnc/xrdp 三个目标端点已改为**仓内
-# Dockerfile 自建**（Dockerfile.sshd/.vnc/.xrdp，替代 linuxserver/accetto/
-# danielguerra 三个第三方镜像）：其外部依赖收敛到 Dockerfile 的 FROM，
-# 均固定官方基础镜像 tag + digest，同样满足「镜像变了必须显式、可评审」。
-# guacd digest 更新方式不变：改 tag → 跑 `docker manifest inspect -v <image>`
-# 取 Descriptor.digest（多架构取 index digest）→ 一并改这里。
+# Image policy (supply chain governance): guacd remains an officially pulled
+# image, **pinned by digest** (not just tag) - the three target endpoints
+# once used upstream `latest`, and any rebuild would silently swap the image
+# content, turning e2e red with no code change. The sshd/vnc/xrdp target
+# endpoints have moved to **in-repo Dockerfile builds** (Dockerfile.sshd/
+# .vnc/.xrdp, replacing the linuxserver/accetto/danielguerra third-party
+# images): their external dependencies collapse into the Dockerfile FROM,
+# each pinning an official base image tag + digest, equally satisfying
+# "an image change must be explicit and reviewable".
+# The guacd digest update procedure is unchanged: change the tag, run
+# `docker manifest inspect -v <image>` to get Descriptor.digest (use the
+# index digest for multi-arch), then update it here too.
 services:
   guacd:
-    # 锁定 1.5.5：官方 1.6.0（含 2026-02 latest 重建）RDP 双崩溃——
-    # guac_audio_assign_encoder 空指针（编码器未链接）与 guac_user_supports_webp
-    # 空指针（display 重构竞态），均无客户端侧规避参数；网关已对 1.5.5 显式
-    # disable-audio 规避其音频路径崩溃（见 handlers/guacamole.go guacParamTable）。
-    # digest 2026-09-25 实测取得。
+    # Pinned to 1.5.5: official 1.6.0 (including the 2026-02 latest rebuild)
+    # has two RDP crashes - a guac_audio_assign_encoder null pointer (encoder
+    # not linked) and a guac_user_supports_webp null pointer (display refactor
+    # race), neither with a client-side avoidance parameter; the gateway now
+    # explicitly disable-audio's 1.5.5 to dodge its audio path crash
+    # (see handlers/guacamole.go guacParamTable).
+    # Digest obtained empirically on 2026-09-25.
     image: guacamole/guacd:1.5.5@sha256:38232cae271361ef53db46faf5c49fe64049a1320a05b82c597425b69d6ce77e
     container_name: wg-e2e-guacd
     network_mode: host
     environment:
       GUACD_LOG_LEVEL: info
     healthcheck:
-      # guacd 无 HTTP 面，唯一探针是「4822 端口可连」。用 bash 内建 /dev/tcp
-      # ——镜像内无 curl/nc，不能依赖它们。
+      # guacd has no HTTP surface; the only probe is "port 4822 connectable".
+      # Uses bash's builtin /dev/tcp - the image has no curl/nc to rely on.
       test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/127.0.0.1/4822' || exit 1"]
       interval: 3s
       timeout: 3s
-      # 启动探测给足余量：guacd 起来即可连，但冷启动要拉解压层
+      # Generous startup margin: guacd is connectable once up, but a cold start has to pull and unpack layers
       retries: 20
       start_period: 5s
 
   sshd:
-    # 自建镜像：debian:bookworm-slim + openssh-server（供应链治理，替代
-    # lscr.io/linuxserver/openssh-server；基础镜像钉官方 digest，见 Dockerfile.sshd）。
-    # 凭据 test/test 固化在镜像内；首次 up 会触发仓内构建。
+    # Self-built image: debian:bookworm-slim + openssh-server (supply chain
+    # governance, replaces lscr.io/linuxserver/openssh-server; base image
+    # pinned to the official digest, see Dockerfile.sshd).
+    # Credentials test/test are baked into the image; the first `up` triggers
+    # the in-repo build.
     build:
       context: .
       dockerfile: Dockerfile.sshd
@@ -48,12 +57,12 @@ services:
     container_name: wg-e2e-sshd
     network_mode: host
     environment:
-      # 固定 locale/timezone：时区会进登录 shell 的 motd 与时区数据，
-      # 跨时区跑出来的输出不可比
+      # Pin locale/timezone: timezone data ends up in the login shell's motd,
+      # and output produced across timezones is not comparable
       TZ: Asia/Shanghai
     healthcheck:
-      # 自建镜像的 sshd_config.d/e2e.conf 已固定 Port 2222（避开宿主 22），
-      # 故探 2222。
+      # The self-built image's sshd_config.d/e2e.conf pins Port 2222
+      # (avoiding the host's 22), hence probing 2222.
       test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/127.0.0.1/2222' || exit 1"]
       interval: 3s
       timeout: 3s
@@ -61,9 +70,11 @@ services:
       start_period: 3s
 
   vnc:
-    # 自建镜像：ubuntu 24.04 官方基础镜像 + TigerVNC + xfce（供应链治理，替代
-    # accetto/ubuntu-vnc-xfce-g3；基础镜像钉官方 digest，见 Dockerfile.vnc）。
-    # 用例断言首帧 drawing，需真实桌面，故不能精简成空壳端口。
+    # Self-built image: official ubuntu 24.04 base + TigerVNC + xfce (supply
+    # chain governance, replaces accetto/ubuntu-vnc-xfce-g3; base image pinned
+    # to the official digest, see Dockerfile.vnc).
+    # Cases assert a first-frame drawing, so a real desktop is required - it
+    # cannot be trimmed down to an empty port shell.
     build:
       context: .
       dockerfile: Dockerfile.vnc
@@ -73,17 +84,18 @@ services:
     environment:
       VNC_PW: headless
     healthcheck:
-      # ubuntu 官方基础镜像自带 bash，探针沿用 /dev/tcp（不引入 curl/nc 依赖）
+      # The official ubuntu base image ships bash, so the probe keeps /dev/tcp (no curl/nc dependency introduced)
       test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/127.0.0.1/5901' || exit 1"]
       interval: 5s
       timeout: 4s
-      # VNC + xfce 首启要建 session，实测比 sshd 慢不少
+      # First VNC + xfce start has to build a session; empirically much slower than sshd
       retries: 30
       start_period: 10s
 
   xrdp:
-    # 自建镜像：ubuntu 24.04 官方基础镜像 + xrdp/xorgxrdp + xfce（供应链治理，
-    # 替代 danielguerra/ubuntu-xrdp；基础镜像钉官方 digest，见 Dockerfile.xrdp）。
+    # Self-built image: official ubuntu 24.04 base + xrdp/xorgxrdp + xfce
+    # (supply chain governance, replaces danielguerra/ubuntu-xrdp; base image
+    # pinned to the official digest, see Dockerfile.xrdp).
     build:
       context: .
       dockerfile: Dockerfile.xrdp
@@ -91,11 +103,12 @@ services:
     container_name: wg-e2e-xrdp
     network_mode: host
     healthcheck:
-      # xrdp 监听 3389。探针只能判「端口在」，不能判「X session 起好」——
-      # 后者要等首帧，交给 e2e 用例自己的 40s 窗口。
+      # xrdp listens on 3389. The probe can only tell "port is up", not
+      # "X session is ready" - the latter needs the first frame and is left
+      # to the e2e case's own 40s window.
       test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/127.0.0.1/3389' || exit 1"]
       interval: 5s
       timeout: 4s
-      # xrdp 首次会话建立最慢（X session 冷启），给足重试
+      # xrdp's first session establishment is the slowest (cold X session start); retries are generous
       retries: 30
       start_period: 10s

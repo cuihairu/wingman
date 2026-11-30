@@ -1,8 +1,8 @@
 packages:
   - '.'
 
-# pnpm 11 使用 allowBuilds 管理依赖构建脚本白名单/黑名单。
-# GUI 构建依赖 esbuild 的原生二进制安装，因此需要显式允许。
+# pnpm 11 manages dependency build-script allow/deny lists via allowBuilds.
+# The GUI build needs esbuild's native binary install, so it must be explicitly allowed.
 allowBuilds:
   esbuild: true
 

@@ -3,16 +3,16 @@ project(Wingman VERSION 0.1.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-# strict 标准模式：GNU 扩展（gnu++23）下 GCC/Clang 预定义 linux/unix 宏，
-# 会破坏 namespace wingman::platform::linux（守卫见
-# lib/wingman/src/platform/linux/strict_std.hpp，规范见
-# docs/platform-abstraction-design.md §8.2）。
+# Strict standards mode: with GNU extensions (gnu++23) GCC/Clang predefine
+# linux/unix macros, which break namespace wingman::platform::linux (guard in
+# lib/wingman/src/platform/linux/strict_std.hpp, spec in
+# docs/platform-abstraction-design.md §8.2).
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# 使用静态运行时库 (与 vcpkg x64-windows-static 一致)
+# Use static runtime libraries (matches vcpkg x64-windows-static)
 if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-    # 确保所有目标使用静态运行时库
+    # Ensure all targets use static runtime libraries
     set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /MT")
     set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} /MTd")
 endif()
@@ -28,20 +28,20 @@ add_compile_definitions(WIN32_LEAN_AND_MEAN)
 # Add NOMINMAX to avoid min/max macro conflicts
 add_compile_definitions(NOMINMAX)
 
-# ========== vcpkg 集成 ==========
+# ========== vcpkg integration ==========
 if(NOT DEFINED CMAKE_TOOLCHAIN_FILE OR NOT CMAKE_TOOLCHAIN_FILE MATCHES "vcpkg[\\\\/]scripts[\\\\/]buildsystems[\\\\/]vcpkg\\.cmake$")
     message(FATAL_ERROR "This project requires the vcpkg toolchain. Configure CMake with -DCMAKE_TOOLCHAIN_FILE=<vcpkg-root>/scripts/buildsystems/vcpkg.cmake")
 endif()
 message(STATUS "Using vcpkg toolchain: ${CMAKE_TOOLCHAIN_FILE}")
 
-# ========== 构建选项 ==========
+# ========== Build options ==========
 option(WINGMAN_BUILD_TESTS "Build tests" OFF)
-option(WINGMAN_ENABLE_OCR "Enable OCR support (requires Tesseract)" OFF)  # 默认关闭
-option(WINGMAN_ENABLE_ML "Enable ML/AI support (requires ONNX Runtime)" OFF)  # 默认关闭
+option(WINGMAN_ENABLE_OCR "Enable OCR support (requires Tesseract)" OFF)  # off by default
+option(WINGMAN_ENABLE_ML "Enable ML/AI support (requires ONNX Runtime)" OFF)  # off by default
 option(WINGMAN_ENABLE_PYTHON "Enable Python scripting engine (requires CPython + pybind11)" OFF)
 option(WINGMAN_COMPAT_BUILD "Build only portable compatibility targets" OFF)
 
-# ========== 新架构选项 ==========
+# ========== New architecture options ==========
 option(WINGMAN_BUILD_AGENT "Build new Agent (multi-module)" ON)
 option(WINGMAN_BUILD_TRANSPORT "Build transport module" ${WINGMAN_BUILD_AGENT})
 option(WINGMAN_BUILD_CORE "Build core wingman library" ${WINGMAN_BUILD_AGENT})
@@ -57,9 +57,10 @@ if(WINGMAN_BUILD_DESKTOP)
     endif()
 endif()
 
-# ========== 测试选项 ==========
-# Crashpad 崩溃采集：本批默认仅 Linux 开（真机验证轮），Windows/macOS 构建代码
-# 就位但默认关，待专门验证轮放开。
+# ========== Test options ==========
+# Crashpad crash collection: this batch enables it on Linux only by default
+# (real-machine validation round); Windows/macOS build code is in place but
+# off by default, to be enabled in a dedicated validation round.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(WINGMAN_CRASHPAD_DEFAULT ON)
 else()
@@ -104,28 +105,29 @@ if(WINGMAN_BUILD_TESTS OR BUILD_CLIENT_TESTS OR BUILD_CORE_TESTS OR BUILD_TRANSP
     enable_testing()
 endif()
 
-# ========== 顶层依赖（仅顶层自身使用）==========
+# ========== Top-level dependencies (used by the top level only) ==========
 
-# 测试依赖 - GTest 在各测试子目录中单独查找
-# 这样可以避免在主配置阶段因找不到 GTest 而失败
+# Test dependencies - GTest is found separately in each test subdirectory
+# so the main configure stage does not fail when GTest is absent
 
-# OCR 支持
+# OCR support
 if(WINGMAN_ENABLE_OCR AND NOT WINGMAN_COMPAT_BUILD)
     add_compile_definitions(WINGMAN_ENABLE_OCR)
     message(STATUS "OCR support enabled")
 endif()
 
-# ML/AI 支持
+# ML/AI support
 if(WINGMAN_ENABLE_ML AND NOT WINGMAN_COMPAT_BUILD)
     add_compile_definitions(WINGMAN_ENABLE_ML)
     message(STATUS "ML/AI support enabled")
 endif()
 
-# ========== 版本信息 ==========
-# CI 注入的构建后缀（build-scripts/ci/configure-unix.sh:45 /
-# configure-windows.ps1:66 传 -DWINGMAN_VERSION_SUFFIX=，nightly 形如
-# 2026.10.02-nightly；正式版不传）。此前该变量无人消费、后缀被静默丢弃，
-# 致 --version 与启动日志对所有 nightly 都报纯 0.1.0。
+# ========== Version info ==========
+# Build suffix injected by CI (build-scripts/ci/configure-unix.sh:45 /
+# configure-windows.ps1:66 pass -DWINGMAN_VERSION_SUFFIX=; nightly looks like
+# 2026.10.02-nightly; release builds pass nothing). This variable previously
+# had no consumer and the suffix was silently dropped, so --version and the
+# startup log reported a plain 0.1.0 for every nightly.
 set(WINGMAN_VERSION_SUFFIX "" CACHE STRING "Build version suffix (e.g. 2026.10.02-nightly); empty for release builds")
 set(WINGMAN_VERSION_FULL_SUFFIX "")
 if(NOT WINGMAN_VERSION_SUFFIX STREQUAL "")
@@ -139,11 +141,11 @@ configure_file(
     @ONLY
 )
 
-# ========== 多模块架构 ==========
+# ========== Multi-module architecture ==========
 
-# 共享库子目录
+# Shared library subdirectories
 if(WINGMAN_ENABLE_CRASHPAD AND NOT WINGMAN_COMPAT_BUILD)
-    # vcpkg 依赖（zlib）与钉版子模块须就位，缺失时配置期明确报错
+    # vcpkg dependency (zlib) and pinned submodules must be in place; fail clearly at configure time when missing
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/crashpad.cmake)
     add_subdirectory(libs/crash)
 endif()
@@ -161,10 +163,11 @@ if(NOT WINGMAN_COMPAT_BUILD AND WINGMAN_BUILD_LUA)
 endif()
 
 if(NOT WINGMAN_COMPAT_BUILD AND WINGMAN_ENABLE_PYTHON)
-    # 必须先找 Python3 再找 pybind11：pybind11 在 Python3_FOUND 时启用
-    # FindPython 新模式（复用 Python3::Python），否则回退 FindPythonLibsNew
-    # 经 PATH 找到 runner 预装 CPython，其官方 pyconfig.h 携带
-    # #pragma comment(lib, "python312.lib") 裸名自动链接，导致 LNK1104。
+    # Python3 must be found before pybind11: when Python3_FOUND, pybind11
+    # enables the new FindPython mode (reusing Python3::Python); otherwise it
+    # falls back to FindPythonLibsNew, which locates the runner's preinstalled
+    # CPython via PATH. That CPython's official pyconfig.h carries a bare-name
+    # autolink #pragma comment(lib, "python312.lib"), causing LNK1104.
     find_package(Python3 REQUIRED COMPONENTS Interpreter Development)
     find_package(pybind11 CONFIG REQUIRED)
     add_subdirectory(libs/python)
@@ -190,21 +193,21 @@ if(WINGMAN_BUILD_AGENT)
     message(STATUS "Multi-module build enabled")
 endif()
 
-# ========== 测试（新架构）==========
+# ========== Tests (new architecture) ==========
 if(WINGMAN_BUILD_TESTS)
-    # 各模块测试（transport、lua、proto、debug 在各自模块内处理）
+    # Per-module tests (transport, lua, proto, debug handled in their own modules)
     if(WINGMAN_BUILD_CORE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lib/wingman/tests/CMakeLists.txt")
         add_subdirectory(lib/wingman/tests)
     endif()
 endif()
 
-# ========== 性能基准测试 ==========
+# ========== Performance benchmarks ==========
 option(WINGMAN_BUILD_BENCHMARKS "Build performance benchmarks" OFF)
 if(WINGMAN_BUILD_BENCHMARKS AND WINGMAN_BUILD_CORE)
     add_subdirectory(lib/wingman/tests/benchmarks)
 endif()
 
-# ========== 安装 ==========
+# ========== Install ==========
 if(TARGET wingman-agent)
     install(TARGETS wingman-agent
         RUNTIME DESTINATION bin
@@ -213,29 +216,32 @@ if(TARGET wingman-agent)
     )
 endif()
 
-# crashpad handler 与 agent 同目录分发（Linux crashpad 构建才有该目标）：
-# 运行期 agent 按 argv[0] 同目录查找 handler，缺失时启动直接 FATAL
-# （crashpad 的 execv 失败不走降级路径），CPack 包必须带上
+# The crashpad handler ships next to the agent (the target exists only in
+# Linux crashpad builds): at runtime the agent looks for the handler in the
+# argv[0] directory and FATALs at startup when missing (crashpad execv failure
+# has no fallback path), so CPack packages must include it
 if(TARGET crashpad_handler)
     install(TARGETS crashpad_handler RUNTIME DESTINATION bin)
 endif()
 
-# 复制脚本
+# Install scripts
 install(DIRECTORY build-scripts/
     DESTINATION share/wingman-agent/scripts
     FILES_MATCHING PATTERN "*.lua"
 )
 
-# 复制 VSCode 配置包
+# Install the VSCode config package
 install(DIRECTORY assets/vscode-wingman-lua/
     DESTINATION share/wingman-agent/vscode-config
 )
 
-# ========== 原生安装包（nightly 资产）==========
-# cpack -G DEB / -G RPM 消费（build-agent.yml linux 腿，仅 nightly 出包）；
-# 内容 = 上面的 install 规则集（/usr/bin/wingman-agent + /usr/share/wingman-agent）。
-# 产物文件名由 CPack 默认拼接，CI 再 mv 成 wingman-agent-<version>-linux-<arch>.<ext>
-# 资产名（CPackConfig 里的 set() 优先级高于 cpack -D，故不靠命令行覆盖命名）。
+# ========== Native packages (nightly assets) ==========
+# Consumed by cpack -G DEB / -G RPM (build-agent.yml linux leg, packaging only
+# for nightly); contents = the install rules above
+# (/usr/bin/wingman-agent + /usr/share/wingman-agent). Artifact file names are
+# assembled by CPack defaults and CI renames them to the
+# wingman-agent-<version>-linux-<arch>.<ext> asset names (set() in CPackConfig
+# outranks cpack -D, so naming is not overridden via the command line).
 set(CPACK_PACKAGE_NAME "wingman-agent")
 set(CPACK_PACKAGE_VENDOR "cuihairu")
 set(CPACK_PACKAGE_CONTACT "cuihairu <chuihairu@gmail.com>")
@@ -247,9 +253,9 @@ set(CPACK_STRIP_FILES TRUE)
 set(CPACK_DEBIAN_PACKAGE_MAINTAINER "cuihairu <chuihairu@gmail.com>")
 set(CPACK_DEBIAN_PACKAGE_SECTION "utils")
 set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
-# 动态链接系统 X11/stdc++ 库（vcpkg 依赖为静态）：依赖由 dpkg-shlibdeps 自动推导
+# Dynamically link system X11/stdc++ libraries (vcpkg deps are static): dependencies derived automatically by dpkg-shlibdeps
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-# RPM 版本段禁用 '-'（version-release 分隔符），nightly 后缀转 '_'
+# RPM version segments forbid '-' (version-release separator); nightly suffix becomes '_'
 string(REPLACE "-" "_" WINGMAN_RPM_VERSION "${CPACK_PACKAGE_VERSION}")
 set(CPACK_RPM_PACKAGE_VERSION "${WINGMAN_RPM_VERSION}")
 set(CPACK_RPM_PACKAGE_LICENSE "Apache-2.0")

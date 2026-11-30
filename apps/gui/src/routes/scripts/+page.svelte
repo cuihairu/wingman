@@ -13,12 +13,12 @@
 	let scriptQuery = $state('');
 	let statusFilter = $state<StatusFilter>('all');
 	let lastRefreshed = $state('-');
-	/// 运行时长显示的秒级 tick
+	/// Second-level tick for uptime display
 	let nowTick = $state(Date.now());
 
-	// ---- 文件管理状态（本地文件系统，不依赖 runtime IPC） ----
-	/// scriptFiles 是复合订阅形态（subscribe 为分片订阅函数集合），
-	/// 无法用 $ 前缀自动订阅，这里手工汇入本地响应式快照
+	// ---- File management state (local filesystem, no runtime IPC dependency) ----
+	/// scriptFiles is a composite subscription shape (subscribe is a set of slice subscriber functions),
+	/// so it cannot be auto-subscribed with the $ prefix; merge slices into a local reactive snapshot here
 	let sf = $state<{
 		entries: ScriptFileEntry[];
 		truncated: boolean;
@@ -36,24 +36,24 @@
 	let previewError = $state('');
 	let newFilePath = $state('');
 	let filesBusy = $state(false);
-	/// 两段式删除确认：第一次点击进入待确认态
+	/// Two-step delete confirmation: first click enters the armed state
 	let deleteArmed = $state<string | null>(null);
 
 	const statusFilters: Array<{ value: StatusFilter; label: string }> = [
-		{ value: 'all', label: '全部' },
-		{ value: 'running', label: '运行中' },
-		{ value: 'paused', label: '已暂停' },
-		{ value: 'stopped', label: '已停止' },
-		{ value: 'error', label: '错误' },
+		{ value: 'all', label: '全部' }, // i18n-keep
+		{ value: 'running', label: '运行中' }, // i18n-keep
+		{ value: 'paused', label: '已暂停' }, // i18n-keep
+		{ value: 'stopped', label: '已停止' }, // i18n-keep
+		{ value: 'error', label: '错误' }, // i18n-keep
 	];
 
 	const stateLabels: Record<ScriptState, string> = {
-		running: '运行中',
-		paused: '已暂停',
-		stopped: '已停止',
-		loaded: '已加载',
-		error: '错误',
-		unknown: '未知',
+		running: '运行中', // i18n-keep
+		paused: '已暂停', // i18n-keep
+		stopped: '已停止', // i18n-keep
+		loaded: '已加载', // i18n-keep
+		error: '错误', // i18n-keep
+		unknown: '未知', // i18n-keep
 	};
 
 	let runningCount = $derived($scripts.filter(script => script.state === 'running').length);
@@ -68,7 +68,7 @@
 		return matchesQuery && matchesStatus;
 	}));
 
-	/// 可直接启动的脚本文件（.lua/.py），作为快捷卡数据源（取代旧硬编码三卡）
+	/// Directly startable script files (.lua/.py), data source for the quick-start cards (replaces the old hardcoded three cards)
 	const SCRIPT_EXTENSIONS = ['.lua', '.py', '.json', '.toml'];
 	let runnableFiles = $derived(
 		sf.entries.filter(item =>
@@ -83,7 +83,7 @@
 		return () => window.clearInterval(timer);
 	});
 
-	/// 订阅 scriptFiles 各分片 → 本地快照 sf
+	/// Subscribe to each scriptFiles slice -> local snapshot sf
 	$effect(() => {
 		const unsubs = [
 			scriptFiles.subscribe.entries(v => { sf.entries = v; }),
@@ -94,7 +94,7 @@
 		return () => unsubs.forEach(unsub => unsub());
 	});
 
-	/// 进入页面加载脚本根目录与文件列表（dev 模式填演示数据）
+	/// Load the scripts root and file list on page enter (dev mode fills demo data)
 	$effect(() => {
 		scriptFiles.loadRoot();
 		scriptFiles.load();
@@ -119,7 +119,7 @@
 		return `${seconds}s`;
 	}
 
-	/// 脚本已加载时长（自最近一次加载起）
+	/// Script uptime (since the most recent load)
 	function scriptUptime(script: ScriptInfo): string {
 		if (!script.loaded_at) return '-';
 		return formatDuration(nowTick - script.loaded_at);
@@ -137,43 +137,43 @@
 
 	type ScriptOp = 'start' | 'stop' | 'pause' | 'resume' | 'restart' | 'unload';
 
-	/// 各状态下可用的操作（顺序即展示顺序）
+	/// Operations available per state (order = display order)
 	function opsFor(script: ScriptInfo): Array<{ op: ScriptOp; label: string; kind: 'primary' | 'plain' | 'danger' }> {
 		switch (script.state) {
 			case 'running':
 				return [
-					{ op: 'pause', label: '暂停', kind: 'plain' },
-					{ op: 'stop', label: '停止', kind: 'danger' },
-					{ op: 'restart', label: '重启', kind: 'plain' },
+					{ op: 'pause', label: '暂停', kind: 'plain' }, // i18n-keep
+					{ op: 'stop', label: '停止', kind: 'danger' }, // i18n-keep
+					{ op: 'restart', label: '重启', kind: 'plain' }, // i18n-keep
 				];
 			case 'paused':
 				return [
-					{ op: 'resume', label: '恢复', kind: 'primary' },
-					{ op: 'stop', label: '停止', kind: 'danger' },
-					{ op: 'restart', label: '重启', kind: 'plain' },
+					{ op: 'resume', label: '恢复', kind: 'primary' }, // i18n-keep
+					{ op: 'stop', label: '停止', kind: 'danger' }, // i18n-keep
+					{ op: 'restart', label: '重启', kind: 'plain' }, // i18n-keep
 				];
 			case 'loaded':
 				return [
-					{ op: 'start', label: '启动', kind: 'primary' },
-					{ op: 'unload', label: '卸载', kind: 'plain' },
+					{ op: 'start', label: '启动', kind: 'primary' }, // i18n-keep
+					{ op: 'unload', label: '卸载', kind: 'plain' }, // i18n-keep
 				];
 			case 'error':
 				return [
-					{ op: 'restart', label: '重试', kind: 'primary' },
-					{ op: 'unload', label: '卸载', kind: 'plain' },
+					{ op: 'restart', label: '重试', kind: 'primary' }, // i18n-keep
+					{ op: 'unload', label: '卸载', kind: 'plain' }, // i18n-keep
 				];
 			default: // stopped / unknown
 				return [
-					{ op: 'start', label: '启动', kind: 'primary' },
-					{ op: 'restart', label: '重启', kind: 'plain' },
-					{ op: 'unload', label: '卸载', kind: 'plain' },
+					{ op: 'start', label: '启动', kind: 'primary' }, // i18n-keep
+					{ op: 'restart', label: '重启', kind: 'plain' }, // i18n-keep
+					{ op: 'unload', label: '卸载', kind: 'plain' }, // i18n-keep
 				];
 		}
 	}
 
 	async function runOp(script: ScriptInfo, op: ScriptOp) {
 		if (!$connection.connected) {
-			logs.add('未连接到 runtime IPC', 'error');
+			logs.add('未连接到 runtime IPC', 'error'); // i18n-keep
 			return;
 		}
 		busyId = script.id;
@@ -186,14 +186,14 @@
 				case 'restart': await scripts.restart(script.id); break;
 				case 'unload': await scripts.unload(script.id); break;
 			}
-			/* istanbul ignore next -- 不可达防御守卫 */
+			/* istanbul ignore next -- unreachable defensive guard */
 			const label = opsFor(script).find(o => o.op === op)?.label || op;
-			logs.add(`已${label}脚本: ${script.name || script.id}`, op === 'stop' || op === 'unload' ? 'info' : 'success');
+			logs.add(`已${label}脚本: ${script.name || script.id}`, op === 'stop' || op === 'unload' ? 'info' : 'success'); // i18n-keep
 			lastRefreshed = new Date().toLocaleTimeString();
 		} catch (error: any) {
-			/* istanbul ignore next -- 不可达防御守卫 */
+			/* istanbul ignore next -- unreachable defensive guard */
 			const label = opsFor(script).find(o => o.op === op)?.label || op;
-			logs.add(`${label}失败: ${error}`, 'error');
+			logs.add(`${label}失败: ${error}`, 'error'); // i18n-keep
 		} finally {
 			busyId = null;
 		}
@@ -201,7 +201,7 @@
 
 	async function bulkOp(op: 'pause' | 'resume' | 'stop') {
 		if (!$connection.connected) {
-			logs.add('未连接到 runtime IPC', 'error');
+			logs.add('未连接到 runtime IPC', 'error'); // i18n-keep
 			return;
 		}
 		const targets = $scripts.filter(script =>
@@ -210,7 +210,7 @@
 			: script.state === 'running' || script.state === 'paused'
 		);
 		if (targets.length === 0) {
-			logs.add('没有符合条件的脚本', 'warning');
+			logs.add('没有符合条件的脚本', 'warning'); // i18n-keep
 			return;
 		}
 		let done = 0;
@@ -220,27 +220,27 @@
 				else if (op === 'resume') await scripts.resume(script.id);
 				else await scripts.stop(script.id);
 				done++;
-			} catch { /* 单个失败继续 */ }
+			} catch { /* keep going on individual failures */ }
 		}
-		const label = op === 'pause' ? '暂停' : op === 'resume' ? '恢复' : '停止';
-		logs.add(`批量${label}完成: ${done}/${targets.length}`, done === targets.length ? 'success' : 'warning');
+		const label = op === 'pause' ? '暂停' : op === 'resume' ? '恢复' : '停止'; // i18n-keep
+		logs.add(`批量${label}完成: ${done}/${targets.length}`, done === targets.length ? 'success' : 'warning'); // i18n-keep
 		lastRefreshed = new Date().toLocaleTimeString();
 	}
 
 	async function refreshScripts() {
 		await scripts.load();
 		lastRefreshed = new Date().toLocaleTimeString();
-		logs.add('脚本列表已刷新', 'info');
+		logs.add('脚本列表已刷新', 'info'); // i18n-keep
 	}
 
 	async function startPath(path = customPath) {
 		const scriptPath = path.trim();
 		if (!scriptPath) {
-			logs.add('请输入脚本路径', 'warning');
+			logs.add('请输入脚本路径', 'warning'); // i18n-keep
 			return;
 		}
 		if (!$connection.connected) {
-			logs.add('未连接到 runtime IPC', 'error');
+			logs.add('未连接到 runtime IPC', 'error'); // i18n-keep
 			return;
 		}
 		startingCustom = true;
@@ -248,9 +248,9 @@
 			await scripts.start(scriptPath, scriptPath);
 			customPath = scriptPath;
 			lastRefreshed = new Date().toLocaleTimeString();
-			logs.add(`已启动脚本: ${scriptPath}`, 'success');
+			logs.add(`已启动脚本: ${scriptPath}`, 'success'); // i18n-keep
 		} catch (error: any) {
-			logs.add(`启动失败: ${error}`, 'error');
+			logs.add(`启动失败: ${error}`, 'error'); // i18n-keep
 		} finally {
 			startingCustom = false;
 		}
@@ -265,9 +265,9 @@
 		statusFilter = 'all';
 	}
 
-	// ---- 文件管理（Rust 层 list/read/write/delete_script_file，路径约束在脚本根目录内） ----
+	// ---- File management (Rust-side list/read/write/delete_script_file; paths are confined under the scripts root) ----
 
-	/// 文件树缩进深度（按路径段数）
+	/// File tree indentation depth (by path segment count)
 	function depthOf(path: string): number {
 		return path.replace(/\\/g, '/').split('/').length - 1;
 	}
@@ -275,7 +275,7 @@
 	function formatModified(ms: number): string {
 		if (!ms) return '-';
 		const diff = nowTick - ms;
-		if (diff >= 0 && diff < 60_000) return '刚刚';
+		if (diff >= 0 && diff < 60_000) return '刚刚'; // i18n-keep
 		return new Date(ms).toLocaleString();
 	}
 
@@ -286,13 +286,13 @@
 		await previewFile(entry.path);
 	}
 
-	/// 工具栏仅选中文件后渲染（{:else} 分支），守卫为防御
+	/// Toolbar renders only after a file is selected ({:else} branch); the guard is defensive
 	function rereadSelected() {
 		/* istanbul ignore next */
 		if (selectedPath) previewFile(selectedPath);
 	}
 
-	/// 同上
+	/// Same as above
 	function removeSelected() {
 		/* istanbul ignore next */
 		if (selectedPath) removeFile(selectedPath);
@@ -317,9 +317,9 @@
 		try {
 			await scriptFiles.load();
 			await scriptFiles.loadRoot();
-			logs.add('脚本文件列表已刷新', 'info');
+			logs.add('脚本文件列表已刷新', 'info'); // i18n-keep
 		} catch (error: any) {
-			logs.add(`刷新脚本文件失败: ${error}`, 'error');
+			logs.add(`刷新脚本文件失败: ${error}`, 'error'); // i18n-keep
 		} finally {
 			filesBusy = false;
 		}
@@ -328,7 +328,7 @@
 	async function createFile() {
 		const path = newFilePath.trim();
 		if (!path) {
-			logs.add('请输入新建文件的相对路径', 'warning');
+			logs.add('请输入新建文件的相对路径', 'warning'); // i18n-keep
 			return;
 		}
 		filesBusy = true;
@@ -337,15 +337,15 @@
 			newFilePath = '';
 			selectedPath = path;
 			await previewFile(path);
-			logs.add(`已新建脚本文件: ${path}`, 'success');
+			logs.add(`已新建脚本文件: ${path}`, 'success'); // i18n-keep
 		} catch (error: any) {
-			logs.add(`新建文件失败: ${error}`, 'error');
+			logs.add(`新建文件失败: ${error}`, 'error'); // i18n-keep
 		} finally {
 			filesBusy = false;
 		}
 	}
 
-	/// 两段式删除确认：第一次点击进入待确认，再次点击执行删除
+	/// Two-step delete confirmation: first click arms, second click deletes
 	async function removeFile(path: string) {
 		if (deleteArmed !== path) {
 			deleteArmed = path;
@@ -359,22 +359,22 @@
 				selectedPath = null;
 				preview = null;
 			}
-			logs.add(`已删除脚本文件: ${path}`, 'info');
+			logs.add(`已删除脚本文件: ${path}`, 'info'); // i18n-keep
 		} catch (error: any) {
-			logs.add(`删除文件失败: ${error}`, 'error');
+			logs.add(`删除文件失败: ${error}`, 'error'); // i18n-keep
 		} finally {
 			filesBusy = false;
 		}
 	}
 
 	async function runSelected() {
-		/* istanbul ignore next -- 不可达防御守卫 */
+		/* istanbul ignore next -- unreachable defensive guard */
 		if (!selectedPath) return;
 		await startPath(selectedPath);
 	}
 
 	function changeRoot() {
-		const next = window.prompt('设置脚本根目录（留空恢复默认 ./scripts）', sf.root.root);
+		const next = window.prompt('设置脚本根目录（留空恢复默认 ./scripts）', sf.root.root); // i18n-keep
 		if (next === null) return;
 		const trimmed = next.trim();
 		if (!trimmed) {
@@ -390,9 +390,9 @@
 			await scriptFiles.setRoot(path);
 			selectedPath = null;
 			preview = null;
-			logs.add(`脚本根目录已切换: ${sf.root.root}`, 'success');
+			logs.add(`脚本根目录已切换: ${sf.root.root}`, 'success'); // i18n-keep
 		} catch (error: any) {
-			logs.add(`设置脚本根目录失败: ${error}`, 'error');
+			logs.add(`设置脚本根目录失败: ${error}`, 'error'); // i18n-keep
 		} finally {
 			filesBusy = false;
 		}
@@ -402,13 +402,13 @@
 <div class="scripts-page">
 	<section class="page-header">
 		<div>
-			<h2 class="page-title">脚本管理</h2>
-			<p class="page-subtitle">{'脚本生命周期管理 · 最近刷新 ' + lastRefreshed}</p>
+			<h2 class="page-title">脚本管理</h2><!-- i18n-keep -->
+			<p class="page-subtitle">{'脚本生命周期管理 · 最近刷新 ' + lastRefreshed}</p><!-- i18n-keep -->
 		</div>
 		<div class="header-actions">
 			<div class="connection-pill" class:connected={$connection.connected}>
 				<span class="dot"></span>
-				{$connection.connected ? 'runtime IPC 已连接' : 'runtime IPC 未连接'}
+				{$connection.connected ? 'runtime IPC 已连接' : 'runtime IPC 未连接'}<!-- i18n-keep -->
 			</div>
 			<button class="btn" onclick={openLogs}>
 				<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -417,29 +417,29 @@
 					<path d="M8 13h8"></path>
 					<path d="M8 17h5"></path>
 				</svg>
-				日志
+				日志<!-- i18n-keep -->
 			</button>
 		</div>
 	</section>
 
 	<section class="summary-grid">
 		<div class="metric-card">
-			<span>已加载</span>
+			<span>已加载</span><!-- i18n-keep -->
 			<strong>{$scripts.length}</strong>
-			<small>脚本总数</small>
+			<small>脚本总数</small><!-- i18n-keep -->
 		</div>
 		<div class="metric-card">
-			<span>运行中</span>
+			<span>运行中</span><!-- i18n-keep -->
 			<strong class="green">{runningCount}</strong>
 			<small>active</small>
 		</div>
 		<div class="metric-card">
-			<span>已暂停</span>
+			<span>已暂停</span><!-- i18n-keep -->
 			<strong class="yellow">{pausedCount}</strong>
 			<small>paused</small>
 		</div>
 		<div class="metric-card">
-			<span>错误</span>
+			<span>错误</span><!-- i18n-keep -->
 			<strong class:red={errorCount > 0}>{$scripts.length > 0 ? errorCount : 0}</strong>
 			<small>error</small>
 		</div>
@@ -450,7 +450,7 @@
 			<div class="panel-heading">
 				<div>
 					<span class="eyebrow">Launch</span>
-					<h3>按路径启动</h3>
+					<h3>按路径启动</h3><!-- i18n-keep -->
 				</div>
 				<span class="status-note">{$connection.connected ? 'ready' : 'offline'}</span>
 			</div>
@@ -458,7 +458,7 @@
 				<input
 					type="text"
 					bind:value={customPath}
-					placeholder="scripts/example.lua 或绝对路径"
+					placeholder={'scripts/example.lua 或绝对路径' /* i18n-keep */}
 					onkeydown={(event) => {
 						if (event.key === 'Enter') startPath();
 					}}
@@ -471,12 +471,12 @@
 					<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 						<polygon points="5 3 19 12 5 21 5 3"></polygon>
 					</svg>
-					{startingCustom ? '启动中' : '启动脚本'}
+					{startingCustom ? '启动中' : '启动脚本'}<!-- i18n-keep -->
 				</button>
 			</div>
 			<div class="quick-list">
 				{#if quickStartFiles.length === 0}
-					<div class="quick-empty">脚本目录暂无可启动文件，可在下方文件管理中新建</div>
+					<div class="quick-empty">脚本目录暂无可启动文件，可在下方文件管理中新建</div><!-- i18n-keep -->
 				{:else}
 					{#each quickStartFiles as item (item.path)}
 						<button class="quick-card" onclick={() => startPath(item.path)} disabled={!$connection.connected || startingCustom}>
@@ -492,24 +492,24 @@
 
 		<div class="runtime-panel card">
 			<div class="panel-heading compact">
-				<h3>批量操作</h3>
+				<h3>批量操作</h3><!-- i18n-keep -->
 				<span class="status-note">{$connection.connected ? 'ready' : 'offline'}</span>
 			</div>
 			<div class="bulk-rows">
 				<button class="bulk-btn" disabled={!$connection.connected || runningCount === 0} onclick={() => bulkOp('pause')}>
 					<span class="bulk-icon pause">⏸</span>
-					<span>全部暂停</span>
-					<small>{runningCount + ' 个运行中'}</small>
+					<span>全部暂停</span><!-- i18n-keep -->
+					<small>{runningCount + ' 个运行中'}</small><!-- i18n-keep -->
 				</button>
 				<button class="bulk-btn" disabled={!$connection.connected || pausedCount === 0} onclick={() => bulkOp('resume')}>
 					<span class="bulk-icon resume">▶</span>
-					<span>全部恢复</span>
-					<small>{pausedCount + ' 个已暂停'}</small>
+					<span>全部恢复</span><!-- i18n-keep -->
+					<small>{pausedCount + ' 个已暂停'}</small><!-- i18n-keep -->
 				</button>
 				<button class="bulk-btn danger" disabled={!$connection.connected || (runningCount === 0 && pausedCount === 0)} onclick={() => bulkOp('stop')}>
 					<span class="bulk-icon stop">■</span>
-					<span>全部停止</span>
-					<small>{runningCount + pausedCount} 个活跃</small>
+					<span>全部停止</span><!-- i18n-keep -->
+					<small>{runningCount + pausedCount} 个活跃</small><!-- i18n-keep -->
 				</button>
 			</div>
 		</div>
@@ -520,10 +520,10 @@
 			<div class="panel-heading compact files-heading">
 				<div>
 					<span class="eyebrow">Files</span>
-					<h3>脚本文件管理</h3>
+					<h3>脚本文件管理</h3><!-- i18n-keep -->
 				</div>
-				<span class="root-path" title={'脚本根目录（' + sf.root.source + '）'}>
-					{sf.root.root || '未设置'}
+				<span class="root-path" title={'脚本根目录（' + sf.root.source + '）'}><!-- i18n-keep -->
+					{sf.root.root || '未设置'}<!-- i18n-keep -->
 				</span>
 			</div>
 			<div class="files-actions">
@@ -534,9 +534,9 @@
 						<path d="M21 5v7h-7"></path>
 						<path d="M3 19v-7h7"></path>
 					</svg>
-					刷新
+					刷新<!-- i18n-keep -->
 				</button>
-				<button class="btn btn-sm" onclick={changeRoot} disabled={filesBusy}>更改目录</button>
+				<button class="btn btn-sm" onclick={changeRoot} disabled={filesBusy}>更改目录</button><!-- i18n-keep -->
 			</div>
 		</div>
 
@@ -546,24 +546,24 @@
 					<input
 						type="text"
 						bind:value={newFilePath}
-						placeholder="新建文件相对路径，如 scripts/new.lua"
+						placeholder={'新建文件相对路径，如 scripts/new.lua' /* i18n-keep */}
 						onkeydown={(event) => {
 							if (event.key === 'Enter') createFile();
 						}}
 					/>
 					<button class="btn btn-sm btn-primary" onclick={createFile} disabled={filesBusy || !newFilePath.trim()}>
-						新建
+						新建<!-- i18n-keep -->
 					</button>
 				</div>
 
 				{#if sf.entries.length === 0}
 					<div class="files-empty">
-						<strong>{sf.loading ? '正在读取脚本目录…' : '脚本目录为空或不可访问'}</strong>
-						<span>检查上方脚本根目录设置（默认 ./scripts）</span>
+						<strong>{sf.loading ? '正在读取脚本目录…' : '脚本目录为空或不可访问'}</strong><!-- i18n-keep -->
+						<span>检查上方脚本根目录设置（默认 ./scripts）</span><!-- i18n-keep -->
 					</div>
 				{:else}
 					{#if sf.truncated}
-						<div class="files-truncated">目录条目过多，列表已截断</div>
+						<div class="files-truncated">目录条目过多，列表已截断</div><!-- i18n-keep -->
 					{/if}
 					<ul class="file-list">
 						{#each sf.entries as entry (entry.path)}
@@ -588,7 +588,7 @@
 											class:armed={deleteArmed === entry.path}
 											role="button"
 											tabindex="-1"
-											title={deleteArmed === entry.path ? '再次点击确认删除' : '删除文件'}
+											title={deleteArmed === entry.path ? '再次点击确认删除' : '删除文件' /* i18n-keep */}
 											onclick={(event) => {
 												event.stopPropagation();
 												removeFile(entry.path);
@@ -600,7 +600,7 @@
 												}
 											}}
 										>
-											{deleteArmed === entry.path ? '确认' : '删'}
+											{deleteArmed === entry.path ? '确认' : '删'}<!-- i18n-keep -->
 										</span>
 									{/if}
 								</button>
@@ -613,30 +613,30 @@
 			<div class="files-preview">
 				{#if !selectedPath}
 					<div class="files-empty">
-						<strong>未选择文件</strong>
-						<span>点击左侧文件查看只读预览（编辑请用 VS Code）</span>
+						<strong>未选择文件</strong><!-- i18n-keep -->
+						<span>点击左侧文件查看只读预览（编辑请用 VS Code）</span><!-- i18n-keep -->
 					</div>
 				{:else}
 					<div class="preview-toolbar">
 						<span class="preview-path" title={selectedPath}>{selectedPath}</span>
 						<div class="preview-actions">
 							<button class="btn btn-sm btn-primary" onclick={runSelected} disabled={!$connection.connected || startingCustom || previewLoading}>
-								启动
+								启动<!-- i18n-keep -->
 							</button>
 							<button class="btn btn-sm" onclick={rereadSelected} disabled={previewLoading}>
-								重新读取
+								重新读取<!-- i18n-keep -->
 							</button>
 							<button
 								class="btn btn-sm {deleteArmed === selectedPath ? 'btn-danger' : ''}"
 								onclick={removeSelected}
 								disabled={filesBusy}
 							>
-								{deleteArmed === selectedPath ? '确认删除' : '删除'}
+								{deleteArmed === selectedPath ? '确认删除' : '删除'}<!-- i18n-keep -->
 							</button>
 						</div>
 					</div>
 					{#if previewLoading}
-						<div class="files-empty"><strong>正在读取文件…</strong></div>
+						<div class="files-empty"><strong>正在读取文件…</strong></div><!-- i18n-keep -->
 					{:else if previewError}
 						<div class="preview-error">{previewError}</div>
 					{:else if preview}
@@ -654,7 +654,7 @@
 					<circle cx="11" cy="11" r="8"></circle>
 					<path d="m21 21-4.35-4.35"></path>
 				</svg>
-				<input type="text" placeholder="搜索名称或路径" bind:value={scriptQuery} />
+				<input type="text" placeholder="搜索名称或路径" bind:value={scriptQuery} /><!-- i18n-keep -->
 			</div>
 			<div class="segmented-control">
 				{#each statusFilters as filter}
@@ -673,7 +673,7 @@
 					<path d="M21 5v7h-7"></path>
 					<path d="M3 19v-7h7"></path>
 				</svg>
-				刷新
+				刷新<!-- i18n-keep -->
 			</button>
 		</div>
 
@@ -686,14 +686,14 @@
 							<path d="M14 2v6h6"></path>
 						</svg>
 					</div>
-					<strong>{$connection.connected ? '还没有加载脚本' : '等待 runtime IPC 连接'}</strong>
-					<span>{$connection.connected ? '从上方启动一个路径后会出现在这里' : '连接后可读取 runtime 中的脚本列表'}</span>
+					<strong>{$connection.connected ? '还没有加载脚本' : '等待 runtime IPC 连接'}</strong><!-- i18n-keep -->
+					<span>{$connection.connected ? '从上方启动一个路径后会出现在这里' : '连接后可读取 runtime 中的脚本列表'}</span><!-- i18n-keep -->
 				</div>
 			{:else if filteredScripts.length === 0}
 				<div class="empty-state">
-					<strong>没有匹配脚本</strong>
-					<span>调整搜索词或状态筛选</span>
-					<button class="btn btn-sm" onclick={clearFilters}>清除筛选</button>
+					<strong>没有匹配脚本</strong><!-- i18n-keep -->
+					<span>调整搜索词或状态筛选</span><!-- i18n-keep -->
+					<button class="btn btn-sm" onclick={clearFilters}>清除筛选</button><!-- i18n-keep -->
 				</div>
 			{:else}
 				{#each filteredScripts as script (script.id)}
@@ -708,7 +708,7 @@
 									<span class="status-dot"></span>
 									{stateLabels[script.state]}
 								</span>
-								<span class="uptime" title="自最近一次加载起的时长">{'⏱ ' + scriptUptime(script)}</span>
+								<span class="uptime" title="自最近一次加载起的时长">{'⏱ ' + scriptUptime(script)}</span><!-- i18n-keep -->
 							</div>
 							<div class="script-meta">
 								<span title={script.path}>{parentPath(script.path)}/{fileName(script.path)}</span>

@@ -1,40 +1,43 @@
-// capture-config-gifs.mjs — 配置开关 off/on 截图与切换 GIF 流水线
+// capture-config-gifs.mjs — settings-toggle off/on screenshots and toggle GIF pipeline
 //
-// 用途：渲染 apps/gui 设置页的布尔配置开关，逐一采集 off/on 两态截图与
-// 切换循环 GIF，落 docs/public/config-effects/，供 docs「配置开关效果」双语页嵌入。
-// 可重跑兼作回归：重新执行即按固定视口/固定初始态重新生成，设置页布局或开关
-// 语义变化会体现在产物 diff 上。
+// Purpose: render the boolean settings toggles on the apps/gui settings page, capture an off/on
+// screenshot pair plus a looping toggle GIF for each, into docs/public/config-effects/, for the
+// docs "config toggle effects" bilingual page to embed.
+// Rerunnable and doubles as a regression: re-executing regenerates everything with a fixed
+// viewport/fixed initial state, so settings-page layout or toggle semantic changes show up
+// as artifact diffs.
 //
-// 前置：
-//   1. 起 GUI dev server：cd apps/gui && npm run dev（默认 http://localhost:5173）
-//   2. playwright-core：cd apps/gui && npm i -D playwright-core
-//   3. 本地 chromium：默认取 ~/.cache/ms-playwright/chromium-* 下的平台 chrome，
-//      可用 CHROME_PATH 覆盖；需 headless 支持（--no-sandbox）。
-//   4. 合成 GIF：ImageMagick `magick` 或 ffmpeg（自动回退）。
+// Prerequisites:
+//   1. Start the GUI dev server: cd apps/gui && npm run dev (default http://localhost:5173)
+//   2. playwright-core: cd apps/gui && npm i -D playwright-core
+//   3. Local chromium: by default uses the platform chrome under ~/.cache/ms-playwright/chromium-*,
+//      overridable via CHROME_PATH; must support headless (--no-sandbox).
+//   4. GIF assembly: ImageMagick `magick` or ffmpeg (automatic fallback).
 //
-// 环境变量：GUI_DEV_URL（默认 http://localhost:5173）、OUT_DIR（默认仓库 docs/public/config-effects）、
-//          CHROME_PATH、MAGICK_BIN、FFMPEG_BIN、DWELL_MS（每态停留毫秒，默认 1000）。
+// Env vars: GUI_DEV_URL (default http://localhost:5173), OUT_DIR (default repo docs/public/config-effects),
+//          CHROME_PATH, MAGICK_BIN, FFMPEG_BIN, DWELL_MS (dwell per state in ms, default 1000).
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 
-// 解析 playwright-core：脚本目录向上 node_modules 查找；找不到给出安装指引。
+// Resolve playwright-core: walk up node_modules from the script directory; print install guidance when missing.
 let chromium;
 try {
   ({ chromium } = createRequire(import.meta.url)('playwright-core'));
 } catch (e) {
-  console.error('[capture-config-gifs] 未找到 playwright-core，请先执行：cd apps/gui && npm i -D playwright-core');
+  console.error('[capture-config-gifs] playwright-core not found; run: cd apps/gui && npm i -D playwright-core');
   process.exit(2);
 }
 
-// 开关清单：与 src/routes/settings/+page.svelte 的布尔配置开关一一对应。
+// Toggle manifest: one-to-one with the boolean settings toggles in src/routes/settings/+page.svelte.
+// Labels must stay in sync with the (kept-Chinese) form-label text, since they are used as DOM matchers.
 const SWITCHES = [
-  { key: 'auto-reconnect', label: '自动重连' },
-  { key: 'auto-start', label: '启动后自动加载当前配置脚本' },
-  { key: 'minimize-to-tray', label: '启动时最小化到托盘' },
-  { key: 'challenge-auth', label: 'Challenge 注册鉴权（A3-P2）' },
+  { key: 'auto-reconnect', label: '自动重连' }, // i18n-keep
+  { key: 'auto-start', label: '启动后自动加载当前配置脚本' }, // i18n-keep
+  { key: 'minimize-to-tray', label: '启动时最小化到托盘' }, // i18n-keep
+  { key: 'challenge-auth', label: 'Challenge 注册鉴权（A3-P2）' }, // i18n-keep
 ];
 
 const BASE = process.env.GUI_DEV_URL || 'http://localhost:5173';
@@ -77,8 +80,8 @@ function gifBin() {
 }
 
 function makeGif(gif, off, on, bin) {
-  const hold = String(Math.round(DWELL_MS / 10)); // ImageMagick delay 单位=1/100s
-  const frames = [off, on, off, on]; // off→on 往返循环，突出切换
+  const hold = String(Math.round(DWELL_MS / 10)); // ImageMagick delay unit = 1/100s
+  const frames = [off, on, off, on]; // off->on round-trip loop to emphasize the toggle
   if (bin.kind === 'magick') {
     const args = frames.flatMap((f) => ['-delay', hold, f]).concat(['-loop', '0', gif]);
     execFileSync(bin.bin, args, { stdio: 'ignore' });
@@ -96,16 +99,16 @@ function makeGif(gif, off, on, bin) {
 
 async function main() {
   const chrome = findChrome();
-  if (!chrome) { console.error('[capture-config-gifs] 未找到本地 chromium（~/.cache/ms-playwright）'); process.exit(3); }
+  if (!chrome) { console.error('[capture-config-gifs] local chromium not found (~/.cache/ms-playwright)'); process.exit(3); }
   const gif = gifBin();
-  if (!gif) { console.error('[capture-config-gifs] 未找到 magick 或 ffmpeg'); process.exit(4); }
+  if (!gif) { console.error('[capture-config-gifs] magick or ffmpeg not found'); process.exit(4); }
 
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const browser = await chromium.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
 
   for (const sw of SWITCHES) {
-    // 确定性初始态：全部布尔关，重载（Svelte store 从 localStorage 初始化）。
+    // Deterministic initial state: all booleans off, then reload (Svelte store initializes from localStorage).
     await page.goto(BASE + '/#/settings', { waitUntil: 'domcontentloaded' });
     await page.evaluate(() => {
       localStorage.setItem('wingman-settings', JSON.stringify({
@@ -129,11 +132,11 @@ async function main() {
 
     const cb = row.locator('input[type="checkbox"]');
     const before = await cb.isChecked();
-    await cb.click(); // 直接点 checkbox，命中开关本体
-    await page.waitForTimeout(400); // Svelte 响应 + 重绘
+    await cb.click(); // click the checkbox directly to hit the toggle itself
+    await page.waitForTimeout(400); // Svelte reactivity + repaint
     const after = await cb.isChecked();
     if (before === after) {
-      throw new Error(`${sw.key}: 点击后开关状态未翻转 (before=${before}, after=${after})`);
+      throw new Error(`${sw.key}: toggle state did not flip after click (before=${before}, after=${after})`);
     }
     await row.screenshot({ path: onPng });
 
@@ -142,7 +145,7 @@ async function main() {
   }
 
   await browser.close();
-  console.log(`[capture-config-gifs] 完成，输出目录：${OUT_DIR}`);
+  console.log(`[capture-config-gifs] done, output dir: ${OUT_DIR}`);
 }
 
-main().catch((e) => { console.error('[capture-config-gifs] 失败：', e); process.exit(1); });
+main().catch((e) => { console.error('[capture-config-gifs] failed:', e); process.exit(1); });

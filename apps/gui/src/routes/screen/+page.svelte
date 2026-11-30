@@ -26,11 +26,11 @@
 	let magnifierEl = $state<HTMLCanvasElement | null>(null);
 	let matchEl = $state<HTMLCanvasElement | null>(null);
 
-	/// 悬停读数（图片坐标 + 真实像素色）
+	/// Hover readout (image coordinates + real pixel color)
 	let hover = $state<(Point & { color: string | null }) | null>(null);
-	/// 点击拾取的坐标点（图片坐标 + 真实像素色）
+	/// Coordinate point picked by click (image coordinates + real pixel color)
 	let pointer = $state<(Point & { color: string | null }) | null>(null);
-	/// 拖拽选区状态（图片坐标）
+	/// Drag selection state (image coordinates)
 	let dragSel = $state<{ start: Point; cur: Point } | null>(null);
 	let matchEnabled = $state(false);
 	let matchCount = $state(0);
@@ -49,10 +49,10 @@
 	}
 
 	function readPixel(p: Point): string | null {
-		/* istanbul ignore next -- 不可达防御守卫：调用点的前置条件已保证 */
+		/* istanbul ignore next -- unreachable defensive guard: caller preconditions already guarantee this */
 		if (!offscreen) return null;
 		const shot = $screen.current;
-		/* istanbul ignore next -- eventToImage 已把坐标 clamp 进截图范围，越界分支不可达 */
+		/* istanbul ignore next -- eventToImage already clamps coordinates into the screenshot bounds; the out-of-range branch is unreachable */
 		if (!shot || p.x < 0 || p.y < 0 || p.x >= shot.width || p.y >= shot.height) return null;
 		const ctx = offscreen.getContext('2d', { willReadFrequently: true });
 		if (!ctx) return null;
@@ -60,11 +60,11 @@
 		return rgbToHex(d[0], d[1], d[2]);
 	}
 
-	/// 截图加载完成后重建离屏画布（读像素 / 高亮 / 放大镜共用）
+	/// Rebuild the offscreen canvas once the screenshot loads (shared by pixel reads / highlight / magnifier)
 	function prepareCanvas() {
 		const shot = $screen.current;
 		const img = imgEl;
-		/* istanbul ignore next -- 不可达防御守卫：调用点的前置条件已保证 */
+		/* istanbul ignore next -- unreachable defensive guard: caller preconditions already guarantee this */
 		if (!shot || !img) return;
 		const draw = () => {
 			if (img.naturalWidth === 0) return;
@@ -85,7 +85,7 @@
 
 	function eventToImage(e: PointerEvent): Point | null {
 		const shot = $screen.current;
-		/* istanbul ignore next -- 不可达防御守卫：调用点的前置条件已保证 */
+		/* istanbul ignore next -- unreachable defensive guard: caller preconditions already guarantee this */
 		if (!shot || !imgEl) return null;
 		const rect = imgEl.getBoundingClientRect();
 		if (rect.width === 0 || rect.height === 0) return null;
@@ -97,7 +97,7 @@
 		};
 	}
 
-	/// 图片坐标 → 屏幕绝对坐标（触发器/脚本使用绝对坐标）
+	/// Image coordinates -> screen absolute coordinates (triggers/scripts use absolute coordinates)
 	function toScreen(p: Point): Point {
 		const shot = $screen.current;
 		if (!shot) return p;
@@ -128,7 +128,7 @@
 		const moved = Math.abs(start.x - cur.x) > DRAG_THRESHOLD || Math.abs(start.y - cur.y) > DRAG_THRESHOLD;
 		if (moved) {
 			const shot = $screen.current;
-			/* istanbul ignore next -- 拖拽仅在截图加载后可用（hasImage 前置），shot 恒存在 */
+			/* istanbul ignore next -- drag only works after the screenshot loads (hasImage precondition), so shot always exists */
 			if (shot) {
 				const x = Math.min(start.x, cur.x);
 				const y = Math.min(start.y, cur.y);
@@ -167,7 +167,7 @@
 		ctx.strokeRect(c + 2.5, c + 2.5, MAG_CELL - 5, MAG_CELL - 5);
 	}
 
-	/// 颜色匹配高亮：与 runtime Color::matches 一致（欧氏距离平方 ≤ tolerance²）
+	/// Color match highlight: mirrors runtime Color::matches (squared Euclidean distance <= tolerance^2)
 	$effect(() => {
 		if (!matchEnabled || !offscreen || !matchEl) {
 			matchCount = 0;
@@ -205,12 +205,12 @@
 		matchEl.getContext('2d')?.putImageData(out, 0, 0);
 	});
 
-	/// 悬停放大镜重绘
+	/// Hover magnifier redraw
 	$effect(() => {
 		if (hover) drawMagnifier();
 	});
 
-	// region（屏幕绝对坐标）→ 预览图上的百分比定位
+	// region (screen absolute coordinates) -> percentage positioning on the preview image
 	const overlayStyle = $derived.by(() => {
 		const shot = $screen.current;
 		if (!shot || shot.width <= 0 || shot.height <= 0) return 'display: none;';
@@ -225,10 +225,10 @@
 		].join(';');
 	});
 
-	/// 拖拽中的临时选框
+	/// Temporary selection box while dragging
 	const dragStyle = $derived.by(() => {
 		const shot = $screen.current;
-		/* istanbul ignore next -- 不可达防御守卫：调用点的前置条件已保证 */
+		/* istanbul ignore next -- unreachable defensive guard: caller preconditions already guarantee this */
 		if (!dragSel || !shot) return '';
 		const { start, cur } = dragSel;
 		return [
@@ -241,14 +241,14 @@
 
 	const pointerStyle = $derived.by(() => {
 		const shot = $screen.current;
-		/* istanbul ignore next -- 不可达防御守卫：调用点的前置条件已保证 */
+		/* istanbul ignore next -- unreachable defensive guard: caller preconditions already guarantee this */
 		if (!shot || !pointer) return 'display: none;';
 		return `left:${(pointer.x / shot.width) * 100}%;top:${(pointer.y / shot.height) * 100}%;`;
 	});
 
 	const hoverStyle = $derived.by(() => {
 		const shot = $screen.current;
-		/* istanbul ignore next -- 不可达防御守卫：调用点的前置条件已保证 */
+		/* istanbul ignore next -- unreachable defensive guard: caller preconditions already guarantee this */
 		if (!shot || !hover) return '';
 		const left = (hover.x / shot.width) * 100;
 		const top = (hover.y / shot.height) * 100;
@@ -258,19 +258,19 @@
 		].join(';');
 	});
 
-	// istanbul ignore next -- 仅在 pointer 存在时被模板读取，else 侧不可达
+	// istanbul ignore next -- read by the template only when pointer exists; the else side is unreachable
 	const screenPointer = $derived(pointer ? toScreen(pointer) : null);
-	// istanbul ignore next -- 仅在 hover 存在时被模板读取，else 侧不可达
+	// istanbul ignore next -- read by the template only when hover exists; the else side is unreachable
 	const screenHover = $derived(hover ? toScreen(hover) : null);
 
 	async function capture(showLog = false) {
-		// 手动刷新时同步刷新显示器列表（显示器热插拔后校验选中项是否失效）
+		// On manual refresh also refresh the monitor list (re-validate the selection after monitor hotplug)
 		if (showLog) screen.listMonitors();
 		const result = await screen.capture(PREVIEW_REGION, selectedDisplayId);
 		if (result && showLog) {
-			logs.add(`已刷新屏幕预览: ${result.width}x${result.height}`, 'success');
+			logs.add(`已刷新屏幕预览: ${result.width}x${result.height}`, 'success'); // i18n-keep
 		} else if (!result && $screen.error) {
-			logs.add(`屏幕预览刷新失败: ${$screen.error}`, 'error');
+			logs.add(`屏幕预览刷新失败: ${$screen.error}`, 'error'); // i18n-keep
 		}
 	}
 
@@ -292,31 +292,31 @@
 		};
 	}
 
-	/// 用拾取到的真实颜色更新 ColorPicker（调用点已被 {#if pointer.color} 守卫）
+	/// Update ColorPicker with the picked real color (call site already guarded by {#if pointer.color})
 	function usePickedColor() {
 		targetColor = pointer!.color!;
 	}
 
 	function copyPickedColor() {
-		void copyText(pointer!.color!, '颜色');
+		void copyText(pointer!.color!, '颜色'); // i18n-keep
 	}
 
 	async function copyText(text: string, label: string) {
 		try {
 			await navigator.clipboard.writeText(text);
-			logs.add(`已复制${label}: ${text}`, 'info');
+			logs.add(`已复制${label}: ${text}`, 'info'); // i18n-keep
 		} catch {
-			logs.add('复制失败（剪贴板不可用）', 'warning');
+			logs.add('复制失败（剪贴板不可用）', 'warning'); // i18n-keep
 		}
 	}
 
 	$effect(() => {
-		// 挂载时加载显示器列表（listMonitors 写 $screen，保持本 effect 无依赖避免重入）
+		// Load the monitor list on mount (listMonitors writes $screen; keep this effect dependency-free to avoid re-entry)
 		screen.listMonitors();
 	});
 
 	$effect(() => {
-		// 选中显示器从最新列表消失时重置回主显示器（列表刷新后触发）
+		// Reset to the primary monitor when the selected display disappears from the latest list (runs after list refresh)
 		if (
 			selectedDisplayId !== null &&
 			$screen.monitors.length > 0 &&
@@ -327,8 +327,8 @@
 	});
 
 	$effect(() => {
-		// 仅挂载时检查一次：capture 会写 $screen（loading/error），直接订阅会在
-		// invoke 模式下于首个 IPC 响应前无限重入（effect_update_depth_exceeded）。
+		// Check once on mount only: capture writes $screen (loading/error), so subscribing directly would
+		// re-enter infinitely before the first IPC response in invoke mode (effect_update_depth_exceeded).
 		untrack(() => {
 			if (!$screen.current) {
 				capture();
@@ -346,16 +346,16 @@
 <div class="screen-page">
 	<section class="page-header">
 		<div>
-			<h2 class="page-title">屏幕预览</h2>
-			<p class="page-subtitle">截图预览、拖拽框选区域、坐标与真实像素取色、颜色匹配高亮</p>
+			<h2 class="page-title">屏幕预览</h2><!-- i18n-keep -->
+			<p class="page-subtitle">截图预览、拖拽框选区域、坐标与真实像素取色、颜色匹配高亮</p><!-- i18n-keep -->
 		</div>
 		<div class="header-actions">
 			<label class="toggle">
 				<input type="checkbox" bind:checked={autoRefresh} />
-				<span>实时刷新</span>
+				<span>实时刷新</span><!-- i18n-keep -->
 			</label>
 			<button class="btn btn-primary" onclick={() => capture(true)} disabled={$screen.loading}>
-				{$screen.loading ? '刷新中' : '刷新截图'}
+				{$screen.loading ? '刷新中' : '刷新截图'}<!-- i18n-keep -->
 			</button>
 		</div>
 	</section>
@@ -364,9 +364,9 @@
 		<section class="preview-card">
 			<div class="preview-toolbar">
 				<div>
-					<strong>画面</strong>
+					<strong>画面</strong><!-- i18n-keep -->
 					<span>
-						{$screen.current ? `${$screen.current.width}x${$screen.current.height} @ ${$screen.current.region.x},${$screen.current.region.y}` : '等待截图'}
+						{$screen.current ? `${$screen.current.width}x${$screen.current.height} @ ${$screen.current.region.x},${$screen.current.region.y}` : '等待截图'}<!-- i18n-keep -->
 						{' · ' + $screen.lastUpdated}
 					</span>
 				</div>
@@ -381,7 +381,7 @@
 					<div
 						class="image-frame"
 						role="img"
-						aria-label="屏幕截图预览：拖拽框选区域，单击拾取坐标与颜色"
+						aria-label={'屏幕截图预览：拖拽框选区域，单击拾取坐标与颜色' /* i18n-keep */}
 						onpointerdown={handlePointerDown}
 						onpointermove={handlePointerMove}
 						onpointerup={handlePointerUp}
@@ -390,7 +390,7 @@
 						<img
 							bind:this={imgEl}
 							src={$screen.current.image}
-							alt="屏幕截图"
+							alt={'屏幕截图' /* i18n-keep */}
 							draggable="false"
 							onload={prepareCanvas}
 						/>
@@ -426,24 +426,25 @@
 					</div>
 				{:else}
 					<div class="empty-preview">
-						<span>尚无截图</span>
-						<button class="btn" onclick={() => capture(true)}>立即捕获</button>
+						<span>尚无截图</span><!-- i18n-keep -->
+						<button class="btn" onclick={() => capture(true)}>立即捕获</button><!-- i18n-keep -->
 					</div>
 				{/if}
 			</div>
 
 			<div class="preview-hints">
-				<span>单击：拾取坐标与真实颜色</span>
-				<span>拖拽：框选搜索区域（同步右侧）</span>
-				<span>坐标为屏幕绝对坐标</span>
+				<span>单击：拾取坐标与真实颜色</span><!-- i18n-keep -->
+				<span>拖拽：框选搜索区域（同步右侧）</span><!-- i18n-keep -->
+				<span>坐标为屏幕绝对坐标</span><!-- i18n-keep -->
 			</div>
 
 			{#if $screen.error}
 				<div class="error-panel">
 					<span>{$screen.error}</span>
-					<!-- capture 开始即清空 error（面板随之卸载），loading 期间的"重试中"文案不可达，按钮恒为"重试" -->
+					<!-- capture clears error as soon as it starts (the panel unmounts with it); the "retrying" copy
+					     during loading is unreachable, so the button always reads "retry" -->
 					<button class="btn btn-sm" onclick={() => capture(true)} disabled={$screen.loading}>
-						重试
+						重试<!-- i18n-keep -->
 					</button>
 				</div>
 			{/if}
@@ -452,14 +453,14 @@
 		<aside class="tools-card">
 			<div class="tool-section">
 				<div class="section-heading">
-					<span>显示器</span>
-					<span class="muted">{$screen.monitors.length > 0 ? `${$screen.monitors.length} 个` : '加载中'}</span>
+					<span>显示器</span><!-- i18n-keep -->
+					<span class="muted">{$screen.monitors.length > 0 ? `${$screen.monitors.length} 个` : '加载中'}</span><!-- i18n-keep -->
 				</div>
 				<select class="form-input" bind:value={selectedDisplayId}>
-					<option value={null}>主显示器</option>
+					<option value={null}>主显示器</option><!-- i18n-keep -->
 					{#each $screen.monitors as monitor (monitor.id)}
 						<option value={monitor.id}>
-							{(monitor.name || '显示器 ' + monitor.id) + (monitor.isPrimary ? ' （主）' : '') + ' · ' + monitor.bounds.width + 'x' + monitor.bounds.height}
+							{(monitor.name || '显示器 ' + monitor.id) + (monitor.isPrimary ? ' （主）' : '') + ' · ' + monitor.bounds.width + 'x' + monitor.bounds.height}<!-- i18n-keep -->
 						</option>
 					{/each}
 				</select>
@@ -470,41 +471,41 @@
 
 			<div class="tool-section">
 				<div class="section-heading">
-					<span>区域</span>
-					<button class="link-btn" onclick={fitFullImage} disabled={!$screen.current}>全图</button>
+					<span>区域</span><!-- i18n-keep -->
+					<button class="link-btn" onclick={fitFullImage} disabled={!$screen.current}>全图</button><!-- i18n-keep -->
 				</div>
 				<RegionPicker bind:value={region} />
 				<div class="copy-row">
-					<button class="btn tool-btn" onclick={selectPointAsRegion} disabled={!pointer}>以坐标为中心</button>
+					<button class="btn tool-btn" onclick={selectPointAsRegion} disabled={!pointer}>以坐标为中心</button><!-- i18n-keep -->
 					<button
 						class="link-btn"
-						onclick={() => copyText(`${region.x},${region.y},${region.width},${region.height}`, '区域')}
+						onclick={() => copyText(`${region.x},${region.y},${region.width},${region.height}`, '区域' /* i18n-keep */)}
 						disabled={region.width <= 0}
-					>复制区域</button>
+					>复制区域</button><!-- i18n-keep -->
 				</div>
 			</div>
 
 			<div class="tool-section">
 				<div class="section-heading">
-					<span>颜色</span>
-					<span class="muted">用于触发器配置</span>
+					<span>颜色</span><!-- i18n-keep -->
+					<span class="muted">用于触发器配置</span><!-- i18n-keep -->
 				</div>
 				<ColorPicker bind:value={targetColor} bind:tolerance />
 				<div class="color-summary">
 					<span class="swatch" style={'background: ' + targetColor}></span>
 					<code>{targetColor}</code>
-					<span>{'容差 ' + tolerance}</span>
+					<span>{'容差 ' + tolerance}</span><!-- i18n-keep -->
 				</div>
 				<label class="toggle match-toggle">
 					<input type="checkbox" bind:checked={matchEnabled} disabled={!hasImage} />
-					<span>在画面中高亮匹配像素</span>
+					<span>在画面中高亮匹配像素</span><!-- i18n-keep -->
 				</label>
 				{#if matchEnabled}
 					<div class="match-result">
 						{#if matchCount > 0}
-							匹配 <strong>{matchCount.toLocaleString()}</strong> 个像素
+							匹配 <strong>{matchCount.toLocaleString()}</strong> 个像素<!-- i18n-keep -->
 						{:else}
-							无匹配像素
+							无匹配像素<!-- i18n-keep -->
 						{/if}
 					</div>
 				{/if}
@@ -512,27 +513,27 @@
 
 			<div class="tool-section">
 				<div class="section-heading">
-					<span>坐标</span>
-					<span class="muted">点击画面拾取</span>
+					<span>坐标</span><!-- i18n-keep -->
+					<span class="muted">点击画面拾取</span><!-- i18n-keep -->
 				</div>
 				{#if pointer && screenPointer}
 					<div class="coordinate-card">
 						<div class="coordinate-main">
 							<strong>{screenPointer.x + ', ' + screenPointer.y}</strong>
-							<button class="link-btn" onclick={() => copyText(`${screenPointer.x},${screenPointer.y}`, '坐标')}>复制</button>
+							<button class="link-btn" onclick={() => copyText(`${screenPointer.x},${screenPointer.y}`, '坐标')}>复制</button><!-- i18n-keep -->
 						</div>
 						{#if pointer.color}
 							<div class="picked-color">
 								<span class="swatch" style={`background: ${pointer.color}`}></span>
 								<code>{pointer.color}</code>
-								<button class="link-btn" onclick={usePickedColor}>设为查找颜色</button>
-								<button class="link-btn" onclick={copyPickedColor}>复制</button>
+								<button class="link-btn" onclick={usePickedColor}>设为查找颜色</button><!-- i18n-keep -->
+								<button class="link-btn" onclick={copyPickedColor}>复制</button><!-- i18n-keep -->
 							</div>
 						{/if}
-						<span class="coord-note">{'截图内坐标 ' + pointer.x + ', ' + pointer.y}</span>
+						<span class="coord-note">{'截图内坐标 ' + pointer.x + ', ' + pointer.y}</span><!-- i18n-keep -->
 					</div>
 				{:else}
-					<div class="empty-tool">点击截图区域以记录坐标。</div>
+					<div class="empty-tool">点击截图区域以记录坐标。</div><!-- i18n-keep -->
 				{/if}
 			</div>
 		</aside>
@@ -981,9 +982,9 @@
 		border-color: var(--accent-green);
 	}
 
-	/* 暗色主题：本页主按钮无独立 hover 背景，hover 经 .btn:hover 落入中性
-	   var(--border-color)（#343a43），深色文字仅约 1.64:1；hover 时切回白字
-	   （中性底上约 13.3:1，远高于 AA）。 */
+	/* Dark theme: this page's primary button has no dedicated hover background; hover falls into the
+	   neutral var(--border-color) (#343a43) via .btn:hover, where dark text is only about 1.64:1;
+	   on hover the text switches back to white (about 13.3:1 on the neutral base, well above AA). */
 	:global(:root:not([data-theme='light'])) .btn-primary:hover {
 		color: white;
 	}
