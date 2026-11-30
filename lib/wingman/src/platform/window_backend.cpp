@@ -1,7 +1,9 @@
-// Window 静态类平台实现，自 src/window.cpp 整体迁入（平台分支收口在
-// platform 分区，边界守卫豁免区）：Windows 直连 Win32，Linux/macOS 经
-// IWindow 后端工厂接线。win32_window.cpp 是 Windows 侧 IWindow 接口的
-// 平行实现（script/modules 消费的是本文件的 Window 静态类）。
+// Platform implementation of the static Window class, moved wholesale from
+// src/window.cpp (platform branches are funneled into the platform section,
+// a boundary-guard exempt zone): Windows talks to Win32 directly, Linux/macOS
+// go through the IWindow backend factory. win32_window.cpp is the parallel
+// implementation of the Windows-side IWindow interface (script/modules
+// consume the static Window class in this file).
 #include "wingman/window.hpp"
 
 #ifdef _WIN32
@@ -23,7 +25,8 @@
 
 namespace {
 
-// 匿名命名空间位于全局作用域，platform::win 需显式引入
+// The anonymous namespace sits at global scope, so platform::win must be
+// brought in explicitly
 using wingman::platform::win::opaqueHwnd;
 
 struct EnumWindowsData {
@@ -251,12 +254,15 @@ bool Window::waitClose(const std::string& title, int timeoutMs) {
 #include "wingman/platform/iwindow.hpp"
 #include <memory>
 
-// 平台窗口后端工厂接线（前向声明消费，无公开头文件，同 clipboard.cpp 模式）。
-// Linux 2026-09-15、macOS 2026-09-16 接线；此前两平台此分支恒空 stub，
-// X11Window/CocoaWindow 有完整实现却全库零消费者（装配断链）。其余平台
-// windowBackend 恒空，转发方法的空守卫自然给出 stub 语义。
+// Platform window backend factory wiring (consumed via forward declaration,
+// no public header, same pattern as clipboard.cpp). Wired for Linux on
+// 2026-09-15 and macOS on 2026-09-16; before that this branch was a
+// permanently empty stub on both platforms, with X11Window/CocoaWindow fully
+// implemented yet zero consumers anywhere in the library (assembly gap). On
+// remaining platforms windowBackend stays empty, and the null guards in the
+// forwarded methods naturally give stub semantics.
 #if defined(__linux__)
-// gcc 在 Linux 上把 `linux` 定义为 1（遗留宏），命名空间限定需要 undo（同 x11_factory.cpp）
+// gcc defines `linux` as 1 on Linux (legacy macro); the namespace qualifier needs undoing (same as x11_factory.cpp)
 #if defined(linux)
 #undef linux
 #endif
@@ -274,10 +280,13 @@ namespace wingman {
 
 namespace {
 
-// 每次调用经工厂独立创建 IWindow（自带平台连接），同 screen.cpp 先例：规避跨
-// 线程共享 Display/连接的线程安全问题；连接建立走本地通道，开销亚毫秒。
-// 工厂内部已 initialize()，环境缺失时方法随 !initialized_ 路径优雅返回
-// 空值，与原 stub 语义一致。
+// Each call creates a fresh IWindow through the factory (which owns its own
+// platform connection), following the screen.cpp precedent: avoids the
+// thread-safety issues of sharing a Display/connection across threads;
+// connection setup goes over a local channel and costs sub-millisecond.
+// The factory runs initialize() internally; when the environment is missing,
+// methods gracefully return empty values along the !initialized_ path,
+// matching the original stub semantics.
 std::unique_ptr<platform::IWindow> windowBackend() {
 #if defined(__linux__)
     return platform::linux::createX11Window();
@@ -311,8 +320,9 @@ std::vector<WindowInfo> Window::enumerate() {
     if (!backend) {
         return result;
     }
-    // 语义对齐 Windows 分支：只列用户可见的顶层窗口（Windows 走
-    // IsWindowVisible 过滤；X11 侧 _NET_CLIENT_LIST 亦含最小化/隐藏窗口）
+    // Semantics aligned with the Windows branch: list only user-visible
+    // top-level windows (Windows filters via IsWindowVisible; the X11 side's
+    // _NET_CLIENT_LIST also contains minimized/hidden windows)
     for (auto& info : backend->enumerate()) {
         if (!backend->isVisible(info.handle)) {
             continue;
@@ -328,9 +338,11 @@ std::vector<WindowInfo> Window::enumerate() {
     return result;
 }
 
-// 写操作（activate/close/move/...）统一前置 isValid：Windows 分支各 API 对
-// 无效句柄天然返回失败，X11 侧 BadWindow 是异步 error（函数本体恒 true），
-// 归一为 false 避免脚本拿到假成功。
+// Write operations (activate/close/move/...) uniformly check isValid first:
+// the Windows branch's APIs naturally fail on invalid handles, while on the
+// X11 side BadWindow is an async error (the function body always returns
+// true), so results are normalized to false to keep scripts from getting a
+// false success.
 
 bool Window::activate(WindowHandle hwnd) {
     auto backend = windowBackend();
@@ -403,7 +415,7 @@ bool Window::resize(WindowHandle hwnd, int width, int height) {
 }
 
 uint64_t Window::key(WindowHandle hwnd) {
-    // 非 Windows 平台 WindowHandle 本就是 uint64_t
+    // On non-Windows platforms WindowHandle is already a uint64_t
     return static_cast<uint64_t>(hwnd);
 }
 

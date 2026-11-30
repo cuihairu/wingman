@@ -16,9 +16,10 @@ namespace wingman {
 
 namespace {
 
-// 活跃执行态：执行线程正在（或即将）占用该脚本的引擎实例。
-// 从这些状态迁出必须经 stopScript_Locked（协作停止 + 释放 manager 侧引擎
-// 引用），否则后续重跑可能复用执行线程仍在使用的引擎（数据竞争）。
+// Active execution states: the execution thread is (or is about to be) using this script's
+// engine instance. Leaving any of these states must go through stopScript_Locked (cooperative
+// stop + releasing the manager-side engine reference); otherwise a later rerun may reuse an
+// engine the execution thread is still using (data race).
 bool isActiveScriptState(ScriptState state) {
 	return state == ScriptState::running ||
 	       state == ScriptState::paused ||
@@ -292,10 +293,12 @@ bool ScriptManager::runScriptInternal(const std::string& name) {
 
 		infoPtr = it->second;
 
-		// 重入防护：同步执行模型下 running/starting/paused/stopping 都意味着
-		// 执行线程正在（或即将）占用当前引擎实例，放行重跑会让两个执行线程
-		// 并发复用同一引擎（数据竞争）。旧实现在此对 running 先 stop 再重启，
-		// 但 running 从不可达（见下方 running 赋值点注释），该分支实为死代码。
+		// Reentrancy guard: under the synchronous execution model, running/starting/paused/stopping
+		// all mean the execution thread is (or is about to be) using the current engine instance.
+		// Allowing a rerun would let two execution threads reuse the same engine concurrently (data
+		// race). The old implementation stopped and restarted a running script here, but running
+		// was never reachable (see the comment at the running assignment below), so that branch
+		// was effectively dead code.
 		if (isActiveScriptState(infoPtr->state)) {
 			infoPtr->lastError = "script is already running: " + name;
 			return false;
@@ -308,9 +311,10 @@ bool ScriptManager::runScriptInternal(const std::string& name) {
 		++infoPtr->runGeneration;
 		myGeneration = infoPtr->runGeneration;
 
-		// 执行统计：启动即计数；lastDurationMs 归零（终局是否归属本代由
-		// 各终局点的被超越检查把关，被超越的运行不改本代统计之外的任何字段——
-		// 但 lastRunAt/lastDurationMs 无代际归属语义，直接覆盖即可）
+		// Execution stats: count at launch and reset lastDurationMs (whether a terminal outcome
+		// belongs to this generation is guarded by the superseded check at each terminal point;
+		// a superseded run does not modify any field outside its own generation's stats — but
+		// lastRunAt/lastDurationMs have no generation ownership semantics, so overwrite directly)
 		++infoPtr->stats.runCount;
 		infoPtr->stats.lastRunAt = std::chrono::duration_cast<std::chrono::milliseconds>(
 			std::chrono::system_clock::now().time_since_epoch()
@@ -325,7 +329,8 @@ bool ScriptManager::runScriptInternal(const std::string& name) {
 				infoPtr->lastError = "failed to create engine for language: " + infoPtr->language;
 				return false;
 			}
-			// 将脚本引擎的 print/stdout 路由到 logScriptOutput（经 m_outputCallback 下发）。
+			// Route the script engine's print/stdout to logScriptOutput (dispatched via
+			// m_outputCallback).
 			auto scriptName = infoPtr->config.name;
 			infoPtr->engine->setOutputCallback([this, scriptName](const std::string& output) {
 				logScriptOutput(scriptName, output);
@@ -337,8 +342,9 @@ bool ScriptManager::runScriptInternal(const std::string& name) {
 			infoPtr->engine->setGlobal(k, script::ScriptValue::fromString(v));
 		}
 
-		// 执行引用必须在锁内取：锁外读取会与并发 stopScript_Locked 的
-		// engine.reset() 竞争（可能拿到空引用）
+		// The execution reference must be taken under the lock: reading it outside the lock
+		// races with a concurrent stopScript_Locked's engine.reset() (could yield a null
+		// reference)
 		engineToRun = infoPtr->engine;
 	}
 
@@ -346,11 +352,14 @@ bool ScriptManager::runScriptInternal(const std::string& name) {
 	// Note: true interruptibility requires engine-level cooperation (e.g., debug hooks)
 	// This implementation provides timeout detection and state cleanup, but the engine
 	// may continue running in the background until it naturally completes or fails.
-	// 超时/协作停止路径会 detach 执行线程，因此所有跨 detach 生命周期的对象必须
-	// 按值捕获（此前按引用捕获局部栈对象，线程在主线程返回后写悬空引用，实测段
-	// 错误）；engine 以 shared_ptr 与线程共享，manager 侧只释放引用（绝不
-	// shutdown——那会销毁执行线程正在使用的 lua_State）——detach 后线程跑完
-	// 自然销毁引擎，重跑/卸载也不会与执行并发复用同一引擎。
+	// The timeout/cooperative-stop paths detach the execution thread, so everything living
+	// across the detach must be captured by value (a previous version captured local stack
+	// objects by reference; the thread wrote to dangling references after the main thread
+	// returned, causing observed segfaults). The engine is shared with the thread via shared_ptr;
+	// the manager side only drops its reference (never shutdown — that would destroy the
+	// lua_State the execution thread is using). After detach, the thread destroys the engine
+	// naturally when it finishes, so reruns/unloads never reuse the same engine concurrently
+	// with an active execution.
 	auto scriptDone = std::make_shared<std::atomic<bool>>(false);
 	auto scriptSuccess = std::make_shared<std::atomic<bool>>(false);
 	const std::string scriptPath = infoPtr->config.path;
@@ -370,7 +379,8 @@ bool ScriptManager::runScriptInternal(const std::string& name) {
 			scriptDone->store(true);
 		});
 	} catch (const std::exception& e) {
-		// 线程创建失败不能停在 starting：重入防护会永久拒绝后续 run/stop
+		// A thread creation failure must not leave the state at starting: the reentrancy guard
+		// would permanently reject subsequent run/stop calls
 		std::lock_guard<std::mutex> lock(m_mutex);
 		infoPtr->state = ScriptState::error;
 		infoPtr->lastError = std::string("failed to launch execution thread: ") + e.what();
@@ -380,12 +390,14 @@ bool ScriptManager::runScriptInternal(const std::string& name) {
 	}
 
 	{
-		// 执行线程已起动：状态机迁移到 running。此前实现从不进入 running
-		// （全文件唯一赋值点在 resumeScript，而 resume 前置 paused、pause 前置
-		// running——死锁环），导致 pause/resume 成功腿与 running/paused 状态
-		// 映射全部不可达（2026-09-29 覆盖率扫描登记的结构性缺陷）。
-		// 复查仍是本次运行的 starting 才迁移：并发 stop 可能已置 stopping，
-		// 更新的运行（runGeneration 变化）也不由本次代为迁移。
+		// The execution thread has started: transition the state machine to running. The previous
+		// implementation never entered running (the only assignment point in this file was in
+		// resumeScript, while resume required paused and pause required running — a deadlock
+		// cycle), leaving the pause/resume success paths and the running/paused state mappings
+		// all unreachable (structural defect registered by the 2026-09-29 coverage scan).
+		// Re-check that the state is still this run's starting before transitioning: a concurrent
+		// stop may already have set stopping, and a newer run (runGeneration changed) must not be
+		// transitioned on this run's behalf either.
 		std::lock_guard<std::mutex> lock(m_mutex);
 		if (infoPtr->state == ScriptState::starting && infoPtr->runGeneration == myGeneration) {
 			infoPtr->state = ScriptState::running;
@@ -416,9 +428,11 @@ bool ScriptManager::runScriptInternal(const std::string& name) {
 	}
 
 	if (timedOut || stopRequested) {
-		// 超时与协作停止共用收尾：置终态 + detach 执行线程 + 释放 manager 侧
-		// 引擎（线程侧 shared_ptr 保活，跑完自然销毁；脚本可能继续在后台跑到
-		// 自然结束/失败——引擎级中断[指令钩子]登记为后续独立项）。
+		// Timeout and cooperative stop share the same finalization: set the terminal state +
+		// detach the execution thread + release the manager-side engine (the thread-side
+		// shared_ptr keeps it alive and destroys it naturally when the run finishes; the script
+		// may keep running in the background until it naturally completes/fails — engine-level
+		// interruption [instruction hooks] is registered as a separate follow-up item).
 		std::lock_guard<std::mutex> lock(m_mutex);
 		// Detach the thread to let it complete independently
 		if (execThread.joinable()) {
@@ -428,7 +442,8 @@ bool ScriptManager::runScriptInternal(const std::string& name) {
 		const bool superseded = it == m_scripts.end() || it->second != infoPtr ||
 		                        infoPtr->runGeneration != myGeneration;
 		if (!superseded) {
-			// 只处置本次运行的引擎；被超越时 infoPtr->engine 属于更新的运行
+			// Only dispose of this run's engine; when superseded, infoPtr->engine belongs to a
+			// newer run
 			infoPtr->engine.reset();
 			if (timedOut) {
 				infoPtr->state = ScriptState::error;
@@ -437,8 +452,9 @@ bool ScriptManager::runScriptInternal(const std::string& name) {
 				infoPtr->stats.lastDurationMs = elapsedMs();
 				infoPtr->stats.totalDurationMs += infoPtr->stats.lastDurationMs;
 			} else {
-				// stopScript 请求的停止：终态 loaded（区别于 completed/error）；
-				// 用户主动停不计成败、不计耗时（runCount 已在启动时计过）
+				// Stop requested by stopScript: terminal state is loaded (distinct from
+				// completed/error); a user-initiated stop does not count as success or failure
+				// and does not record elapsed time (runCount was already counted at launch)
 				infoPtr->state = ScriptState::loaded;
 				infoPtr->lastError.clear();
 			}
@@ -518,28 +534,31 @@ bool ScriptManager::stopScript_Locked(const std::string& name) {
 		return false;
 	}
 
-	// 协作停止：只置停止请求 + 簿记态，不触碰引擎。旧实现直接
-	// engine->shutdown()+reset()——shutdown 会销毁执行线程正在使用的
-	// lua_State（sol::state 重建），跨线程并发即 use-after-free（stop 成功腿
-	// 仅 starting 窗口的并发 stop 可达且必然伴生该竞争，此前从不触发）。
-	// 真正的引擎级中断（Lua 指令钩子 / Python trace）登记为后续独立项；
-	// 当前语义：执行线程自然跑完（与超时路径相同的 detach + 线程侧
-	// shared_ptr 保活模型），runScriptInternal 的等待循环看到 stopRequested
-	// 后收尾。
+	// Cooperative stop: only set the stop request + bookkeeping state; do not touch the engine.
+	// The old implementation called engine->shutdown() + reset() directly — shutdown destroys
+	// the lua_State the execution thread is using (sol::state rebuild), which is a use-after-free
+	// under cross-thread concurrency (the successful stop path was only reachable via a
+	// concurrent stop in the starting window and always entailed that race, which had never been
+	// triggered before). Real engine-level interruption (Lua instruction hook / Python trace)
+	// is registered as a separate follow-up item. Current semantics: let the execution thread
+	// finish naturally (same detach + thread-side shared_ptr keep-alive model as the timeout
+	// path), with runScriptInternal's wait loop finalizing once it sees stopRequested.
 	it->second->stopRequested = true;
 	it->second->state = ScriptState::stopping;
 
-	// 释放 manager 侧引擎引用（引用计数操作，线程安全）：确保后续重跑创建
-	// 新引擎，不会与仍在执行的旧引擎并发复用；引擎对象由执行线程的
-	// shared_ptr 保活、跑完自然销毁。
+	// Release the manager-side engine reference (a reference-count operation, thread-safe):
+	// this ensures a later rerun creates a fresh engine rather than concurrently reusing the old
+	// one still executing. The engine object is kept alive by the execution thread's shared_ptr
+	// and destroyed naturally when the run finishes.
 	it->second->engine.reset();
 	return true;
 }
 
 bool ScriptManager::pauseScript(const std::string& name) {
-	// pause 是簿记级状态：底层脚本线程不被挂起（无引擎级暂停钩子），执行
-	// 继续到自然完成/超时/停止；簿记态影响 pause/resume/callFunction 的前置
-	// 判定与状态上报（GUI/远程观察到的 Paused）。
+	// pause is a bookkeeping-level state: the underlying script thread is not suspended (no
+	// engine-level pause hook) and execution continues until natural completion/timeout/stop;
+	// the bookkeeping state affects the precondition checks of pause/resume/callFunction and the
+	// state reporting (the Paused state observed by the GUI/remote side).
 	std::lock_guard<std::mutex> lock(m_mutex);
 
 	auto it = m_scripts.find(name);
@@ -574,10 +593,12 @@ bool ScriptManager::resumeScript(const std::string& name) {
 bool ScriptManager::callFunction(const std::string& name, const std::string& func,
                                 const std::vector<std::string>& args,
                                 std::string* result) {
-	// 注意：同步执行模型下 running 窗口 = 引擎正被执行线程独占；此刻跨线程
-	// 调用会与 executeFile 并发操作同一引擎（数据竞争）。本接口面向异步执行
-	// 模型设计（脚本驻留后按名调用其函数），当前无生产调用方；引擎级并发
-	// 安全的调用通道随协作停止钩子一并登记为后续独立项。
+	// Note: under the synchronous execution model, the running window = the engine is exclusively
+	// owned by the execution thread; a cross-thread call at that point would operate on the same
+	// engine concurrently with executeFile (data race). This interface was designed for an
+	// asynchronous execution model (call a function of a resident script by name) and currently
+	// has no production caller; an engine-level concurrency-safe call channel is registered
+	// as a separate follow-up item together with the cooperative-stop hooks.
 	std::lock_guard<std::mutex> lock(m_mutex);
 
 	auto it = m_scripts.find(name);

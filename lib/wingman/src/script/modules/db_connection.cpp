@@ -1,6 +1,6 @@
 #include "wingman/script/modules/db_connection.hpp"
 #include <spdlog/spdlog.h>
-#include <algorithm>  // std::transform（显式包含，不依赖传递包含）
+#include <algorithm>  // std::transform (included explicitly, not relying on transitive includes)
 #include <regex>
 #include <sstream>
 #include <unordered_set>
@@ -13,15 +13,15 @@ namespace modules {
 #ifdef WINGMAN_HAS_SQLITE
 
 namespace {
-	// 标识符验证正则表达式
+	// Identifier validation regex
 	const std::regex g_identifierRegex("^[A-Za-z_][A-Za-z0-9_]*$");
 
-	// 操作符白名单
+	// Operator whitelist
 	const std::unordered_set<std::string> g_validOperators = {
 		"=", "!=", ">", ">=", "<", "<=", "like", "in"
 	};
 
-	// SQL 类型白名单验证（用于防止注入）
+	// SQL type allowlist validation (used to prevent injection)
 	bool isValidTypeDef(const std::string& typeDef) {
 		for (char c : typeDef) {
 			if (c == '(' || c == ')' || c == ';' || c == '\'' || c == '"' || c == '-' || c == '/') {
@@ -37,14 +37,14 @@ std::string DbConnection::resolvePath(const std::string& name, const std::string
 		return ":memory:";
 	}
 
-	// 禁止绝对路径
+	// Reject absolute paths
 	if (name.find('/') != std::string::npos || name.find('\\') != std::string::npos ||
 		name.find("..") != std::string::npos) {
 		spdlog::error("Invalid database name: '{}'. Only simple names and ':memory:' are allowed.", name);
 		return "";
 	}
 
-	// 构建 dataDir/name.db 路径
+	// Build the dataDir/name.db path
 	std::filesystem::path dbPath = std::filesystem::path(dataDir) / (name + ".db");
 
 	try {
@@ -56,7 +56,7 @@ std::string DbConnection::resolvePath(const std::string& name, const std::string
 }
 
 bool DbConnection::isPathAllowed(const std::string& path, const std::string& dataDir) {
-	// 允许 :memory: 开头的特殊名称（用于隔离）
+	// Allow special names starting with :memory: (used for isolation)
 	if (path.find(":memory:") == 0) {
 		return true;
 	}
@@ -65,10 +65,10 @@ bool DbConnection::isPathAllowed(const std::string& path, const std::string& dat
 		auto absPath = std::filesystem::absolute(path);
 		auto absDataDir = std::filesystem::absolute(dataDir);
 
-		// 检查路径是否在 dataDir 内
+		// Check whether the path is inside dataDir
 		auto [aEnd, aDirEnd] = std::mismatch(absPath.begin(), absPath.end(), absDataDir.begin(), absDataDir.end());
 		if (aDirEnd != absDataDir.end()) {
-			return false;  // dataDir 不是前缀
+			return false;  // dataDir is not a prefix
 		}
 
 		return true;
@@ -90,7 +90,7 @@ DbConnection::DbConnection(const std::string& name, const std::string& dataDir)
 	int rc = sqlite3_open(m_path.c_str(), &db);
 	if (rc != SQLITE_OK) {
 		spdlog::error("Failed to open database '{}': {}", m_path, db ? sqlite3_errmsg(db) : sqlite3_errstr(rc));
-		// 修复内存泄漏：打开失败时必须关闭 sqlite3 返回的句柄
+		// Fix the memory leak: on open failure the handle returned by sqlite3 must be closed
 		if (db) {
 			sqlite3_close(db);
 		}
@@ -100,7 +100,7 @@ DbConnection::DbConnection(const std::string& name, const std::string& dataDir)
 
 	m_db = db;
 
-	// 启用外键约束
+	// Enable foreign key constraints
 	sqlite3_exec(m_db, "PRAGMA foreign_keys = ON;", nullptr, nullptr, nullptr);
 
 	spdlog::debug("Opened database: {}", m_path);
@@ -115,9 +115,11 @@ void DbConnection::close() {
 	if (m_db) {
 		sqlite3_close(m_db);
 		m_db = nullptr;
-		// 不打日志：close 会从 ~DbConnection 触发，进程退出阶段静态对象的
-		// 析构顺序不定，spdlog registry 可能已先析构（ASan 实测对已销毁
-		// logger 的 heap-use-after-free）。析构路径禁止打日志。
+		// Do not log here: close is triggered from ~DbConnection, and during
+		// process exit the destruction order of static objects is undefined, so
+		// the spdlog registry may already be destroyed (ASan measured a
+		// heap-use-after-free on an already-destroyed logger). Logging is
+		// forbidden on the destruction path.
 	}
 }
 
@@ -133,8 +135,9 @@ DbConnection::Stmt::~Stmt() {
 	}
 }
 
-// Stmt 不提供移动语义（声明处已说明）：prepare() 以纯右值返回，
-// C++17 强制省略拷贝保证不调用移动构造，故此处无移动操作定义。
+// Stmt provides no move semantics (noted at the declaration): prepare() returns
+// a prvalue, and C++17 guaranteed copy elision ensures the move constructor is
+// never called, so no move operations are defined here.
 
 DbConnection::Stmt DbConnection::prepare(const std::string& sql) {
 	if (!m_db) {
@@ -274,7 +277,7 @@ bool DbConnection::transaction(TransactionCallback callback) {
 		return false;
 	}
 
-	// 开始事务
+	// Begin transaction
 	if (sqlite3_exec(m_db, "BEGIN;", nullptr, nullptr, nullptr) != SQLITE_OK) {
 		spdlog::error("Failed to begin transaction: {}", sqlite3_errmsg(m_db));
 		return false;
@@ -282,11 +285,11 @@ bool DbConnection::transaction(TransactionCallback callback) {
 
 	m_inTransaction = true;
 
-	// 执行回调
+	// Execute the callback
 	try {
 		callback(*this);
 
-		// 提交事务
+		// Commit transaction
 		if (sqlite3_exec(m_db, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK) {
 			spdlog::error("Failed to commit transaction: {}", sqlite3_errmsg(m_db));
 			sqlite3_exec(m_db, "ROLLBACK;", nullptr, nullptr, nullptr);
@@ -320,9 +323,10 @@ int DbConnection::changes() const {
 	return 0;
 }
 
-// 事务回调内直接使用加锁版 execute/query/scalar：m_mutex 为
-// recursive_mutex，回调重入加锁版不会死锁，曾经的 Unlocked 变体
-// 从未有任何调用方（死代码），已于 2026-09 移除。
+// Inside the transaction callback, the locked execute/query/scalar variants are
+// used directly: m_mutex is a recursive_mutex, so the callback re-entering the
+// locked variants cannot deadlock; the former Unlocked variants never had any
+// caller (dead code) and were removed in 2026-09.
 
 #else // !WINGMAN_HAS_SQLITE
 
@@ -372,13 +376,13 @@ bool DbTable::create(const Schema& schema) {
 		return false;
 	}
 
-	// 验证表名
+	// Validate the table name
 	if (!isValidIdentifier(m_tableName)) {
 		spdlog::error("Invalid table name: '{}'", m_tableName);
 		return false;
 	}
 
-	// 构建 CREATE TABLE 语句
+	// Build the CREATE TABLE statement
 	std::ostringstream sql;
 	sql << "CREATE TABLE IF NOT EXISTS " << m_tableName << " (";
 
@@ -389,7 +393,7 @@ bool DbTable::create(const Schema& schema) {
 			return false;
 		}
 
-		// 验证类型定义（防止 SQL 注入）
+		// Validate the type definition (prevents SQL injection)
 		if (!isValidTypeDef(typeDef)) {
 			spdlog::error("Invalid type definition for field '{}': '{}'. Only basic types and simple constraints allowed.", field, typeDef);
 			return false;
@@ -411,16 +415,16 @@ bool DbTable::insert(const Row& row) {
 		return false;
 	}
 
-	// 验证表名
+	// Validate the table name
 	if (!isValidIdentifier(m_tableName)) {
 		return false;
 	}
 
-	// 构建 INSERT 语句
+	// Build the INSERT statement
 	std::ostringstream sql;
 	sql << "INSERT INTO " << m_tableName << " (";
 
-	// 验证字段名并构建列列表
+	// Validate field names and build the column list
 	std::vector<std::string> fields;
 	std::vector<std::string> placeholders;
 
@@ -433,7 +437,7 @@ bool DbTable::insert(const Row& row) {
 		placeholders.push_back("?");
 	}
 
-	// 写入列名
+	// Write the column names
 	for (size_t i = 0; i < fields.size(); ++i) {
 		if (i > 0) sql << ", ";
 		sql << fields[i];
@@ -441,7 +445,7 @@ bool DbTable::insert(const Row& row) {
 
 	sql << ") VALUES (";
 
-	// 写入占位符
+	// Write the placeholders
 	for (size_t i = 0; i < placeholders.size(); ++i) {
 		if (i > 0) sql << ", ";
 		sql << placeholders[i];
@@ -449,7 +453,7 @@ bool DbTable::insert(const Row& row) {
 
 	sql << ")";
 
-	// 构建参数
+	// Build the params
 	Params params;
 	for (const auto& field : fields) {
 		auto it = row.find(field);
@@ -466,7 +470,7 @@ Row DbTable::get(const std::string& id) {
 		return {};
 	}
 
-	// 假设第一个主键字段名为 'id'
+	// Assume the first primary key field is named 'id'
 	std::string sql = "SELECT * FROM " + m_tableName + " WHERE id = ? LIMIT 1";
 	auto results = m_connection->query(sql, {id}, 1);
 
@@ -630,11 +634,11 @@ bool QueryBuilder::update(const Row& row) {
 
 	const std::string& tableName = m_table->getTableName();
 
-	// 构建 UPDATE 语句
+	// Build the UPDATE statement
 	std::ostringstream sql;
 	sql << "UPDATE " << tableName << " SET ";
 
-	// 分离 SET 字段和 WHERE 字段
+	// Separate SET fields from WHERE fields
 	std::vector<std::string> setFields;
 	std::vector<std::string> setValues;
 
@@ -649,13 +653,13 @@ bool QueryBuilder::update(const Row& row) {
 		return false;
 	}
 
-	// 写入 SET 子句
+	// Write the SET clause
 	for (size_t i = 0; i < setFields.size(); ++i) {
 		if (i > 0) sql << ", ";
 		sql << setFields[i] << " = ?";
 	}
 
-	// 写入 WHERE 子句
+	// Write the WHERE clause
 	if (!m_wheres.empty()) {
 		sql << " WHERE ";
 		for (size_t i = 0; i < m_wheres.size(); ++i) {
@@ -664,7 +668,7 @@ bool QueryBuilder::update(const Row& row) {
 		}
 	}
 
-	// 合并参数：SET 值 + WHERE 值
+	// Merge params: SET values + WHERE values
 	Params params;
 	params.insert(params.end(), setValues.begin(), setValues.end());
 	Params whereParams = buildParams();

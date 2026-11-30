@@ -1,8 +1,8 @@
-// Bitmap 图片文件编解码（fromFile/save）平台实现，自 screen.cpp 整体迁入：
-// Windows GDI+ / macOS ImageIO / OpenCV（WINGMAN_ENABLE_VISION）/ BMP 兜底
-// 四条路径原样保留；平台分支收口在 platform 分区（边界守卫豁免区）。
-// Bitmap 的纯核心（构造/拷贝/移动/像素读写）仍在 bitmap.cpp（A2，Android
-// NDK 与 lua_tests 轻量链接用）。
+// Bitmap image file codec (fromFile/save) platform implementation, moved wholesale from screen.cpp:
+// Windows GDI+ / macOS ImageIO / OpenCV (WINGMAN_ENABLE_VISION) / BMP fallback
+// All four paths are kept as-is; platform branches are confined to the platform sections (boundary-guard exempt zone).
+// Bitmap's pure core (construct/copy/move/pixel read/write) still lives in bitmap.cpp (A2, used by
+// Android NDK and lua_tests for lightweight linking).
 #include "wingman/screen.hpp"
 #include "platform/screen_image_codec.hpp"
 
@@ -72,11 +72,11 @@ constexpr uint32_t kBmpCompressionRgb = 0;
 
 #if defined(_WIN32) || defined(WINGMAN_ENABLE_VISION)
 
-// 模板匹配核心（Windows 与 Linux vision 构建共用）：imread 模板 → 截图
-// BGRA 数据转 BGR → TM_CCOEFF_NORMED → minMaxLoc 阈值判定，单尺度。
-// regionOrigin 为截图区域在屏幕上的原点（结果坐标平移回屏幕坐标系用）。
-// 非静态：screen_backend.cpp 的 Screen::findImage 跨 TU 调用（与 header
-// 声明保持外部链接，否则 Windows 链接期 LNK2019）。
+// Template matching core (shared by Windows and Linux vision builds): imread template -> screenshot
+// BGRA data converted to BGR -> TM_CCOEFF_NORMED -> minMaxLoc threshold check, single scale.
+// regionOrigin is the on-screen origin of the screenshot region (used to translate results back into screen coordinates).
+// Non-static: Screen::findImage in screen_backend.cpp calls this across TUs (keep external linkage
+// to match the header declaration, otherwise Windows link-time LNK2019).
 bool matchTemplateOnBitmap(const std::string& imagePath, uint8_t* bgraData,
                            int width, int height, const Point& regionOrigin,
                            double threshold, Point& result) {
@@ -89,7 +89,7 @@ bool matchTemplateOnBitmap(const std::string& imagePath, uint8_t* bgraData,
     cv::Mat screenBGR;
     cv::cvtColor(screenMat, screenBGR, cv::COLOR_BGRA2BGR);
 
-    // 模板大于搜索区域，必然无匹配
+    // Template larger than the search area: no match is possible
     if (templateImg.rows > screenBGR.rows || templateImg.cols > screenBGR.cols) {
         return false;
     }
@@ -404,9 +404,10 @@ bool Bitmap::save(const std::string& filepath) const {
     }
 
     cv::Mat bgra(m_height, m_width, CV_8UC4, const_cast<uint8_t*>(m_data.get()));
-    // OpenCV 的 BMP/JPEG 编码器不收 4 通道：这三类后缀先 BGRA→BGR；
-    // PNG 保留 alpha 直写。imwrite 对编不了的格式是抛异常而非返回 false，
-    // 兜底转 false 守住「失败返回 false」契约（batch11 save 分支依赖）
+    // OpenCV's BMP/JPEG encoders reject 4-channel input: those suffixes convert BGRA->BGR first;
+    // PNG keeps its alpha and is written directly. imwrite throws for formats it cannot encode
+    // instead of returning false; the catch maps that to false to uphold the "return false on
+    // failure" contract (the batch11 save branch depends on it)
     const std::string lower = [&] {
         std::string out = filepath;
         std::transform(out.begin(), out.end(), out.begin(),

@@ -13,9 +13,10 @@ namespace modules {
 
 namespace {
 
-// 模块级簿记：原生 IFileWatcher 只提供按 id 注销与计数，脚本面的
-// isWatching/getWatchedPaths 按路径查询语义由本表支撑；重复注册同路径
-// 先注销旧观察再挂新（不泄漏原生计数）。
+// Module-level bookkeeping: the native IFileWatcher only offers unwatch-by-id plus counting, so
+// the script-facing isWatching/getWatchedPaths path-query semantics are backed by this table;
+// re-registering the same path unwatches the old watch first, then attaches the new one
+// (no native count leak).
 struct WatchEntry {
 	uint64_t id = 0;
 	bool recursive = true;
@@ -36,29 +37,29 @@ std::string changeTypeName(platform::FileChangeType type) {
 
 } // namespace
 
-// filewatcher 模块（脚本桥接接真版）：原生 FileWatcher（inotify/FSEvents/
-// Win32 平台后端）直连。回调从平台后端线程触发，非线程安全 callable
-// （如 Lua）跨线程调用会崩溃，用 callableThreadSafe 门控（同 hotkey/
-// systemwatch）。命中变化同时以 "filewatcher.changed" 进 EventHub
-// （source "filewatcher"，同受线程安全约束）。
+// filewatcher module (script bridge wired to the real implementation): connects directly to the
+// native FileWatcher (inotify/FSEvents/Win32 platform backends). Callbacks are triggered on the
+// platform backend thread, so calling a non-thread-safe callable (e.g. Lua) across threads would
+// crash; gate on callableThreadSafe (same as hotkey/systemwatch). Matching changes also go to
+// EventHub as "filewatcher.changed" (source "filewatcher", subject to the same thread-safety rule).
 ModuleDescriptor createFileWatcherModule() {
 	ModuleDescriptor mod;
 	mod.name = "filewatcher";
 
-	// watch(path, callback, recursive?) -> id（0 = 失败；重复注册同路径替换旧观察）
+	// watch(path, callback, recursive?) -> id (0 = failure; re-registering the same path replaces the old watch)
 	mod.functions.push_back({"watch", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 2 || !args[0].isString() || !args[1].isCallable()) {
 			return ScriptValue::fromInt(0);
 		}
 		if (!args[1].callableThreadSafe) {
 			EventHub::instance().emit("filewatcher.error", {
-				{"error", "文件监听回调从平台后端线程触发，需要线程安全的 callable（如 Python 函数）。Lua callable 非线程安全，请改用 Python 注册监听。"}
+				{"error", "The file-watch callback fires on a platform backend thread and requires a thread-safe callable (e.g. a Python function). Lua callables are not thread-safe; register the listener from Python instead."}
 			}, "filewatcher");
 			return ScriptValue::fromInt(0);
 		}
 		const std::string path = args[0].asString();
 		const bool recursive = args.size() < 3 || !args[2].isBool() || args[2].asBool();
-		auto callback = args[1].callableVal;  // 拷贝；闭包持有
+		auto callback = args[1].callableVal;  // copy; owned by the closure
 		const uint64_t id = FileWatcher::watch(path,
 			[callback](const platform::FileChange& change) {
 				const std::string type = changeTypeName(change.type);
@@ -94,7 +95,7 @@ ModuleDescriptor createFileWatcherModule() {
 			if (it != g_watches.end()) {
 				const uint64_t oldId = it->second.id;
 				if (oldId != id) {
-					FileWatcher::unwatch(oldId); // 替换注册，不留旧计数
+					FileWatcher::unwatch(oldId); // replace the registration without leaking the old count
 				}
 			}
 			g_watches[path] = WatchEntry{id, recursive};
@@ -102,7 +103,7 @@ ModuleDescriptor createFileWatcherModule() {
 		return ScriptValue::fromInt(static_cast<int64_t>(id));
 	}, "path:string, callback:function, recursive?:boolean -> id:int"});
 
-	// unwatch(path) -> boolean（注销该路径的全部观察）
+	// unwatch(path) -> boolean (unwatches all watches for that path)
 	mod.functions.push_back({"unwatch", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 1 || !args[0].isString()) {
 			return ScriptValue::fromBool(false);

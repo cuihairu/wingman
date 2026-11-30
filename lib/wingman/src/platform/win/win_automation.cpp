@@ -194,10 +194,10 @@ public:
         return info;
     }
 
-    // 平台内部访问器：UIAManager 事件监听用（同文件 static_cast 访问）
+    // Platform-internal accessor: used by UIAManager event listening (reached via a same-file static_cast)
     CComPtr<IUIAutomationElement> elementRef() const { return element_; }
 
-    // Plan 6: 新增方法实现
+    // Plan 6: new method implementations
     std::vector<std::shared_ptr<IUIAElement>> getChildren() override {
         std::vector<std::shared_ptr<IUIAElement>> results;
         if (!element_ || !automation_) return results;
@@ -277,14 +277,14 @@ public:
     }
 
     bool doubleClick() override {
-        // 简单实现：调用两次 click
+        // Simple implementation: invoke click twice
         if (!click()) return false;
         return click();
     }
 
 private:
     CComPtr<IUIAutomationElement> element_;
-    CComPtr<IUIAutomation> automation_;  // Plan 6: 持有 automation 引用，用于 TreeWalker 等
+    CComPtr<IUIAutomation> automation_;  // Plan 6: holds the automation reference, used for TreeWalker etc.
 
     static UIARole controlTypeToRole(CONTROLTYPEID controlType) {
         switch (controlType) {
@@ -313,9 +313,11 @@ private:
     }
 };
 
-// ========== Plan 6 Phase 2: Windows UIA 事件监听（COM）==========
-// COM event handler 回调从 UIA 内部 RPC 线程触发，在其中调用脚本 callable。
-// callable 的线程安全由脚本层（on_property_changed 等）通过 callableThreadSafe 检查保证。
+// ========== Plan 6 Phase 2: Windows UIA event listening (COM)==========
+// COM event handler callbacks fire on UIA's internal RPC thread and invoke
+// the script callable from there. Callable thread-safety is the script
+// layer's responsibility, enforced via the callableThreadSafe check in
+// on_property_changed and friends.
 class WinUiaPropertyChangedHandler : public IUIAutomationPropertyChangedEventHandler {
 public:
     WinUiaPropertyChangedHandler(CComPtr<IUIAutomation> automation, wingman::IUIAManager::UIAEventCallback cb)
@@ -342,9 +344,9 @@ public:
             try {
                 callback_(std::make_shared<UIAElement>(sender, automation_));
             } catch (const std::exception& e) {
-                spdlog::error("[UIA] Win 属性变化回调异常: {}", e.what());
+                spdlog::error("[UIA] Win property-changed callback exception: {}", e.what());
             } catch (...) {
-                spdlog::error("[UIA] Win 属性变化回调未知异常");
+                spdlog::error("[UIA] Win property-changed callback unknown exception");
             }
         }
         return S_OK;
@@ -381,9 +383,9 @@ public:
             try {
                 callback_(std::make_shared<UIAElement>(sender, automation_));
             } catch (const std::exception& e) {
-                spdlog::error("[UIA] Win 结构变化回调异常: {}", e.what());
+                spdlog::error("[UIA] Win structure-changed callback exception: {}", e.what());
             } catch (...) {
-                spdlog::error("[UIA] Win 结构变化回调未知异常");
+                spdlog::error("[UIA] Win structure-changed callback unknown exception");
             }
         }
         return S_OK;
@@ -397,8 +399,9 @@ private:
 class UIAManager : public IUIAManager {
 public:
     ~UIAManager() {
-        // 兜底：未显式 shutdown() 的路径（如异常）也清理监听器并 join 事件线程，
-        // 避免 joinable 线程析构触发 std::terminate。
+        // Fallback: paths that never call shutdown() explicitly (e.g. exceptions)
+        // still clean up listeners and join the event thread, avoiding a
+        // joinable-thread destructor triggering std::terminate.
         if (initialized_) shutdown();
     }
 
@@ -414,7 +417,8 @@ public:
     }
 
     void shutdown() override {
-        // 先清理所有事件监听器（必须在事件线程停止前，cleanupListener 依赖事件线程）
+        // Clean up all event listeners first (must happen before the event
+        // thread stops, as cleanupListener depends on the event thread)
         std::map<uint64_t, std::unique_ptr<WinUiaEventListener>> toCleanup;
         {
             std::lock_guard<std::mutex> lk(listenersMutex_);
@@ -423,7 +427,7 @@ public:
         for (auto& kv : toCleanup) {
             if (kv.second) cleanupListener(*kv.second);
         }
-        // 停止事件线程
+        // Stop the event thread
         if (eventThread_.joinable()) {
             {
                 std::lock_guard<std::mutex> lk(eventMutex_);
@@ -460,7 +464,7 @@ public:
         return findElementRecursive(root, selector);
     }
 
-    // Plan 6: 新增方法实现
+    // Plan 6: new method implementations
     std::shared_ptr<IUIAElement> getElementFromWindow(uint64_t hwnd) override {
         if (!initialized_) return nullptr;
         CComPtr<IUIAutomationElement> element;
@@ -475,7 +479,7 @@ public:
         CComPtr<IUIAutomationElement> root;
         if (FAILED(automation_->GetRootElement(&root)) || !root) return results;
 
-        // UIARole -> ControlType 映射
+        // UIARole -> ControlType mapping
         CONTROLTYPEID controlType = 0;
         switch (role) {
             case UIARole::Button: controlType = UIA_ButtonControlTypeId; break;
@@ -529,10 +533,10 @@ public:
             std::this_thread::sleep_for(std::chrono::milliseconds(stepMs));
             elapsed += stepMs;
         }
-        return findElement(selector); // 超时前最后查一次
+        return findElement(selector); // one last lookup before timeout
     }
 
-    // Plan 6 Phase 2: 事件监听实现
+    // Plan 6 Phase 2: event listening implementation
     uint64_t addPropertyChangedListener(const UIASelector& selector, UIAEventCallback cb) override {
         if (!initialized_) return 0;
         CComPtr<IUIAutomationElement> scope = resolveScopeElement(selector);
@@ -541,7 +545,7 @@ public:
         auto listener = std::make_unique<WinUiaEventListener>();
         listener->scopeElement = scope;
         listener->structureChanged = false;
-        // 监听常用属性：名称/值/启用/可见
+        // Watch the common properties: name/value/enabled/visible
         PROPERTYID propIds[] = { UIA_NamePropertyId, UIA_ValueValuePropertyId,
                                  UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId };
         auto* handler = new WinUiaPropertyChangedHandler(automation_, std::move(cb));
@@ -552,8 +556,8 @@ public:
             hrAdd = automation_->AddPropertyChangedEventHandlerNativeArray(scope, TreeScope_Subtree, nullptr, handler, propIds, 4);
         });
         if (FAILED(hrAdd)) {
-            handler->Release();  // 清理新建引用
-            spdlog::warn("[UIA] AddPropertyChangedEventHandler 失败: 0x{:X}", static_cast<unsigned long>(hrAdd));
+            handler->Release();  // clean up the new reference
+            spdlog::warn("[UIA] AddPropertyChangedEventHandler failed: 0x{:X}", static_cast<unsigned long>(hrAdd));
             return 0;
         }
 
@@ -580,7 +584,7 @@ public:
         });
         if (FAILED(hrAdd)) {
             handler->Release();
-            spdlog::warn("[UIA] AddStructureChangedEventHandler 失败: 0x{:X}", static_cast<unsigned long>(hrAdd));
+            spdlog::warn("[UIA] AddStructureChangedEventHandler failed: 0x{:X}", static_cast<unsigned long>(hrAdd));
             return 0;
         }
 
@@ -610,10 +614,10 @@ private:
     CComPtr<IUIAutomation> automation_;
     bool initialized_ = false;
 
-    // Plan 6 Phase 2: 事件监听
+    // Plan 6 Phase 2: event listening
     struct WinUiaEventListener {
         CComPtr<IUIAutomationElement> scopeElement;
-        WinUiaPropertyChangedHandler* propHandler = nullptr;       // 裸指针，手动 Release
+        WinUiaPropertyChangedHandler* propHandler = nullptr;       // raw pointer, manually Released
         WinUiaStructureChangedHandler* structHandler = nullptr;
         bool structureChanged = false;
     };
@@ -621,7 +625,7 @@ private:
     std::map<uint64_t, std::unique_ptr<WinUiaEventListener>> listeners_;
     std::mutex listenersMutex_;
 
-    // 专用事件线程（MTA，COM Add/RemoveEventHandler 必须在 COM 初始化线程执行）
+    // Dedicated event thread (MTA; COM Add/RemoveEventHandler must run on the COM-initialized thread)
     std::thread eventThread_;
     std::mutex eventMutex_;
     std::condition_variable eventCv_;
@@ -632,7 +636,8 @@ private:
     void ensureEventThread() {
         std::call_once(eventThreadStartFlag_, [this]() {
             eventThread_ = std::thread([this]() {
-                // UIA 事件在 MTA 注册，回调从 UIA 内部 RPC 线程触发，无需用户消息泵
+                // UIA events registered with MTA; callbacks fire on UIA's
+                // internal RPC thread, so no user message pump is needed
                 CoInitializeEx(nullptr, COINIT_MULTITHREADED);
                 while (true) {
                     std::function<void()> task;
@@ -644,9 +649,9 @@ private:
                     }
                     if (task) {
                         try { task(); } catch (const std::exception& e) {
-                            spdlog::error("[UIA] Win 事件线程任务异常: {}", e.what());
+                            spdlog::error("[UIA] Win event-thread task exception: {}", e.what());
                         } catch (...) {
-                            spdlog::error("[UIA] Win 事件线程任务未知异常");
+                            spdlog::error("[UIA] Win event-thread task unknown exception");
                         }
                     }
                 }
@@ -655,9 +660,11 @@ private:
         });
     }
 
-    // 在事件线程同步执行一个 COM 操作并等待完成。
-    // 注意：本函数同步等待 task（doneCv.wait），故调用方按引用捕获的局部变量
-    // （scope/handler/propIds/hrAdd 等）在 task 执行期间有效。禁止改为异步，否则引用悬垂。
+    // Synchronously execute a COM operation on the event thread and wait for
+    // completion. Note: this function synchronously waits on task
+    // (doneCv.wait), so caller-captured locals referenced by the task
+    // (scope/handler/propIds/hrAdd etc.) stay live while the task runs.
+    // Do not make it asynchronous, or those references would dangle.
     void runOnEventThread(const std::function<void()>& task) {
         ensureEventThread();
         std::mutex doneMutex;
@@ -677,7 +684,8 @@ private:
         doneCv.wait(lk, [&]{ return done; });
     }
 
-    // scope 解析：selector 全空→root；非空→findElement 匹配元素；失败 nullptr
+    // scope resolution: all-empty selector -> root; non-empty -> findElement
+    // to match an element; nullptr on failure
     CComPtr<IUIAutomationElement> resolveScopeElement(const UIASelector& selector) {
         bool selectorEmpty = selector.name.empty() && selector.id.empty() &&
                              selector.className.empty() && selector.role == UIARole::Unknown &&
@@ -696,13 +704,14 @@ private:
         runOnEventThread([this, &l]() {
             if (l.structureChanged && l.structHandler && l.scopeElement) {
                 HRESULT hr = automation_->RemoveStructureChangedEventHandler(l.scopeElement, l.structHandler);
-                if (FAILED(hr)) spdlog::warn("[UIA] RemoveStructureChangedEventHandler 失败: 0x{:X}", static_cast<unsigned long>(hr));
+                if (FAILED(hr)) spdlog::warn("[UIA] RemoveStructureChangedEventHandler failed: 0x{:X}", static_cast<unsigned long>(hr));
             } else if (l.propHandler && l.scopeElement) {
                 HRESULT hr = automation_->RemovePropertyChangedEventHandler(l.scopeElement, l.propHandler);
-                if (FAILED(hr)) spdlog::warn("[UIA] RemovePropertyChangedEventHandler 失败: 0x{:X}", static_cast<unsigned long>(hr));
+                if (FAILED(hr)) spdlog::warn("[UIA] RemovePropertyChangedEventHandler failed: 0x{:X}", static_cast<unsigned long>(hr));
             }
         });
-        // RemoveEventHandler 后 UIA 释放 handler 引用，再 Release 我们的新建引用（refCount→0 delete）
+        // After RemoveEventHandler, UIA releases its handler reference; then
+        // Release our new reference (refCount->0 delete)
         if (l.propHandler) { l.propHandler->Release(); l.propHandler = nullptr; }
         if (l.structHandler) { l.structHandler->Release(); l.structHandler = nullptr; }
     }

@@ -27,10 +27,10 @@ bool s_configured = false;
 VisionAi::FrameProvider s_frameProvider;
 std::string s_lastError;
 
-constexpr int kJpegQuality = 82; // 与远程截图（android_screenshot.cpp）同参数
+constexpr int kJpegQuality = 82; // same parameters as the remote screenshot (android_screenshot.cpp)
 
 #if defined(WINGMAN_ENABLE_ML)
-// 本地 ONNX 检测 provider 状态（与 HTTP 配置互斥，s_localMode 标志分流）
+// Local ONNX detection provider state (mutually exclusive with the HTTP config; routed by the s_localMode flag)
 std::unique_ptr<ModelEngine> s_localEngine;
 std::vector<std::string> s_localLabels;
 float s_localMinConfidence = 0.5f;
@@ -41,7 +41,7 @@ void setError(const std::string& msg) {
 	s_lastError = msg;
 }
 
-/// Bitmap(BGRA) → JPEG 字节（bitmapToMat 同款换序，vision.cpp:20）。
+/// Bitmap(BGRA) → JPEG bytes (same channel reorder as bitmapToMat, vision.cpp:20).
 std::vector<uint8_t> encodeJpeg(const Bitmap& bitmap) {
 	cv::Mat rgba(bitmap.getHeight(), bitmap.getWidth(), CV_8UC4,
 	             const_cast<uint8_t*>(bitmap.getData()), bitmap.getWidth() * 4);
@@ -52,9 +52,10 @@ std::vector<uint8_t> encodeJpeg(const Bitmap& bitmap) {
 	return out;
 }
 
-/// provider 响应 → 模型回包 JSON 对象（locate/elements 共用容错抽取）：
-/// OpenAI 信封 choices[0].message.content 或裸对象；content 为字符串时剥
-/// 围栏/杂文本取首 '{' 到末 '}'。失败置 lastError 并返回 nullopt。
+/// provider response → model reply JSON object (fault-tolerant extraction shared by
+/// locate/elements): OpenAI envelope choices[0].message.content or a bare object; when
+/// content is a string, strip fences/noise and take from the first '{' to the last
+/// '}'. On failure set lastError and return nullopt.
 std::optional<nlohmann::json> extractReplyObject(const nlohmann::json& root) {
 	nlohmann::json content = root;
 	if (root.contains("choices") && root["choices"].is_array() && !root["choices"].empty()) {
@@ -77,7 +78,8 @@ std::optional<nlohmann::json> extractReplyObject(const nlohmann::json& root) {
 	return std::nullopt;
 }
 
-/// 截帧（注入优先；锁外执行，避免截帧 JNI 往返期间持配置锁）
+/// Capture a frame (injected provider takes priority; executed outside the lock to avoid
+/// holding the config lock across the capture JNI round trip)
 std::unique_ptr<Bitmap> captureFrameUnlocked(const Rect& region) {
 	VisionAi::FrameProvider provider;
 	{
@@ -90,8 +92,8 @@ std::unique_ptr<Bitmap> captureFrameUnlocked(const Rect& region) {
 	                       : Screen::capture());
 }
 
-/// 闭环共享段①：配置检查 + 截帧（注入优先，锁外执行）+ JPEG 编码。
-/// 任一步失败置 lastError 返回 false。
+/// Closed-loop shared stage 1: config check + frame capture (injected provider first, outside
+/// the lock) + JPEG encoding. Any step failing sets lastError and returns false.
 bool prepareProviderFrame(const Rect& region,
                           VisionAiConfig& outCfg,
                           std::unique_ptr<Bitmap>& outFrame,
@@ -117,7 +119,8 @@ bool prepareProviderFrame(const Rect& region,
 	return true;
 }
 
-/// 闭环共享段②：POST {baseUrl}/chat/completions（Authorization/超时取配置）。
+/// Closed-loop shared stage 2: POST {baseUrl}/chat/completions (Authorization/timeout taken from
+/// the config)
 HttpResponse postChatCompletions(const VisionAiConfig& cfg, const std::string& requestBody) {
 	HttpClient client;
 	client.setDefaultHeader("Authorization", "Bearer " + cfg.apiKey);
@@ -129,8 +132,8 @@ HttpResponse postChatCompletions(const VisionAiConfig& cfg, const std::string& r
 	return client.post(url, requestBody, options);
 }
 
-/// 0–1000 归一 bbox → 像素（x/y 取左上角，w/h 非负）。帧尺寸非法或退化
-/// bbox（零宽高）返回 false。
+/// 0-1000 normalized bbox → pixels (x/y is the top-left corner, w/h non-negative).
+/// Returns false for an invalid frame size or a degenerate bbox (zero width/height).
 bool normalizedBboxToPixels(const nlohmann::json& b, int frameWidth, int frameHeight,
                             int& outX, int& outY, int& outW, int& outH) {
 	if (frameWidth <= 0 || frameHeight <= 0) {
@@ -152,7 +155,7 @@ bool normalizedBboxToPixels(const nlohmann::json& b, int frameWidth, int frameHe
 }
 
 #if defined(WINGMAN_ENABLE_ML)
-/// Bitmap(BGRA) → BGR packed（Tensor::fromImage 输入约定）
+/// Bitmap(BGRA) → BGR packed (input layout expected by Tensor::fromImage)
 std::vector<uint8_t> toBgrPacked(const Bitmap& bitmap) {
 	std::vector<uint8_t> out(static_cast<size_t>(bitmap.getWidth())
 	                         * bitmap.getHeight() * 3);
@@ -166,7 +169,7 @@ std::vector<uint8_t> toBgrPacked(const Bitmap& bitmap) {
 	return out;
 }
 
-/// desc 与标签双向大小写不敏感子串匹配（空 desc 匹配全部）
+/// Case-insensitive bidirectional substring match between desc and label (empty desc matches all)
 bool labelMatches(const std::string& label, const std::string& desc) {
 	if (desc.empty()) {
 		return true;
@@ -181,8 +184,9 @@ bool labelMatches(const std::string& label, const std::string& desc) {
 	return l.find(d) != std::string::npos || d.find(l) != std::string::npos;
 }
 
-/// 本地检测通路共享段：截帧 → ModelHelpers::detectObjects → desc 筛选。
-/// outLabels 输出本次使用的标签表（label 填装用）。失败置 lastError 返回 false。
+/// Shared stage of the local detection path: frame capture → ModelHelpers::detectObjects →
+/// desc filtering. outLabels returns the label list used this time (for filling in labels).
+/// On failure set lastError and return false.
 bool detectLocal(const std::string& desc, const Rect& region,
                  std::vector<ModelHelpers::Detection>& out,
                  std::vector<std::string>& outLabels) {
@@ -210,7 +214,8 @@ bool detectLocal(const std::string& desc, const Rect& region,
 	out = ModelHelpers::detectObjects(*engine, inputName, bgr.data(),
 	                                  frame->getWidth(), frame->getHeight(),
 	                                  minConf, 0.45f);
-	// desc 筛选：classId 越界视作不匹配剔除（labels 缺项标签回退 class_N）
+	// desc filtering: an out-of-range classId is treated as no match and dropped
+	// (missing labels fall back to class_N)
 	std::vector<ModelHelpers::Detection> filtered;
 	for (const auto& det : out) {
 		const std::string label =
@@ -249,7 +254,7 @@ void VisionAi::setup(const VisionAiConfig& cfg) {
 	s_config = cfg;
 	s_configured = true;
 #if defined(WINGMAN_ENABLE_ML)
-	s_localMode = false; // 后调用者生效：HTTP 配置切回默认通路
+	s_localMode = false; // the later caller wins: HTTP config switches back to the default path
 #endif
 }
 
@@ -269,7 +274,7 @@ bool VisionAi::setupLocal(const VisionAiLocalConfig& cfg) {
 	s_localLabels = cfg.labels;
 	s_localMinConfidence = cfg.minConfidence > 0.0f ? cfg.minConfidence : 0.5f;
 	s_localMode = true;
-	s_configured = true; // 本地模式也是「已配置」（isConfigured 覆盖两形态）
+	s_configured = true; // local mode also counts as configured (isConfigured covers both forms)
 	return true;
 #else
 	(void)cfg;
@@ -312,7 +317,7 @@ bool VisionAi::isConfigured() {
 VisionAiConfig VisionAi::config() {
 	std::lock_guard<std::mutex> lock(s_mutex);
 	VisionAiConfig masked = s_config;
-	masked.apiKey.clear(); // 明文不出本接口
+	masked.apiKey.clear(); // do not expose the plaintext key through this interface
 	return masked;
 }
 
@@ -374,7 +379,7 @@ VisionAiBox VisionAi::parseLocateResponse(const std::string& responseBody,
 				box.found = false;
 				return box;
 			}
-			// 0–1000 归一 → 像素；帧尺寸非法或退化 bbox 判失败
+			// 0-1000 normalized → pixels; treat an invalid frame size or degenerate bbox as failure
 			if (!normalizedBboxToPixels(obj["bbox_2d"], frameWidth, frameHeight,
 			                            box.x, box.y, box.w, box.h)) {
 				if (frameWidth <= 0 || frameHeight <= 0) {
@@ -405,9 +410,9 @@ VisionAiBox VisionAi::locate(const std::string& desc, const Rect& region) {
 				return box;
 			}
 			if (dets.empty()) {
-				return box; // 正常未命中（lastError 保持空）
+				return box; // normal miss (lastError stays empty)
 			}
-			// 置信最高一枚
+			// pick the one with the highest confidence
 			const auto best = std::max_element(
 			    dets.begin(), dets.end(),
 			    [](const auto& a, const auto& b) { return a.confidence < b.confidence; });
@@ -476,14 +481,15 @@ std::vector<VisionAiElement> VisionAi::parseElementsResponse(const std::string& 
 		}
 		const nlohmann::json& obj = *objOpt;
 		if (!obj.value("found", false)) {
-			return out; // 模型明示无匹配：正常空批（lastError 保持空）
+			return out; // model explicitly reports no match: normal empty batch (lastError stays empty)
 		}
 		if (!obj.contains("elements") || !obj["elements"].is_array()) {
 			setError("vision-ai: found=true but elements missing/not array");
 			return out;
 		}
 		for (const auto& item : obj["elements"]) {
-			// 单项坏（非对象 / bbox 缺失或退化）跳过不废整批
+			// Skip individual bad items (not an object / missing or degenerate bbox) without
+			// discarding the whole batch
 			if (!item.is_object() || !item.contains("bbox_2d")
 			    || !item["bbox_2d"].is_array() || item["bbox_2d"].size() != 4) {
 				continue;

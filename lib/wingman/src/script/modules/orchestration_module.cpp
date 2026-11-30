@@ -33,16 +33,19 @@ using task_core::Task;
 using task_core::TaskStatus;
 using task_core::taskStatusToString;
 
-// 前置任务进入这些终态即视为失败，传播（跳过）给全部后置任务——
-// 状态口径沿用 task 模块失败语义（failed/canceled/timeout 均为终态失败）。
+// A predecessor reaching any of these terminal states counts as a failure,
+// propagated (skipped) to all downstream tasks — same failure semantics as
+// the task module (failed/canceled/timeout are all terminal failures).
 bool isTaskFailureStatus(TaskStatus status) {
 	return status == TaskStatus::failed || status == TaskStatus::canceled ||
 		status == TaskStatus::timeout;
 }
 
-// 分支条件真值判定（跨语言统一口径）：Bool 按值；Null 为假；Int/Float
-// 非 0 为真；String 非空为真；Array/Object 非空为真；Callable 恒真。
-// 不复用 ScriptValue::asBool（非 Bool 类型一律落默认值，Int 1 会被误判假）。
+// Truthiness of a branch condition (unified across script languages): Bool by
+// value; Null is false; Int/Float non-zero is true; String non-empty is
+// true; Array/Object non-empty is true; Callable always true.
+// Does not reuse ScriptValue::asBool (non-Bool types fall back to the default
+// value, so Int 1 would be misjudged as false).
 bool isTruthy(const ScriptValue& v) {
 	switch (v.type) {
 	case ScriptValue::Type::Null: return false;
@@ -57,16 +60,21 @@ bool isTruthy(const ScriptValue& v) {
 	return false;
 }
 
-// 工作流内任务的调度视图状态：blocked（依赖未满足）/ pending（已就绪待调度）/
-// running / skipped（依赖失败传播跳过）/ canceled（cancel_workflow 取消，含
-// 从未开工的任务）/ done（已落账，终态经 Task 内核读出）。
-// ===== 工作流状态账本 =====
-// 代决（2026-10-16，见 docs/development-todo.md P3 任务持久化条目）：
-// 任务体是不可序列化闭包，自动恢复=假恢复，故只落账不自动恢复。
+// Scheduler-view states of tasks within a workflow: blocked (dependencies
+// unmet) / pending (ready to schedule) / running / skipped (skipped via
+// failure propagation from a dependency) / canceled (canceled via
+// cancel_workflow, including tasks that never started) / done (accounted;
+// terminal state read from the Task core).
+// ===== Workflow state ledger =====
+// Provisional decision (2026-10-16, see the P3 task-persistence entry in
+// docs/development-todo.md): task bodies are non-serializable closures, so
+// auto-resume would be fake resume; only the ledger is written, never
+// auto-resumed.
 
-// 路径解析：环境变量 WINGMAN_WORKFLOW_LEDGER（全路径，测试与运维重定向
-// 用）优先；否则 appDataDir()/workflows.jsonl；app 数据目录不可得则
-// 空路径 = 账本整体关闭。
+// Path resolution: the WINGMAN_WORKFLOW_LEDGER environment variable (full
+// path, for test/ops redirection) takes precedence; otherwise
+// appDataDir()/workflows.jsonl; if the app data dir is unavailable, an empty
+// path disables the ledger entirely.
 static WorkflowLedger makeLedger() {
 	std::filesystem::path file;
 	const char* env = std::getenv("WINGMAN_WORKFLOW_LEDGER");
@@ -79,9 +87,11 @@ static WorkflowLedger makeLedger() {
 	return WorkflowLedger(std::move(file));
 }
 
-// 启动恢复（进程内一次）：本进程首次访问账本时运行。首次访问由第一条
-// submit_workflow / history 触发，此刻本进程尚无在途工作流，账本中
-// 「有提交无终局」者必为上次遗留，补 interrupted 终局并发事件通知
+// Startup recovery (once per process): runs on this process's first ledger
+// access. First access is triggered by the first submit_workflow / history
+// call; at that point this process has no in-flight workflows, so any ledger
+// entry "submitted without a final state" must be left over from a previous
+// run — fill in an interrupted final state and emit an event notification
 static void runLedgerRecovery(WorkflowLedger& ledger) {
 	std::vector<std::string> interrupted;
 	ledger.recoverInterrupted(&interrupted);
@@ -105,8 +115,10 @@ WorkflowLedger& workflowLedger() {
 	return ledger;
 }
 
-// 进程标识（pid + 首启毫秒，进程内稳定）：区分跨进程重号 workflowId。
-// pid 走平台层 Process::getCurrentId，本层不引入平台宏。
+// Process tag (pid + first-start milliseconds, stable within the process):
+// disambiguates workflowIds that collide across processes.
+// pid comes from the platform layer Process::getCurrentId; no platform
+// macros in this layer.
 const std::string& processRunTag() {
 	static const std::string tag = []() {
 		const int64_t ms = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -122,23 +134,26 @@ enum class WfState { blocked, pending, running, skipped, canceled, done };
 struct WfTask {
 	std::string id;
 	std::vector<std::string> dependsOn;
-	ScriptValue::CallableFunc when;  // 分支条件（调度点求值一次，锁外）
+	ScriptValue::CallableFunc when;  // branch condition (evaluated once at schedule point, outside lock)
 	std::shared_ptr<Task> task;
 	WfState state = WfState::blocked;
-	bool skippedByCondition = false;  // skipped 根因：条件过滤链（不判工作流失败）
-	bool announced = false;  // 终态已广播 task_finished（调度线程单点广播）
+	bool skippedByCondition = false;  // skipped cause: condition filter chain (not a workflow failure)
+	bool announced = false;  // terminal state already broadcast as task_finished (single point: scheduler thread)
 };
 
-// 工作流运行实例：单个调度线程做调度决策（传播不动点、选任务、求条件），
-// 每个就绪任务派发到独立 worker 线程执行，工作流内并发度受 maxParallel
-// 约束（默认 1 = 串行）。依赖满足才调度；前置失败/取消沿依赖图传播跳过；
-// 分支条件（when）不成立的任务按条件链跳过。
+// Workflow run instance: a single scheduler thread makes scheduling decisions
+// (propagation fixpoint, task selection, condition evaluation), dispatching
+// each ready task to its own worker thread. In-workflow concurrency is
+// bounded by maxParallel (default 1 = serial). Tasks are scheduled only once
+// dependencies are satisfied; predecessor failure/cancel propagates skip
+// along the dependency graph; tasks whose when condition fails are skipped
+// along the condition chain.
 class WorkflowRun {
 public:
 	WorkflowRun(std::string id, std::string name, int maxParallel, std::vector<WfTask> tasks)
 		: id_(std::move(id)), name_(std::move(name)), maxParallel_(maxParallel),
 		  tasks_(std::move(tasks)) {
-		// 无依赖任务直接进入就绪态
+		// Tasks without dependencies go straight to the ready state
 		for (auto& t : tasks_) {
 			if (t.dependsOn.empty()) t.state = WfState::pending;
 			idToTask_[t.id] = &t;
@@ -146,16 +161,19 @@ public:
 	}
 
 	~WorkflowRun() {
-		stop();  // 防御性收口：正常路径由 WorkflowManager::shutdown 调用
+		stop();  // defensive teardown; normal path calls WorkflowManager::shutdown
 	}
 
 	void start() {
 		thread_ = std::thread([this]() { scheduleLoop(); });
 	}
 
-	// 取消：仅当工作流尚未终局时生效。返回是否发生了取消转换（未知/已终局
-	// 的工作流恒 false——cancel_workflow 契约）。从未开工的任务直接置 canceled；
-	// 执行中的任务协作取消（Task 内核语义）。工作流状态由调度线程唤醒后定稿。
+	// Cancel: effective only while the workflow has not reached a terminal
+	// state. Returns whether a cancel transition happened (unknown/finished
+	// workflows always return false — the cancel_workflow contract). Tasks
+	// that never started are set to canceled directly; running tasks are
+	// canceled cooperatively (Task core semantics). Workflow status is
+	// finalized by the scheduler thread after it wakes up.
 	bool cancelAll() {
 		std::vector<std::shared_ptr<Task>> running;
 		{
@@ -170,15 +188,18 @@ public:
 				}
 			}
 		}
-		// 唤醒调度线程定稿（其可能驻留在 cond_ 上等并发空位）
+		// Wake the scheduler thread to finalize (it may be waiting on cond_
+		// for a free concurrency slot)
 		cond_.notify_all();
-		// 锁外取消执行中任务（Task 方法自持互锁，且不再触发 task.* 事件）
+		// Cancel running tasks outside the lock (Task methods hold their own
+		// locks and no longer emit task.* events)
 		for (auto& task : running) task->cancel();
 		return true;
 	}
 
-	// 停机收口：请求取消 + 取消执行中任务 + join 调度线程与全部 worker。
-	// join 一律在锁外（worker 收尾要拿 mutex_ 记账）。
+	// Shutdown teardown: request cancel + cancel running tasks + join the
+	// scheduler thread and all workers. All joins happen outside the lock
+	// (workers need mutex_ to settle their accounting).
 	void stop() {
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
@@ -194,8 +215,10 @@ public:
 		}
 		for (auto& task : running) task->cancel();
 		if (thread_.joinable()) thread_.join();
-		// 移出后 join：worker 不会在 cancelRequested_ 置位后再派生（调度
-		// 线程派发前统一复查标志，且派发与移出同锁互斥），故此快照完整
+		// Join after moving out: no worker is spawned after cancelRequested_
+		// is set (the scheduler rechecks the flag before dispatch, and
+		// dispatch and move-out are mutually exclusive under the same lock),
+		// so this snapshot is complete
 		std::vector<std::thread> toJoin;
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
@@ -223,8 +246,10 @@ private:
 		case WfState::blocked: return "blocked";
 		case WfState::pending: return "pending";
 		case WfState::running: {
-			// 已派发未收账：以 Task 内核状态为准——协作取消即时置 canceled，
-			// 快照随即反映，不等工作体自然返回（同 task 模块 async 语义）
+			// Dispatched but not yet accounted: defer to the Task core
+			// status — cooperative cancel sets canceled immediately and the
+			// snapshot reflects it at once, without waiting for the work
+			// body to return naturally (same async semantics as task module)
 			const TaskStatus st = t.task->status();
 			return st == TaskStatus::running ? "running" : taskStatusToString(st);
 		}
@@ -235,9 +260,11 @@ private:
 		return "unknown";
 	}
 
-	// 前置失败链根因分类：0=无失败；1=条件跳过链（分支过滤，不判工作流
-	// 失败）；2=失败链（failed/canceled/timeout 及其传播的 skipped）。
-	// 混合前置时失败链优先——任一前置真失败即按失败传播。
+	// Predecessor-failure chain root-cause classification: 0=no failure;
+	// 1=condition-skip chain (branch filtering, not a workflow failure);
+	// 2=failure chain (failed/canceled/timeout and propagated skipped).
+	// With mixed predecessors the failure chain takes precedence — any
+	// genuine predecessor failure propagates as a failure.
 	int depFailureKind(const WfTask& d) const {
 		if (d.state == WfState::canceled) return 2;
 		if (d.state == WfState::done && isTaskFailureStatus(d.task->status())) return 2;
@@ -249,7 +276,7 @@ private:
 		return d.state == WfState::done && d.task->status() == TaskStatus::succeeded;
 	}
 
-	// 调用方已持 mutex_
+	// Caller holds mutex_
 	ScriptValue snapshotLocked() const {
 		std::vector<ScriptValue> taskVals;
 		taskVals.reserve(tasks_.size());
@@ -263,13 +290,16 @@ private:
 			obj["id"] = ScriptValue::fromString(t.id);
 			obj["status"] = ScriptValue::fromString(effectiveStatus(t));
 			obj["dependsOn"] = ScriptValue::fromArray(std::move(deps));
-			// 失败任务携带错误信息（task 模块语义：异常消息或 "Unknown exception"）
+			// Failed tasks carry an error message (task module semantics:
+			// exception message or "Unknown exception")
 			if (t.state == WfState::done && t.task->status() == TaskStatus::failed) {
 				std::string err = t.task->error();
 				if (!err.empty()) obj["error"] = ScriptValue::fromString(err);
 			}
-			// 子任务产出聚合：落账成功任务携带 run() 返回值（含 null 语义歧义
-			// ——返回 null 与未产出同形，字段省略；下游经 get_workflow 读取）
+			// Aggregate task outputs: accounted successful tasks carry the
+			// run() return value (with null ambiguity — returning null looks
+			// the same as no output, so the field is omitted; downstream
+			// consumers read it via get_workflow)
 			if (t.state == WfState::done && t.task->status() == TaskStatus::succeeded) {
 				ScriptValue res = t.task->result();
 				if (!res.isNull()) obj["result"] = std::move(res);
@@ -285,8 +315,10 @@ private:
 		return ScriptValue::fromObject(std::move(result));
 	}
 
-	// 终局账本记录：锁内收集逐任务状态（与快照口径一致），锁外落盘。
-	// 账本只读不阻塞调度，IO 失败静默降级（见 workflow_ledger.hpp）。
+	// Final-state ledger record: collect per-task states under the lock
+	// (same semantics as the snapshot), write to disk outside the lock.
+	// The ledger is write-only and never blocks scheduling; IO failures
+	// degrade silently (see workflow_ledger.hpp).
 	void persistFinish(const std::string& finalStatus) {
 		std::vector<std::pair<std::string, std::string>> statuses;
 		{
@@ -296,10 +328,13 @@ private:
 		workflowLedger().recordFinish(id_, processRunTag(), finalStatus, std::move(statuses));
 	}
 
-	// 流程级事件广播：调度线程单点发出（worker 只记账不 emit），保证
-	// started → task_finished… → finished 全序可断言。emit 一律锁外
-	// （订阅者回调可能重入查询/取消本工作流）。失败传播/条件过滤的
-	// skipped 不单发 task_finished，其数量在 finished 事件 tasks 计数可见。
+	// Flow-level event broadcast: emitted at a single point by the scheduler
+	// thread (workers only account, never emit), guaranteeing a fully
+	// assertable order: started → task_finished... → finished. emit is always
+	// outside the lock (subscriber callbacks may reenter query/cancel on
+	// this workflow). Skipped tasks from failure propagation or condition
+	// filtering do not emit their own task_finished; their count is visible
+	// in the tasks counts of the finished event.
 	void announceFinishedTasks() {
 		std::vector<const WfTask*> batch;
 		{
@@ -312,7 +347,7 @@ private:
 			}
 		}
 		for (const WfTask* t : batch) {
-			const TaskStatus st = t->task->status();  // 落账后终态不再变
+			const TaskStatus st = t->task->status();  // terminal state no longer changes after accounting
 			nlohmann::json payload = {
 				{"workflow", id_},
 				{"task", t->id},
@@ -324,9 +359,11 @@ private:
 		}
 	}
 
-	// 终局事件：status ∈ succeeded/failed/canceled。tasks 计数覆盖落账四态
-	// （failed 含 timeout；other 仅取消窗口出现——执行中未收账任务，其内核
-	// 终态以快照为准，同「协作取消即时反映」语义）。
+	// Final event: status ∈ succeeded/failed/canceled. Task counts cover
+	// the four accounted states (failed includes timeout; other appears only
+	// in the cancel window — running, unaccounted tasks whose core terminal
+	// state is determined by the snapshot, same "immediate cooperative
+	// cancel reflection" semantics).
 	void emitFinished(const std::string& status) {
 		int succeeded = 0, failed = 0, skipped = 0, canceled = 0, other = 0;
 		{
@@ -360,14 +397,16 @@ private:
 
 	void scheduleLoop() {
 		try {
-			// 流程级状态事件：started 首发，task_finished/finished 均由本调度
-			// 线程广播（见 announceFinishedTasks/emitFinished 注）
+			// Flow-level status events: started fires first; task_finished
+			// and finished are both broadcast by this scheduler thread
+			// (see the notes on announceFinishedTasks/emitFinished)
 			EventHub::instance().emit("orchestration.started", {
 				{"workflow", id_},
 				{"name", name_}
 			}, "orchestration");
 			for (;;) {
-				// 广播上一轮以来落账的任务终态（锁外 emit）
+				// Broadcast task terminal states accounted since the last
+				// round (emit outside the lock)
 				announceFinishedTasks();
 				std::unique_lock<std::mutex> lock(mutex_);
 				if (cancelRequested_) {
@@ -378,9 +417,11 @@ private:
 					persistFinish(finalStatus);
 					return;
 				}
-				// 传播不动点：依赖全成功 → blocked 升 pending；前置失败链/条件链
-				// → blocked/pending 落 skipped（根因随链继承，失败链优先）。
-				// 状态单向推进，至多 N 轮收敛。
+				// Propagation fixpoint: all dependencies succeeded → blocked
+				// promotes to pending; predecessor failure/condition chain →
+				// blocked/pending becomes skipped (root cause inherited along
+				// the chain, failure chain takes precedence). States advance
+				// in one direction only, converging in at most N rounds.
 				bool changed = true;
 				while (changed) {
 					changed = false;
@@ -404,7 +445,8 @@ private:
 					}
 				}
 				if (runningCount_ >= static_cast<size_t>(maxParallel_)) {
-					// 并发额度用满：等任一 worker 收尾释放空位
+					// Concurrency budget exhausted: wait for any worker to
+					// finish and free a slot
 					cond_.wait(lock);
 					continue;
 				}
@@ -417,12 +459,15 @@ private:
 				}
 				if (!cand) {
 					if (runningCount_ > 0) {
-						// 无待调度任务但仍有执行中：等 worker 完成后推进后置
+						// No pending tasks but some still running: wait for
+						// workers to finish before advancing downstream tasks
 						cond_.wait(lock);
 						continue;
 					}
-					// 全部终态：定稿工作流状态并收束流程级事件（尾批 task_finished
-					// 已在本轮循环顶广播——无在途 worker，状态自此前冻结）
+					// All terminal: finalize workflow status and wrap up
+					// flow-level events (the final batch of task_finished was
+					// already broadcast at the top of this loop — no workers
+					// in flight, so statuses have been frozen since then)
 					finalizeLocked();
 					const std::string finalStatus = status_;
 					lock.unlock();
@@ -430,11 +475,12 @@ private:
 					persistFinish(finalStatus);
 					return;
 				}
-				// 分支条件在调度点求值一次：锁外执行（谓词可能重入查询/取消
-				// 本工作流，勿持锁调脚本）
+				// Branch condition evaluated once at the scheduling point,
+				// outside the lock (the predicate may reenter query/cancel
+				// on this workflow; never call script while holding the lock)
 				if (cand->when) {
 					ScriptValue::CallableFunc when = std::move(cand->when);
-					cand->when = nullptr;  // 只求值一次，取消竞态下也不重复
+					cand->when = nullptr;  // evaluate only once, even under cancel races
 					lock.unlock();
 					bool go = true;
 					std::string whenErr;
@@ -446,27 +492,35 @@ private:
 						whenErr = "Unknown exception";
 					}
 					lock.lock();
-					// 求值窗口内的取消竞态（含 stop 只置标志不改任务态的路径）：
-					// 交还取消路径，且保证 cancelRequested_ 置位后不再派生 worker
+					// Cancel races within the evaluation window (including the
+					// stop path that only sets the flag without changing task
+					// states): hand off to the cancel path and guarantee no
+					// worker is spawned after cancelRequested_ is set
 					if (cancelRequested_ || cand->state != WfState::pending) continue;
 					if (!whenErr.empty()) {
-						// 条件求值异常沿用 task 模块失败语义：任务落 failed 并
-						// 携带错误信息，沿依赖图按失败链传播
+						// Condition evaluation exceptions reuse the task module
+						// failure semantics: the task lands in failed with the
+						// error message and propagates along the dependency
+						// graph as a failure chain
 						cand->task->fail("when predicate threw: " + whenErr);
 						cand->state = WfState::done;
 						continue;
 					}
 					if (!go) {
-						// 条件不成立 = 分支过滤：落条件链 skipped，后置任务由
-						// 下一轮不动点按条件链传播（不判工作流失败）
+						// Condition false = branch filtering: becomes
+						// condition-chain skipped; successors are propagated
+						// along the condition chain by the next fixpoint round
+						// (not a workflow failure)
 						cand->state = WfState::skipped;
 						cand->skippedByCondition = true;
 						continue;
 					}
 				}
-				// 派发：状态记账与 worker 派生同锁（与 stop 的 worker 移出互斥，
-				// 保证停机快照完整）；执行体在 worker 线程锁外运行，Task 内核
-				// 自带超时/重试/取消语义
+				// Dispatch: state accounting and worker spawn happen under the
+				// same lock (mutually exclusive with stop's worker move-out,
+				// keeping the shutdown snapshot complete); the callable runs
+				// outside the lock on the worker thread, with the Task core
+				// providing timeout/retry/cancel semantics
 				cand->state = WfState::running;
 				++runningCount_;
 				std::shared_ptr<Task> dispatched = cand->task;
@@ -482,7 +536,8 @@ private:
 						}
 						--runningCount_;
 					}
-					// 唤醒调度线程：释放并发空位、推进后置任务或定稿
+					// Wake the scheduler thread: free a concurrency slot,
+					// advance downstream tasks, or finalize
 					cond_.notify_all();
 				});
 			}
@@ -498,8 +553,10 @@ private:
 		}
 	}
 
-	// 定稿：调用方已持 mutex_，且确认无待运行任务。条件链 skipped 是正常
-	// 分支过滤，不判失败；失败链（failed/timeout/失败传播的 skipped）判失败。
+	// Finalize: caller holds mutex_ and has confirmed no tasks remain to
+	// run. Condition-chain skipped is normal branch filtering, not a
+	// failure; the failure chain (failed/timeout/skipped propagated from
+	// failures) counts as failed.
 	void finalizeLocked() {
 		if (status_ != "running") return;
 		if (cancelRequested_) {
@@ -520,17 +577,17 @@ private:
 	std::condition_variable cond_;
 	std::string id_;
 	std::string name_;
-	int maxParallel_ = 1;  // 工作流级并发上限（>=1，提交校验保证）
-	size_t runningCount_ = 0;  // 当前执行中任务数（调度线程派发时递增）
+	int maxParallel_ = 1;  // workflow-level concurrency cap (>=1, guaranteed by submit validation)
+	size_t runningCount_ = 0;  // currently running task count (incremented by scheduler on dispatch)
 	std::vector<WfTask> tasks_;
 	std::unordered_map<std::string, const WfTask*> idToTask_;
 	std::thread thread_;
-	std::vector<std::thread> workers_;  // 每任务一个，stop 统一移出 join
+	std::vector<std::thread> workers_;  // one per task; stop moves them all out for joining
 	bool cancelRequested_ = false;
 	std::string status_ = "running";
 };
 
-// 工作流管理器（进程内全局）：提交校验、实例登记、停机收口
+// Workflow manager (process-wide global): submit validation, instance registry, shutdown teardown
 class WorkflowManager {
 public:
 	~WorkflowManager() { shutdown(); }
@@ -554,7 +611,8 @@ public:
 			run = std::make_shared<WorkflowRun>(workflowId, name, maxParallel, std::move(tasks));
 			workflows_[workflowId] = run;
 		}
-		// 账本提交记录：任务图快照（id + dependsOn），不落可调用体
+		// Ledger submit record: snapshot of the task graph (id + dependsOn),
+		// callables are not persisted
 		std::vector<std::pair<std::string, std::vector<std::string>>> graph;
 		for (const auto& t : run->tasks()) graph.emplace_back(t.id, t.dependsOn);
 		workflowLedger().recordSubmit(workflowId, processRunTag(), name, maxParallel, graph);
@@ -599,8 +657,9 @@ private:
 // Global workflow manager
 WorkflowManager g_workflowManager;
 
-// 提交校验失败：发 orchestration.error 事件并返回 null（与 task 模块
-// task.error 同一形状，脚本可订阅获知拒绝原因）
+// Submit validation failure: emit an orchestration.error event and return
+// null (same shape as the task module's task.error, so scripts can subscribe
+// to learn the rejection reason)
 ScriptValue rejectWithError(const std::string& reason) {
 	EventHub::instance().emit("orchestration.error", {
 		{"error", reason}
@@ -608,15 +667,16 @@ ScriptValue rejectWithError(const std::string& reason) {
 	return ScriptValue::null();
 }
 
-// 依赖环检测（DFS 三色）：自环与多节点环均返回 false
+// Dependency cycle detection (three-color DFS): returns false for both
+// self-loops and multi-node cycles
 bool hasNoDependencyCycle(const std::vector<WfTask>& tasks) {
-	std::unordered_map<std::string, int> color;  // 0 白 1 灰 2 黑
+	std::unordered_map<std::string, int> color;  // 0 white 1 gray 2 black
 	std::function<bool(const WfTask&)> visit = [&](const WfTask& t) -> bool {
 		color[t.id] = 1;
 		for (const auto& dep : t.dependsOn) {
 			const auto it = color.find(dep);
 			int c = it == color.end() ? 0 : it->second;
-			if (c == 1) return false;  // 回边成环
+			if (c == 1) return false;  // back edge means a cycle
 			if (c == 0) {
 				const WfTask* depTask = nullptr;
 				for (const auto& cand : tasks) {
@@ -634,7 +694,8 @@ bool hasNoDependencyCycle(const std::vector<WfTask>& tasks) {
 	return true;
 }
 
-// 账本历史视图（json）→ 脚本值：五型映射，对象保序无关（unordered_map）
+// Ledger history view (json) → script value: five-type mapping; objects are
+// order-insensitive (unordered_map)
 ScriptValue jsonToScriptValue(const nlohmann::json& j) {
 	switch (j.type()) {
 	case nlohmann::json::value_t::null: return ScriptValue::null();
@@ -671,12 +732,16 @@ ModuleDescriptor createOrchestrationModule() {
 	// workflow: {name?: string, maxParallel?: int, tasks: [{id, run,
 	//            dependsOn?, when?, timeoutMs?, maxRetries?, backoffMs?,
 	//            backoffFactor?}]}
-	// 任务在独立 worker 线程上执行，工作流内并发度受 maxParallel（默认 1
-	// 串行）约束：run/when 必须是线程安全可调用体（callableThreadSafe——
-	// Lua 可调用体一律拒绝，见 task 模块同形门控）。
-	// when 在前置满足后的调度点求值一次，不成立落条件链 skipped（不判
-	// 工作流失败）；求值异常按 task 模块失败语义落 failed。
-	// 拒绝路径（坏定义/环/非线程安全可调用体）发 orchestration.error 事件。
+	// Tasks execute on independent worker threads, with in-workflow
+	// concurrency bounded by maxParallel (default 1 = serial): run/when must
+	// be thread-safe callables (callableThreadSafe — Lua callables are
+	// always rejected, see the same gate in the task module).
+	// when is evaluated once at the scheduling point after predecessors are
+	// satisfied; if it does not hold, the task becomes condition-chain
+	// skipped (not a workflow failure); an evaluation exception follows the
+	// task module failure semantics and lands in failed.
+	// Rejection paths (bad definition/cycle/non-thread-safe callable) emit
+	// an orchestration.error event.
 	mod.functions.push_back({"submit_workflow", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty() || !args[0].isObject()) {
 			return rejectWithError("workflow must be an object");
@@ -696,8 +761,9 @@ ModuleDescriptor createOrchestrationModule() {
 			name = nameVal->asString();
 		}
 
-		// 工作流级并发上限：同时执行中的任务数上限，默认 1（串行）；
-		// 非法值（非整数或 < 1）拒绝提交
+		// Workflow-level concurrency cap: max concurrently running tasks,
+		// default 1 (serial); invalid values (non-integer or < 1) reject the
+		// submission
 		int maxParallel = 1;
 		if (const ScriptValue* mpVal = workflow.get("maxParallel")) {
 			maxParallel = static_cast<int>(mpVal->asInt());
@@ -741,8 +807,9 @@ ModuleDescriptor createOrchestrationModule() {
 				}
 			}
 
-			// 分支条件：与 run 同门控——条件在调度线程求值，非线程安全
-			// 可调用体（Lua）一律拒绝
+			// Branch condition: gated the same as run — conditions are
+			// evaluated on the scheduler thread, so non-thread-safe callables
+			// (Lua) are always rejected
 			if (const ScriptValue* whenVal = entry.get("when")) {
 				if (!whenVal->isCallable()) {
 					return rejectWithError("task[" + std::to_string(i) + "].when must be a callable");
@@ -756,16 +823,18 @@ ModuleDescriptor createOrchestrationModule() {
 				task.when = whenVal->callableVal;
 			}
 
-			// 任务执行选项与 task 模块同词汇表、同默认值（失败语义沿用）
+			// Task execution options share the task module vocabulary and
+			// defaults (failure semantics carried over)
 			Task::Options opts;
-			opts.emitEvents = false;  // 任务级 task.* 事件关闭：流程可观测走 orchestration.* 流程级事件
+			opts.emitEvents = false;  // per-task task.* events off: observability goes through orchestration.* flow-level events
 			if (const ScriptValue* o = entry.get("timeoutMs")) opts.timeoutMs = static_cast<int>(o->asInt());
 			if (const ScriptValue* o = entry.get("maxRetries")) opts.maxRetries = static_cast<int>(o->asInt());
 			if (const ScriptValue* o = entry.get("backoffMs")) opts.backoffMs = static_cast<int>(o->asInt());
 			if (const ScriptValue* o = entry.get("backoffFactor")) opts.backoffFactor = static_cast<float>(o->asFloat());
 
-			// 线程安全门控：调度线程调用可调用体，非线程安全可调用体（Lua）
-			// 一律拒绝——与 task 模块 async 路径同形语义
+			// Thread-safety gate: the scheduler thread invokes the callable,
+			// so non-thread-safe callables (Lua) are always rejected — same
+			// semantics as the task module async path
 			if (!runVal->callableThreadSafe) {
 				return rejectWithError(
 					"task '" + task.id + "': run callable is not thread-safe "
@@ -777,7 +846,7 @@ ModuleDescriptor createOrchestrationModule() {
 			tasks.push_back(std::move(task));
 		}
 
-		// 依赖引用与环检测
+		// Dependency reference and cycle checks
 		std::unordered_set<std::string> knownIds(seenIds.begin(), seenIds.end());
 		for (const auto& task : tasks) {
 			for (const auto& dep : task.dependsOn) {
@@ -794,18 +863,19 @@ ModuleDescriptor createOrchestrationModule() {
 	}, "workflow:{name?:string, maxParallel?:int, tasks:[{id:string, run:function, dependsOn?:[string], when?:function, timeoutMs?, maxRetries?, backoffMs?, backoffFactor?}]} -> workflowId:string?"});
 
 	// cancel_workflow(workflowId) -> bool
-	// 取消执行中的工作流：执行中任务协作取消，未开工任务直接 canceled；
-	// 未知 ID 或已终局的工作流返回 false。
+	// Cancel a running workflow: running tasks cancel cooperatively, tasks
+	// that never started become canceled directly; unknown IDs or
+	// already-finished workflows return false.
 	mod.functions.push_back({"cancel_workflow", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty() || !args[0].isString()) return ScriptValue::fromBool(false);
 		return ScriptValue::fromBool(g_workflowManager.cancel(args[0].asString()));
 	}, "workflowId:string -> bool"});
 
 	// get_workflow(workflowId) -> workflow | null
-	// 快照：{id, name, status: running|succeeded|failed|canceled,
+	// Snapshot: {id, name, status: running|succeeded|failed|canceled,
 	//        tasks: [{id, status, dependsOn, error?}]}
-	// 任务状态：blocked/pending/running/skipped/canceled（调度视图）+
-	// succeeded/failed/timeout（终态，task 模块语义）。
+	// Task statuses: blocked/pending/running/skipped/canceled (scheduler
+	// view) + succeeded/failed/timeout (terminal, task module semantics).
 	mod.functions.push_back({"get_workflow", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty() || !args[0].isString()) return ScriptValue::null();
 		return g_workflowManager.get(args[0].asString());
@@ -818,11 +888,15 @@ ModuleDescriptor createOrchestrationModule() {
 
 	// history(limit?=20) -> [{id, name, run, status, startedAt, finishedAt?,
 	//                         interrupted?, tasks?}]
-	// 终局账本查询（只读）：工作流提交与终局落 app 数据目录 JSONL，重启后仍可
-	// 查。进行中（仅有提交无终局）的条目 status 报 running 且不带 finishedAt，
-	// 排在最前；其后的终局条目按 finishedAt 倒序。interrupted 标记进程强杀
-	// 遗留的条目（启动恢复时合成，不等于运行失败）；tasks 为任务 id → 状态。
-	// 介质/恢复语义的取舍见 docs/api/orchestration.md「历史账本」节。
+	// Final-state ledger query (read-only): workflow submissions and final
+	// states go to a JSONL file in the app data dir, queryable after
+	// restarts. In-progress entries (submitted without a final state) report
+	// status running with no finishedAt and sort first; finished entries
+	// after them sort newest finishedAt first. interrupted marks entries
+	// left behind by a killed process (synthesized at startup recovery, not
+	// the same as a run failure); tasks maps task id → status.
+	// For media/recovery trade-offs see the "history ledger" section of
+	// docs/api/orchestration.md.
 	mod.functions.push_back({"history", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		int limit = 20;
 		if (!args.empty() && args[0].isInt()) {

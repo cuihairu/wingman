@@ -9,7 +9,7 @@ namespace {
 
 constexpr int kMinPollIntervalSeconds = 60;
 
-// 默认传输：绑定 update.hpp 的公开实现。
+// Default transport: binds to the public implementations from update.hpp.
 UpdateCheckFn defaultCheckFn() { return &checkUpdateLatest; }
 
 UpdateDownloadFn defaultDownloadFn() { return &downloadUpdateArtifact; }
@@ -94,7 +94,7 @@ bool UpdatePoller::pollOnce() {
     status_.lastCheckMs = nowMs();
     (void)startedAt;
     if (!ok) {
-        // 网络/服务不可用不丢弃已有候选，便于稍后重试下载。
+        // Keep the existing candidate when the network/server is unavailable, so the download can be retried later.
         setError("check failed (network or server unavailable)");
         return false;
     }
@@ -113,7 +113,7 @@ bool UpdatePoller::pollOnce() {
     status_.downloaded = false;
     status_.downloadPath.clear();
     status_.available = true;
-    // 仅在候选版本变化时上报，避免每个轮询周期重复发事件。
+    // Report only when the candidate version changed, avoiding duplicate events every poll cycle.
     return status_.candidate.version != previous;
 }
 
@@ -129,7 +129,7 @@ bool UpdatePoller::downloadCandidate() {
             return false;
         }
         if (!status_.candidate.version.empty() && status_.downloaded) {
-            // 幂等：制品已校验落盘，保持既有 downloadPath 可见后直接返回。
+            // Idempotent: the artifact is already verified on disk; keep the existing downloadPath visible and return.
             setError("");
             return true;
         }
@@ -149,8 +149,8 @@ bool UpdatePoller::downloadCandidate() {
         sha256 = status_.candidate.sha256;
     }
 
-    // 传输本身可能耗时数分钟，期间释放锁，让 status() 能及时返回
-    // downloading=true。
+    // The transfer itself may take minutes; release the lock while it runs so
+    // status() can promptly report downloading=true.
     const auto downloadFn = cfg_.downloadFn ? cfg_.downloadFn : defaultDownloadFn();
     const bool ok = downloadFn(url, destPath, sha256);
 
@@ -162,7 +162,7 @@ bool UpdatePoller::downloadCandidate() {
         status_.downloadPath = destPath;
         setError("");
     } else {
-        // 候选仍在，允许重试；不重置 available。
+        // The candidate is still there and can be retried; do not reset available.
         status_.available = true;
         setError("download failed (transfer or sha256 mismatch)");
     }
@@ -173,7 +173,7 @@ UpdatePoller::~UpdatePoller() { stop(); }
 
 bool UpdatePoller::start() {
     if (running_.exchange(true)) {
-        return false;  // 已在运行
+        return false;  // already running
     }
     stopRequested_.store(false);
     worker_ = std::thread([this]() { loop(); });
@@ -283,8 +283,9 @@ std::string resolveArtifactUrl(const std::string& baseUrl, const std::string& ur
 }
 
 std::string artifactFileName(const UpdateManifest& m, const std::string& fallbackVersion) {
-    // 只取路径末段：fileName 由服务端上传时的 multipart 名而来，url 是服务端
-    // 生成的相对路径，两者都不应带目录分量。
+    // Keep only the final path segment: fileName comes from the multipart name
+    // used when uploading on the server side, and url is a server-generated
+    // relative path; neither should carry directory components.
     auto basenameOf = [](const std::string& raw) {
         std::string s = raw;
         for (auto& ch : s) {
@@ -308,7 +309,7 @@ std::string artifactFileName(const UpdateManifest& m, const std::string& fallbac
     std::string name = basenameOf(m.fileName);
     if (name.empty()) {
         name = basenameOf(m.url);
-        // 服务端生成的下载 url 末段是发布 ID 数字，没有扩展名，不可用。
+        // The final segment of the server-generated download url is a numeric release ID with no extension; unusable.
         if (!name.empty() && name.find_first_not_of("0123456789") == std::string::npos) {
             name.clear();
         }

@@ -2,7 +2,7 @@
 #include "wingman/event.hpp"
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
-#include <algorithm>  // std::find（显式包含，不依赖传递包含）
+#include <algorithm>  // std::find (included explicitly, not relying on transitive includes)
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -13,9 +13,9 @@ namespace wingman {
 namespace script {
 namespace modules {
 
-// ========== Team Module (纯本地，通过 inbox 与服务器通信) ==========
+// ========== Team Module (purely local; communicates with the server via inbox) ==========
 
-// Team 状态
+// Team status
 struct TeamStatus {
 	std::string teamId;
 	std::string leaderId;
@@ -27,7 +27,7 @@ struct TeamStatus {
 	TeamStatus(const std::string& id) : teamId(id), state("idle"), lastUpdate(0) {}
 };
 
-// 投票信息
+// Vote info
 struct VoteInfo {
 	std::string voteId;
 	std::string teamId;
@@ -40,12 +40,12 @@ struct VoteInfo {
 	VoteInfo() : deadline(0), active(false) {}
 };
 
-// Team Client (本地状态管理 + 通过 inbox 发送消息)
+// Team Client (local state management + message sending via inbox)
 class TeamClient {
 public:
 	TeamClient(const std::string& id) : clientId_(id), joined_(false) {}
 
-	// 加入队伍
+	// Join a team
 	bool joinTeam(const std::string& teamId, const std::string& memberId) {
 		std::lock_guard<std::mutex> lock(mutex_);
 
@@ -54,7 +54,7 @@ public:
 			return false;
 		}
 
-		// 通过 inbox 发送加入请求
+		// Send the join request via inbox
 		nlohmann::json msg;
 		msg["type"] = "team.join";
 		msg["teamId"] = teamId;
@@ -62,10 +62,10 @@ public:
 		msg["timestamp"] = std::chrono::duration_cast<std::chrono::milliseconds>(
 			std::chrono::system_clock::now().time_since_epoch()).count();
 
-		// 这里假设通过事件系统发送到 inbox
+		// Assumes delivery to inbox via the event system
 		EventHub::instance().emit("team.outbound", msg);
 
-		// 更新本地状态（乐观更新）
+		// Update local state (optimistic update)
 		currentTeam_.teamId = teamId;
 		currentTeam_.members.push_back(memberId);
 		memberId_ = memberId;
@@ -75,7 +75,7 @@ public:
 		return true;
 	}
 
-	// 离开队伍
+	// Leave the team
 	bool leaveTeam() {
 		std::lock_guard<std::mutex> lock(mutex_);
 
@@ -92,7 +92,7 @@ public:
 
 		EventHub::instance().emit("team.outbound", msg);
 
-		// 清空本地状态
+		// Clear local state
 		currentTeam_ = TeamStatus();
 		memberId_.clear();
 		joined_ = false;
@@ -101,7 +101,7 @@ public:
 		return true;
 	}
 
-	// 发起投票
+	// Create a vote
 	bool createVote(const std::string& subject, uint64_t timeoutMs) {
 		std::lock_guard<std::mutex> lock(mutex_);
 
@@ -125,7 +125,7 @@ public:
 		return true;
 	}
 
-	// 投票
+	// Cast a vote
 	bool castVote(const std::string& voteId, const std::string& response) {
 		std::lock_guard<std::mutex> lock(mutex_);
 
@@ -148,7 +148,7 @@ public:
 		return true;
 	}
 
-	// 获取投票结果
+	// Get the vote result
 	nlohmann::json getVoteResult(const std::string& voteId) {
 		std::lock_guard<std::mutex> lock(mutex_);
 
@@ -166,7 +166,7 @@ public:
 		result["active"] = vote.active;
 		result["deadline"] = vote.deadline;
 
-		// 统计投票结果
+		// Tally the vote responses
 		nlohmann::json responses;
 		for (const auto& [member, resp] : vote.responses) {
 			responses[member] = resp;
@@ -176,7 +176,7 @@ public:
 		return result;
 	}
 
-	// 上报状态
+	// Report status
 	bool reportStatus(const nlohmann::json& status) {
 		std::lock_guard<std::mutex> lock(mutex_);
 
@@ -197,7 +197,7 @@ public:
 		return true;
 	}
 
-	// broadcast - 向所有队友广播消息
+	// broadcast - send a message to all teammates
 	bool broadcast(const nlohmann::json& message) {
 		std::lock_guard<std::mutex> lock(mutex_);
 
@@ -219,23 +219,23 @@ public:
 		return true;
 	}
 
-	// 获取队伍状态
+	// Get team status
 	TeamStatus getTeamStatus() const {
 		std::lock_guard<std::mutex> lock(mutex_);
 		return currentTeam_;
 	}
 
-	// 是否已加入队伍
+	// Whether joined to a team
 	bool isJoined() const {
 		return joined_;
 	}
 
-	// 获取当前成员 ID
+	// Get the current member ID
 	std::string getMemberId() const {
 		return memberId_;
 	}
 
-	// 处理来自服务器的消息
+	// Handle messages from the server
 	void handleServerMessage(const nlohmann::json& msg) {
 		std::string type = msg.value("type", "");
 
@@ -248,7 +248,7 @@ public:
 				currentTeam_.members = msg["members"].get<std::vector<std::string>>();
 			}
 			joined_ = true;
-			// 触发本地事件（team.md 事件订阅面：on("joined") 等）
+			// Fire local events (team.md event subscription surface: on("joined"), etc.)
 			EventHub::instance().emit("team.joined", msg);
 			spdlog::info("[Team] Joined team {}", currentTeam_.teamId);
 		}
@@ -284,7 +284,7 @@ public:
 			vote.active = true;
 			votes_[vote.voteId] = vote;
 
-			// 触发本地事件
+			// Fire local events
 			EventHub::instance().emit("team.vote_started", msg);
 
 			spdlog::info("[Team] Vote started: {}", vote.voteId);
@@ -295,7 +295,7 @@ public:
 			if (it != votes_.end()) {
 				it->second.active = false;
 
-				// 更新投票结果
+				// Update the vote result
 				if (msg.contains("result")) {
 					auto& responses = msg["result"];
 					if (responses.is_object()) {
@@ -306,7 +306,7 @@ public:
 				}
 			}
 
-			// 触发本地事件
+			// Fire local events
 			EventHub::instance().emit("team.vote_ended", msg);
 
 			spdlog::info("[Team] Vote ended: {}", voteId);
@@ -317,13 +317,14 @@ public:
 
 			spdlog::info("[Team] Received broadcast from {} in team {}", senderId, currentTeam_.teamId);
 
-			// 触发本地事件
+			// Fire local events
 			EventHub::instance().emit("team.broadcast_received", msg);
 		}
 		else if (!type.empty()) {
-			// 未识别的团队消息类型（团队范围推送的自定义类型，如 system.notice）：
-			// 以 "team." + 原类型名 emit，脚本经 on("<messageType>") 订阅触达，
-			// 不因本地无对应状态处理而被静默丢弃
+			// Unrecognized team message type (custom type pushed to team scope,
+			// e.g. system.notice): emit as "team." + original type name, so
+			// scripts subscribing via on("<messageType>") receive it instead of
+			// it being silently dropped for lack of local state handling
 			EventHub::instance().emit("team." + type, msg);
 			spdlog::debug("[Team] Custom team message type: {}", type);
 		}
@@ -373,7 +374,7 @@ private:
 	int nextHandle_ = 1;
 };
 
-// ========== Module Definition ==========
+// ========== Module definition ==========
 
 ModuleDescriptor createTeamModule() {
 	ModuleDescriptor mod;
@@ -391,9 +392,11 @@ ModuleDescriptor createTeamModule() {
 		}
 
 		auto& manager = TeamManager::instance();
-		// 复用默认客户端（与 leaveTeam/getTeamStatus 等固定 handle 1 的语义
-		// 一致）：此前每次 joinTeam 都 createClient 新建实例，其乐观加入状态
-		// 对脚本查询不可见（查询落在 handle 1），且句柄随调用次数泄漏
+		// Reuse the default client (consistent with leaveTeam/getTeamStatus
+		// and other functions that hard-code handle 1): previously every
+		// joinTeam called createClient to build a fresh instance, so its
+		// optimistic join state was invisible to script queries (which hit
+		// handle 1), and handles leaked with each call
 		if (!manager.getClient(1)) {
 			manager.createClient("default");
 		}
@@ -405,7 +408,7 @@ ModuleDescriptor createTeamModule() {
 	// leaveTeam() -> bool
 	mod.functions.push_back({"leaveTeam", [](const std::vector<ScriptValue>&) -> ScriptValue {
 		auto& manager = TeamManager::instance();
-		auto* client = manager.getClient(1); // 默认 handle
+		auto* client = manager.getClient(1); // default handle
 		return ScriptValue::fromBool(client ? client->leaveTeam() : false);
 	}, "() -> bool"});
 
@@ -414,14 +417,14 @@ ModuleDescriptor createTeamModule() {
 		if (args.empty()) return ScriptValue::fromBool(false);
 
 		std::string subject = args[0].asString();
-		uint64_t timeout = 30000; // 默认 30 秒
+		uint64_t timeout = 30000; // default 30 seconds
 
 		if (args.size() > 1 && args[1].isInt()) {
 			timeout = static_cast<uint64_t>(args[1].asInt());
 		}
 
 		auto& manager = TeamManager::instance();
-		auto* client = manager.getClient(1); // 默认 handle
+		auto* client = manager.getClient(1); // default handle
 		return ScriptValue::fromBool(client ? client->createVote(subject, timeout) : false);
 	}, "subject:string, timeout?:number -> bool"});
 
@@ -433,7 +436,7 @@ ModuleDescriptor createTeamModule() {
 		std::string response = args[1].asString();
 
 		auto& manager = TeamManager::instance();
-		auto* client = manager.getClient(1); // 默认 handle
+		auto* client = manager.getClient(1); // default handle
 		return ScriptValue::fromBool(client ? client->castVote(voteId, response) : false);
 	}, "voteId:string, response:string -> bool"});
 
@@ -444,12 +447,12 @@ ModuleDescriptor createTeamModule() {
 		std::string voteId = args[0].asString();
 
 		auto& manager = TeamManager::instance();
-		auto* client = manager.getClient(1); // 默认 handle
+		auto* client = manager.getClient(1); // default handle
 		if (!client) return ScriptValue::null();
 
 		auto result = client->getVoteResult(voteId);
 
-		// 简化处理：转字符串返回
+		// Simplified handling: return as a string
 		return ScriptValue::fromString(result.dump());
 	}, "voteId:string -> string"});
 
@@ -465,12 +468,12 @@ ModuleDescriptor createTeamModule() {
 				status = {{"value", args[0].asString()}};
 			}
 		} else if (args[0].isObject()) {
-			// 简化处理
+			// Simplified handling
 			status = {{"reported", true}};
 		}
 
 		auto& manager = TeamManager::instance();
-		auto* client = manager.getClient(1); // 默认 handle
+		auto* client = manager.getClient(1); // default handle
 		return ScriptValue::fromBool(client ? client->reportStatus(status) : false);
 	}, "status:object|string -> bool"});
 
@@ -486,19 +489,19 @@ ModuleDescriptor createTeamModule() {
 				message = {{"text", args[0].asString()}};
 			}
 		} else if (args[0].isObject()) {
-			// 简化处理
+			// Simplified handling
 			message = {{"data", "message"}};
 		}
 
 		auto& manager = TeamManager::instance();
-		auto* client = manager.getClient(1); // 默认 handle
+		auto* client = manager.getClient(1); // default handle
 		return ScriptValue::fromBool(client ? client->broadcast(message) : false);
 	}, "message:object|string -> bool"});
 
 	// getTeamStatus() -> object
 	mod.functions.push_back({"getTeamStatus", [](const std::vector<ScriptValue>&) -> ScriptValue {
 		auto& manager = TeamManager::instance();
-		auto* client = manager.getClient(1); // 默认 handle
+		auto* client = manager.getClient(1); // default handle
 		if (!client) {
 			nlohmann::json empty;
 			empty["teamId"] = "";
@@ -524,18 +527,18 @@ ModuleDescriptor createTeamModule() {
 	// isJoined() -> bool
 	mod.functions.push_back({"isJoined", [](const std::vector<ScriptValue>&) -> ScriptValue {
 		auto& manager = TeamManager::instance();
-		auto* client = manager.getClient(1); // 默认 handle
+		auto* client = manager.getClient(1); // default handle
 		return ScriptValue::fromBool(client ? client->isJoined() : false);
 	}, "() -> bool"});
 
 	// getMemberId() -> string
 	mod.functions.push_back({"getMemberId", [](const std::vector<ScriptValue>&) -> ScriptValue {
 		auto& manager = TeamManager::instance();
-		auto* client = manager.getClient(1); // 默认 handle
+		auto* client = manager.getClient(1); // default handle
 		return ScriptValue::fromString(client ? client->getMemberId() : "");
 	}, "() -> string"});
 
-	// on(event, callback) - 监听队伍事件
+	// on(event, callback) - subscribe to team events
 	mod.functions.push_back({"on", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 2) return ScriptValue::fromBool(false);
 
@@ -557,10 +560,12 @@ ModuleDescriptor createTeamModule() {
 		return ScriptValue::fromBool(true);
 	}, "event:string, callback:function -> bool"});
 
-	// 运行时桥下行分派（apps/agent 装配）：agent 通道下行的 inbox.message 经
-	// EventHub team.inbound 事件到达，这里驱动默认客户端（handle 1）的
-	// handleServerMessage，使 join/vote/broadcast 的本地状态与 on() 事件订阅真正
-	// 被 server 驱动。按名去重：模块可随多个脚本引擎重复创建，桥只挂一次。
+	// Runtime bridge downlink dispatch (apps/agent wiring): inbound
+	// inbox.message on the agent channel arrives via the EventHub team.inbound
+	// event; here we drive the default client's (handle 1) handleServerMessage,
+	// so the local state and on() subscriptions for join/vote/broadcast are
+	// actually driven by the server. Deduped by name: the module may be
+	// re-created with several script engines, the bridge is attached once.
 	if (!EventHub::instance().subscriptionByName("team.inbound_bridge").has_value()) {
 		EventHub::instance().subscribe("team.inbound", [](const EventMessage& msg) {
 			auto* client = TeamManager::instance().getClient(1);

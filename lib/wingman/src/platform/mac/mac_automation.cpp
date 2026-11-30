@@ -158,7 +158,7 @@ public:
 
     bool rightClick() override {
         if (!element_) return false;
-        // AX 无右键动作，AXShowMenu 等价弹出上下文菜单
+        // AX has no right-click action; AXShowMenu is the equivalent context-menu popup
         AXError err = AXUIElementPerformAction(element_, kAXShowMenuAction);
         return err == kAXErrorSuccess;
     }
@@ -215,7 +215,7 @@ public:
         return info;
     }
 
-    // Plan 6: 新增方法实现
+    // Plan 6: new method implementations
     std::vector<std::shared_ptr<IUIAElement>> getChildren() override {
         std::vector<std::shared_ptr<IUIAElement>> results;
         if (!element_) return results;
@@ -226,7 +226,7 @@ public:
         CFIndex count = CFArrayGetCount(children);
         for (CFIndex i = 0; i < count; ++i) {
             AXUIElementRef child = (AXUIElementRef)CFArrayGetValueAtIndex(children, i);
-            if (child) results.push_back(std::make_shared<UIAElement>(child)); // UIAElement 构造会 CFRetain
+            if (child) results.push_back(std::make_shared<UIAElement>(child)); // UIAElement's constructor CFRetains
         }
         CFRelease(children);
         return results;
@@ -238,7 +238,7 @@ public:
         if (AXUIElementCopyAttributeValue(element_, kAXParentAttribute, (CFTypeRef*)&parent) != kAXErrorSuccess || !parent) {
             return nullptr;
         }
-        auto result = std::make_shared<UIAElement>(parent); // 构造会 CFRetain
+        auto result = std::make_shared<UIAElement>(parent); // the constructor CFRetains
         CFRelease(parent);
         return result;
     }
@@ -250,7 +250,7 @@ public:
 
     std::shared_ptr<IUIAElement> getSelection() override {
         if (!element_) return nullptr;
-        // 表格取选中行，大纲/列表取选中子项，取首个
+        // Tables expose selected rows, outlines/lists selected children; take the first
         CFArrayRef selection = nullptr;
         if (AXUIElementCopyAttributeValue(element_, kAXSelectedRowsAttribute, (CFTypeRef*)&selection) != kAXErrorSuccess || !selection) {
             if (AXUIElementCopyAttributeValue(element_, kAXSelectedChildrenAttribute, (CFTypeRef*)&selection) != kAXErrorSuccess || !selection) {
@@ -262,7 +262,7 @@ public:
             return nullptr;
         }
         AXUIElementRef first = (AXUIElementRef)CFArrayGetValueAtIndex(selection, 0);
-        auto result = std::make_shared<UIAElement>(first); // 构造会 CFRetain
+        auto result = std::make_shared<UIAElement>(first); // the constructor CFRetains
         CFRelease(selection);
         return result;
     }
@@ -297,7 +297,8 @@ public:
         return true;
     }
 
-    // 平台内部访问器：UIAManager 事件监听用（同文件 static_cast 访问，不暴露到 IUIAElement 接口）
+    // Platform-internal accessor: used by UIAManager event listening (reached via a
+    // same-file static_cast, not exposed on the IUIAElement interface)
     AXUIElementRef elementRef() const { return element_; }
 
 private:
@@ -333,7 +334,8 @@ private:
         if (CFEqual(role, kAXSliderRole)) return UIARole::Slider;
         if (CFEqual(role, kAXProgressIndicatorRole)) return UIARole::ProgressBar;
         if (CFEqual(role, kAXTabGroupRole)) return UIARole::Tab;
-        // Hyperlink/Spinner/ListItem/TreeItem/TabItem 的 AX 角色串无公开常量，直接比字面量
+        // Hyperlink/Spinner/ListItem/TreeItem/TabItem have no public constants for
+        // their AX role strings, so compare literals directly
         if (CFEqual(role, CFSTR("AXLink"))) return UIARole::Hyperlink;
         if (CFEqual(role, CFSTR("AXIncrementor"))) return UIARole::Spinner;
         if (CFEqual(role, CFSTR("AXRow"))) return UIARole::ListItem;
@@ -341,27 +343,30 @@ private:
     }
 };
 
-// ========== Plan 6 Phase 2: macOS 事件监听（AXObserver）==========
-// AXObserver 回调从其 run loop 线程触发，在其中调用脚本 callable。
-// callable 的线程安全由脚本层（on_property_changed 等）通过 callableThreadSafe 检查保证。
+// ========== Plan 6 Phase 2: macOS event listening (AXObserver)==========
+// AXObserver callbacks fire on their run loop thread and invoke the script
+// callable from there. Callable thread-safety is the script layer's
+// responsibility, enforced via the callableThreadSafe check in
+// on_property_changed and friends.
 struct MacUiaEventListener {
     AXObserverRef observer = nullptr;
-    AXUIElementRef element = nullptr;   // retained，listener 持有
+    AXUIElementRef element = nullptr;   // retained, owned by the listener
     CFRunLoopRef loop = nullptr;
     std::mutex loopMutex;
     std::condition_variable loopCv;
-    bool loopReady = false;  // 受 loopMutex 保护；run loop 线程发布 loop 后置 true
+    bool loopReady = false;  // guarded by loopMutex; set true after the run loop thread publishes loop
     std::thread runLoopThread;
     wingman::IUIAManager::UIAEventCallback callback;
-    bool structureChanged = false;      // true=结构变化(kAXCreatedNotification)，false=属性变化(kAXValueChangedNotification)
+    bool structureChanged = false;      // true=structure change (kAXCreatedNotification), false=property change (kAXValueChangedNotification)
 
     ~MacUiaEventListener() {
-        // 防御性兜底：任何未走 cleanupListener() 的路径都回收 run loop 线程，
-        // 避免 joinable 线程析构触发 std::terminate。
+        // Defensive fallback: any path that skips cleanupListener() still reclaims
+        // the run loop thread, avoiding a joinable-thread destructor triggering
+        // std::terminate.
         if (runLoopThread.joinable()) {
             {
                 std::lock_guard<std::mutex> lk(loopMutex);
-                loopReady = true;  // 唤醒可能的 wait_for
+                loopReady = true;  // wake up a possible wait_for
             }
             loopCv.notify_all();
             if (loop) CFRunLoopStop(loop);
@@ -370,19 +375,19 @@ struct MacUiaEventListener {
     }
 };
 
-// AXObserver 回调（C 函数签名），从 run loop 线程调用
+// AXObserver callback (C function signature), invoked from the run loop thread
 static void macUiaObserverCallback(AXObserverRef observer, AXUIElementRef element,
                                    CFStringRef notification, void* context) {
-    (void)observer;      // AXObserver C 签名要求，本回调通过 context 取 listener
-    (void)notification;  // 同上，通知类型在注册时已知（kAXValueChanged/kAXCreated）
+    (void)observer;      // required by the AXObserver C signature; this callback fetches the listener via context
+    (void)notification;  // ditto; the notification type is known at registration (kAXValueChanged/kAXCreated)
     auto* listener = static_cast<MacUiaEventListener*>(context);
     if (!listener || !listener->callback) return;
     try {
         listener->callback(std::make_shared<wingman::UIAElement>(element));
     } catch (const std::exception& e) {
-        spdlog::error("[UIA] Mac 事件回调异常: {}", e.what());
+        spdlog::error("[UIA] Mac event callback exception: {}", e.what());
     } catch (...) {
-        spdlog::error("[UIA] Mac 事件回调未知异常");
+        spdlog::error("[UIA] Mac event callback unknown exception");
     }
 }
 
@@ -399,7 +404,7 @@ public:
     }
 
     void shutdown() override {
-        // 先清理所有事件监听器（停止 run loop 线程）
+        // Clean up all event listeners first (stops the run loop thread)
         std::map<uint64_t, std::unique_ptr<MacUiaEventListener>> toCleanup;
         {
             std::lock_guard<std::mutex> lock(listenersMutex_);
@@ -463,10 +468,10 @@ public:
         return result;
     }
 
-    // Plan 6: 新增方法实现
+    // Plan 6: new method implementations
     std::shared_ptr<IUIAElement> getElementFromWindow(uint64_t hwnd) override {
         if (!initialized_) return nullptr;
-        // Mac 无 HWND 概念，hwnd 参数解释为目标进程 PID（文档注明）
+        // Mac has no HWND concept; the hwnd parameter is interpreted as the target process's PID (documented)
         pid_t pid = static_cast<pid_t>(hwnd);
         AXUIElementRef app = AXUIElementCreateApplication(pid);
         if (!app) return nullptr;
@@ -500,10 +505,10 @@ public:
             std::this_thread::sleep_for(std::chrono::milliseconds(stepMs));
             elapsed += stepMs;
         }
-        return findElement(selector); // 超时前最后查一次
+        return findElement(selector); // one last lookup before timeout
     }
 
-    // Plan 6 Phase 2: 事件监听实现
+    // Plan 6 Phase 2: event listening implementation
     uint64_t addPropertyChangedListener(const UIASelector& selector, UIAEventCallback cb) override {
         return addListenerCommon(selector, std::move(cb), false);
     }
@@ -533,8 +538,10 @@ private:
     std::map<uint64_t, std::unique_ptr<MacUiaEventListener>> listeners_;
     std::mutex listenersMutex_;
 
-    // 解析 scope 元素：selector 全空→前台应用；非空→findElement 匹配元素。
-    // 返回 retained 的 AXUIElementRef（调用者负责 CFRelease）+ 输出 pid；失败返回 nullptr。
+    // Resolve the scope element: all-empty selector -> frontmost application;
+    // non-empty -> findElement to match an element. Returns a retained
+    // AXUIElementRef (caller is responsible for CFRelease) plus the output
+    // pid; nullptr on failure.
     AXUIElementRef resolveScopeElement(const UIASelector& selector, pid_t& outPid) {
         outPid = 0;
         AXUIElementRef scopeRef = nullptr;
@@ -571,7 +578,7 @@ private:
         auto listener = std::make_unique<MacUiaEventListener>();
         listener->callback = std::move(cb);
         listener->structureChanged = structureChanged;
-        listener->element = elemRef;  // 持有 retained 的 elemRef（listener 析构时 CFRelease）
+        listener->element = elemRef;  // takes ownership of the retained elemRef (CFReleased when the listener is destructed)
 
         AXObserverRef observer = nullptr;
         if (AXObserverCreate(pid, macUiaObserverCallback, &observer) != kAXErrorSuccess || !observer) {
@@ -587,7 +594,7 @@ private:
             return 0;
         }
 
-        // 启动专用 run loop 线程派发 observer 回调
+        // Start a dedicated run loop thread to dispatch observer callbacks
         MacUiaEventListener* raw = listener.get();
         listener->runLoopThread = std::thread([raw]() {
             CFRunLoopRef loop = CFRunLoopGetCurrent();
@@ -598,7 +605,7 @@ private:
                 raw->loopReady = true;
             }
             raw->loopCv.notify_all();
-            CFRunLoopRun();  // 阻塞直到 CFRunLoopStop
+            CFRunLoopRun();  // blocks until CFRunLoopStop
         });
 
         std::lock_guard<std::mutex> lock(listenersMutex_);
@@ -612,15 +619,17 @@ private:
             CFStringRef notification = l.structureChanged ? kAXCreatedNotification : kAXValueChangedNotification;
             AXError rmErr = AXObserverRemoveNotification(l.observer, l.element, notification);
             if (rmErr != kAXErrorSuccess) {
-                spdlog::warn("[UIA] AXObserverRemoveNotification 失败: {}", static_cast<int>(rmErr));
+                spdlog::warn("[UIA] AXObserverRemoveNotification failed: {}", static_cast<int>(rmErr));
             }
         }
-        // 等待 run loop 线程发布 loop（带 2s 超时防御），消除 raw->loop 跨线程读写可见性窗口
+        // Wait for the run loop thread to publish loop (with a 2s timeout guard),
+        // closing the cross-thread read/write visibility window on raw->loop
         {
             std::unique_lock<std::mutex> lk(l.loopMutex);
             l.loopCv.wait_for(lk, std::chrono::seconds(2), [&l]{ return l.loopReady; });
         }
-        // 先 remove notification 再 stop loop，避免 stop 唤醒后仍有残留回调
+        // Remove the notification before stopping the loop, so no callbacks linger
+        // after the stop wakes the thread
         if (l.loop) CFRunLoopStop(l.loop);
         if (l.runLoopThread.joinable()) l.runLoopThread.join();
         if (l.observer) CFRelease(l.observer);

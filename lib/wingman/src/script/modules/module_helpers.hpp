@@ -70,9 +70,9 @@ inline ScriptValue fromPoint(const Point& p) {
 	});
 }
 
-// ========== Tensor ↔ ScriptValue（ml 模块用） ==========
+// ========== Tensor ↔ ScriptValue (used by the ml module) ==========
 
-// TensorShape → ScriptValue 数组
+// TensorShape → ScriptValue array
 inline ScriptValue tensorShapeToScriptValue(const TensorShape& shape) {
 	std::vector<ScriptValue> arr;
 	arr.reserve(shape.size());
@@ -82,7 +82,7 @@ inline ScriptValue tensorShapeToScriptValue(const TensorShape& shape) {
 	return ScriptValue::fromArray(std::move(arr));
 }
 
-// 张量元素类型的字节数；未知类型返回 0
+// Byte size of a tensor element type; returns 0 for unknown types
 inline size_t tensorElementSize(TensorDataType type) {
 	switch (type) {
 		case TensorDataType::FLOAT32: return 4;
@@ -100,7 +100,7 @@ inline size_t tensorElementSize(TensorDataType type) {
 	}
 }
 
-// dtype 名称解析："float32"/"int32"/...；返回 false 表示未知名称
+// dtype name parsing: "float32"/"int32"/...; returns false for unknown names
 inline bool tensorTypeFromString(const std::string& name, TensorDataType& out) {
 	static const std::unordered_map<std::string, TensorDataType> kTypes = {
 		{"float32", TensorDataType::FLOAT32}, {"float64", TensorDataType::FLOAT64},
@@ -116,7 +116,7 @@ inline bool tensorTypeFromString(const std::string& name, TensorDataType& out) {
 	return true;
 }
 
-// 把一个脚本数值按张量元素类型追加到字节缓冲
+// Append a script numeric value to the byte buffer according to the tensor element type
 template<typename T>
 inline void tensorAppendBytes(std::vector<uint8_t>& bytes, T value) {
 	const auto* p = reinterpret_cast<const uint8_t*>(&value);
@@ -140,7 +140,7 @@ inline void tensorAppendElement(std::vector<uint8_t>& bytes, TensorDataType type
 	}
 }
 
-// 张量字节缓冲中第 byteOffset 字节处的元素 → ScriptValue
+// Element at byteOffset in the tensor byte buffer → ScriptValue
 inline ScriptValue tensorElementToScriptValue(const TensorData& tensor, size_t byteOffset) {
 	const uint8_t* p = tensor.data.data() + byteOffset;
 	switch (tensor.dataType) {
@@ -159,8 +159,8 @@ inline ScriptValue tensorElementToScriptValue(const TensorData& tensor, size_t b
 	}
 }
 
-// ScriptValue 张量描述 → TensorData
-// 期望 {data:[number], shape?:[int], dtype?:"float32"}；失败时返回 false 并填 error
+// ScriptValue tensor spec → TensorData
+// Expects {data:[number], shape?:[int], dtype?:"float32"}; on failure returns false and fills error
 inline bool tensorFromScriptValue(const ScriptValue& spec, TensorData& out, std::string& error) {
 	if (!spec.isObject()) {
 		error = "tensor input must be an object {data, shape?, dtype?}";

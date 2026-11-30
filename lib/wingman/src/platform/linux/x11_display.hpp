@@ -6,19 +6,24 @@
 #include <chrono>
 #include <thread>
 
-// 本地（Linux/X11）内部工具：XOpenDisplay 瞬态失败重试。
+// Internal helper for local (Linux/X11) use: retry XOpenDisplay on transient failures.
 //
-// 根因（2026-09-27 platform_x11_test flake 根治轮，strace 客户端+Xvfb 双侧实证）：
-// X server 在「前一个本地客户端刚断开 → 新连接立刻到达」的窗口里，会在 accept
-// 阶段直接掐断新连接——读完 SO_PEERCRED 与 /proc/<pid>/cmdline 后连 setup 请求都
-// 不读就 shutdown（对应 Xorg os/access.c 的按 pid 缓存的本地凭据/ComputeLocalClient
-// 路径在前一客户端断开后的清理竞态）。客户端表现就是 XOpenDisplay 返回 NULL，
-// 紧随其后的再次 open 立即成功。CPU 超售放大命中概率：裸 open→close 循环在
-// load≈40 实测 11/3000 失败，11/11 重试即成功；单测试（探测连接关闭后紧跟门面
-// open）约 1/4 红。
+// Root cause (2026-09-27 platform_x11_test flake fix round, confirmed from both
+// sides with strace on the client and Xvfb): in the window right after a previous
+// local client disconnects and a new connection arrives immediately, the X server
+// drops the new connection during accept — after reading SO_PEERCRED and
+// /proc/<pid>/cmdline it shuts down without even reading the setup request
+// (matching the cleanup race in Xorg os/access.c's pid-cached local credentials
+// / ComputeLocalClient path after the previous client disconnects). On the client
+// side this shows up as XOpenDisplay returning NULL, while an immediate second
+// open succeeds. CPU oversubscription amplifies the hit rate: a bare open→close
+// loop failed 11/3000 times at load≈40, and all 11 retries succeeded; a single
+// test (facade open immediately after closing a probe connection) was red about
+// 1 in 4 runs.
 //
-// 这不是调用方时序错误，同一进程内任何一次 open 都可能撞上，且失败是瞬态的——
-// 重试是唯一确定性修法。默认最坏 6×20ms，只在真失败路径付出。
+// This is not a caller timing error — any open in the same process can hit it,
+// and the failure is transient, so retrying is the only deterministic fix.
+// Default worst case is 6×20ms, paid only on the real failure path.
 namespace wingman::platform::linux {
 
 inline Display* openX11Display(const char* display_name = nullptr,

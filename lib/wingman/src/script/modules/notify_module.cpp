@@ -218,10 +218,12 @@ public:
 		});
 	}
 
-	// tray 意图事件（todo 2026-10-04 P1-6）：notify.tray.{show,hide,badge,tooltip}。
-	// runtime 侧 notify_bridge 订阅后转投 EventBuffer（"tray.*"），GUI 经
-	// events.drain 拉取并驱动系统托盘（tauri TrayIcon）。无 GUI 附着时事件
-	// 仅入有界缓冲、无消费者——托盘本体归 GUI 所有，runtime 只发意图。
+	// Tray intent events (todo 2026-10-04 P1-6): notify.tray.{show,hide,badge,tooltip}.
+	// The runtime-side notify_bridge subscribes and forwards them into the
+	// EventBuffer ("tray.*"); the GUI pulls them via events.drain and drives
+	// the system tray (tauri TrayIcon). With no GUI attached the events only
+	// land in the bounded buffer with no consumer — the tray itself is owned
+	// by the GUI; the runtime only emits intents.
 	void tray(const std::string& action, const nlohmann::json& payload) {
 		nlohmann::json body = payload;
 		body["timestamp"] = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -232,9 +234,12 @@ public:
 	void bridge(const std::string& eventName, const std::string& target, const nlohmann::json& options) {
 		std::lock_guard<std::mutex> lock(mutex_);
 
-		// 同 target 重复建桥先摘旧订阅：EventHub 不去重，脚本重跑会无界
-		// 累积订阅。订阅名固定为 "notify.bridge." + target，按名退订即可
-		// 定位旧实例（unsubscribe 仅摘除不触发回调，无锁序风险）。
+		// Re-bridging the same target removes the old subscription first: EventHub
+		// does not deduplicate, so re-running a script would accumulate
+		// subscriptions without bound. The subscription name is fixed as
+		// "notify.bridge." + target, so unsubscribing by name locates the old
+		// instance (unsubscribe only removes without invoking callbacks; no lock
+		// ordering risk).
 		EventHub::instance().unsubscribe("notify.bridge." + target);
 		for (auto it = bridges_.begin(); it != bridges_.end();) {
 			if (it->second.target == target) {
@@ -418,7 +423,7 @@ ModuleDescriptor createNotifyModule() {
 		return ScriptValue::null();
 	}, "eventName:string, target:string, options?:object -> nil"});
 
-	// ===== 托盘（GUI 附属，runtime 发意图事件；见 NotifyManager::tray）=====
+	// ===== Tray (GUI-owned; the runtime only emits intent events; see NotifyManager::tray) =====
 
 	// tray.show() -> boolean
 	mod.functions.push_back({"trayShow", [](const std::vector<ScriptValue>&) -> ScriptValue {
@@ -432,7 +437,7 @@ ModuleDescriptor createNotifyModule() {
 		return ScriptValue::fromBool(true);
 	}, "() -> boolean"});
 
-	// tray.setBadge(text?) -> boolean（无参/nil 清除角标）
+	// tray.setBadge(text?) -> boolean (no args / nil clears the badge)
 	mod.functions.push_back({"traySetBadge", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty() || args[0].isNull()) {
 			g_notifyManager.tray("badge", {{"text", nullptr}});
@@ -444,7 +449,7 @@ ModuleDescriptor createNotifyModule() {
 		return ScriptValue::fromBool(true);
 	}, "text?:string -> boolean"});
 
-	// tray.setTooltip(text) -> boolean（无参清除）
+	// tray.setTooltip(text) -> boolean (no args clears it)
 	mod.functions.push_back({"traySetTooltip", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty()) {
 			g_notifyManager.tray("tooltip", {{"text", nullptr}});

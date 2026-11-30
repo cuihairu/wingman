@@ -1,13 +1,15 @@
 #pragma once
 
-// Task 内核：task / orchestration 两模块共用的单任务执行语义（状态机、
-// 超时监控、重试退避、协作取消）。自 task_module.cpp 原样抽出，行为逐字保持，
-// 仅加 Options::emitEvents 门控（工作流任务关闭 task.* 事件发射——流程级状态
-// 事件是后续批次项）。
+// Task core: single-task execution semantics shared by the task and orchestration
+// modules (state machine, timeout monitoring, retry backoff, cooperative cancel).
+// Extracted verbatim from task_module.cpp, behavior preserved exactly, with only
+// the Options::emitEvents gate added (workflow tasks turn off task.* event
+// emission—flow-level status events are a later batch item).
 //
-// 线程契约：Task 方法自带互锁，可从任意线程调用；但 work_ 的可调用体
-// 线程安全性由调用方保证（task 模块 async 路径与 orchestration 提交时均以
-// callableThreadSafe 门控）。
+// Threading contract: Task methods self-lock and may be called from any thread;
+// the thread-safety of the work_ callable is the caller's responsibility (the
+// task module async path and orchestration submission both gate on
+// callableThreadSafe).
 
 #include "wingman/event.hpp"
 #include "wingman/script/iscript_engine.hpp"
@@ -51,7 +53,7 @@ inline const char* taskStatusToString(TaskStatus status) {
 	}
 }
 
-// 终态判定（调用方已持 Task::mutex_）
+// Terminal status check (caller holds Task::mutex_)
 inline bool isTerminalStatus(TaskStatus status) {
 	return status == TaskStatus::succeeded || status == TaskStatus::failed ||
 		status == TaskStatus::canceled || status == TaskStatus::timeout;
@@ -67,7 +69,7 @@ public:
 		float backoffFactor = 2.0f;
 		nlohmann::json metadata;
 		bool async = false;  // Execute in background thread (default: false for Lua safety)
-		bool emitEvents = true;  // task.* 事件发射门控（编排任务置 false）
+		bool emitEvents = true;  // task.* event emission gate (orchestration tasks set false)
 	};
 
 	Task(std::string id, ScriptValue::CallableFunc work, Options opts)
@@ -76,12 +78,13 @@ public:
 	void execute() {
 		{
 			std::unique_lock<std::mutex> lock(mutex_);
-			// 提交后、开工前被暂停：驻留到 resume（或被 cancel 打断）。
-			// resume 按 pausedFrom_ 恢复原状态，开工前的暂停恢复后仍是 pending
+			// Paused after submission but before start: park until resume
+			// (or until interrupted by cancel). resume restores the original
+			// status from pausedFrom_; a pause before start still resumes to pending
 			while (status_ == TaskStatus::paused) {
 				cond_.wait(lock);
 			}
-			// pending 才开工；canceled/终态退出；running 为重入（首次调用已开工）
+			// Only pending starts work; canceled/terminal exits; running is re-entry (first call already started)
 			if (status_ != TaskStatus::pending) return;
 			status_ = TaskStatus::running;
 			startTime_ = std::chrono::steady_clock::now();
@@ -97,8 +100,9 @@ public:
 				auto deadline = std::chrono::steady_clock::now() +
 					std::chrono::milliseconds(options_.timeoutMs);
 				while (!isTerminalStatus(status_)) {
-					// 暂停期间超时时钟停走：驻留到解除暂停，deadline 顺延暂停时长。
-					// 谓词在进入等待前先求值，pause() 的 notify 不会丢失
+					// While paused the timeout clock stops: park until unpaused and
+					// extend the deadline by the paused duration. The predicate is
+					// evaluated before entering the wait, so pause()'s notify is not lost
 					if (status_ == TaskStatus::paused) {
 						auto parkedAt = std::chrono::steady_clock::now();
 						cond_.wait(lock, [this] { return status_ != TaskStatus::paused; });
@@ -108,13 +112,13 @@ public:
 					if (cond_.wait_until(lock, deadline, [this] {
 							return isTerminalStatus(status_) || status_ == TaskStatus::paused;
 						})) {
-						// 终态（loop top 退出）或转入暂停（park 分支）
+						// Terminal status (exit at loop top) or transition into pause (park branch)
 						continue;
 					}
 					// Timeout reached - set status to timeout if still running
 					if (status_ == TaskStatus::running) {
 						status_ = TaskStatus::timeout;
-						// Task::wait 睡在本 cond_ 上，任何终态置位都必须唤醒
+						// Task::wait sleeps on this cond_; any terminal status set must wake it
 						cond_.notify_all();
 					}
 					return;
@@ -139,15 +143,15 @@ public:
 				return;
 			}
 
-			// 暂停检查点（重试间隙）：驻留到 resume
+			// Pause checkpoint (between retries): park until resume
 			{
 				std::unique_lock<std::mutex> lock(mutex_);
 				while (status_ == TaskStatus::paused) {
 					cond_.wait(lock);
 				}
 			}
-			// 驻留期间可能被 cancel/timeout 打断：回到 loop top 走既有出口，
-			// 不得落入 try 执行 work
+			// Parking may have been interrupted by cancel/timeout: return to loop top
+			// to take the existing exits; must not fall into the try to run work
 			if (isCanceled() || status() == TaskStatus::timeout) continue;
 
 			try {
@@ -161,8 +165,9 @@ public:
 						result_ = result;
 						status_ = TaskStatus::succeeded;
 					} else if (status_ == TaskStatus::paused) {
-						// 暂停落在 work 执行中：扣住完成不落账，resume 后再提交；
-						// 被 cancel/timeout 打断则丢弃结果
+						// Pause landed while work was executing: hold the completion
+						// without recording it, commit after resume; if interrupted
+						// by cancel/timeout, discard the result
 						while (status_ == TaskStatus::paused) {
 							cond_.wait(lock);
 						}
@@ -171,9 +176,10 @@ public:
 							status_ = TaskStatus::succeeded;
 						}
 					}
-					// Task::wait 与 timeoutThread 都睡在本 cond_ 上：成功置位
-					// 同样必须唤醒，否则 wait 只能空等到 deadline（实测 500ms 的
-					// work 令 wait(5000) 阻塞满 5s 才返回 true）
+					// Both Task::wait and timeoutThread sleep on this cond_: the
+					// success status set must wake them too, otherwise wait can only
+					// idle until its deadline (measured: a 500ms work blocked
+					// wait(5000) for the full 5s before it returned true)
 					cond_.notify_all();
 				}
 				// Only emit succeeded event if status is succeeded
@@ -216,7 +222,7 @@ public:
 		bool transitioned = false;
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
-			// 暂停中的任务可直接取消（唤醒驻留点、丢弃扣住的结果）
+			// A paused task can be canceled directly (wakes parked points, discards the held result)
 			if (status_ == TaskStatus::pending || status_ == TaskStatus::running ||
 				status_ == TaskStatus::paused) {
 				status_ = TaskStatus::canceled;
@@ -224,13 +230,16 @@ public:
 			}
 		}
 		cond_.notify_all();
-		// 只在真正发生转换时发事件（对终态任务的 cancel 不发误导性 canceled 事件）
+		// Only emit an event when a transition actually happened (cancel on a
+		// terminal task must not emit a misleading canceled event)
 		if (transitioned) emitEvent("task.canceled");
 	}
 
-	// 暂停：pending/running -> paused。协作式语义——无法挂起正在执行的
-	// work，暂停在生命周期检查点生效：开工前驻留、work 完成后扣住结果
-	// 不落账、重试间隙不下一次尝试；超时时钟在暂停期间停走。
+	// Pause: pending/running -> paused. Cooperative semantics—work already
+	// executing cannot be suspended; pause takes effect at lifecycle checkpoints:
+	// park before start, hold the result after work completes without recording
+	// it, and skip the next attempt between retries; the timeout clock stops
+	// while paused.
 	bool pause() {
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
@@ -243,8 +252,9 @@ public:
 		return true;
 	}
 
-	// 恢复：paused -> pausedFrom_（开工前的暂停恢复为 pending，执行中的
-	// 恢复为 running），放行所有驻留检查点（开工、结果落账、重试）
+	// Resume: paused -> pausedFrom_ (a pause before start resumes to pending,
+	// one during execution to running); releases all parked checkpoints (start,
+	// result recording, retry)
 	bool resume() {
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
@@ -256,9 +266,11 @@ public:
 		return true;
 	}
 
-	// 调度侧失败落账（工作流分支条件求值异常等任务未开工即失败的路径）：
-	// 仅 pending 态生效，置 failed 并记录错误信息。不经过 work/重试路径，
-	// 语义与 execute 内的失败落账一致（终态唤醒等待者）。
+	// Scheduler-side failure recording (paths where the task fails without ever
+	// starting, such as a workflow branch condition evaluation error): only
+	// effective in pending state; sets failed and records the error message.
+	// Does not go through the work/retry path; semantics match the failure
+	// recording inside execute (terminal status wakes waiters).
 	bool fail(const std::string& reason) {
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
@@ -298,7 +310,7 @@ public:
 		nlohmann::json cachedMetadata;
 		{
 			std::unique_lock<std::mutex> lock(mutex_);
-			// paused 同样视为未完成继续等待
+			// paused also counts as unfinished, so keep waiting
 			while (status_ == TaskStatus::pending || status_ == TaskStatus::running ||
 				status_ == TaskStatus::paused) {
 				if (cond_.wait_until(lock, deadline) == std::cv_status::timeout) {
@@ -312,8 +324,10 @@ public:
 						break;
 					}
 					if (status_ == TaskStatus::paused) {
-						// 暂停是显式行为：等待者放弃只返回 false，不改写任务状态
-						// 也不发 task.timeout 事件（任务自身的超时时钟仍挂着）
+						// Pause is an explicit action: a waiter that gives up only
+						// returns false, does not rewrite the task status, and does not
+						// emit a task.timeout event (the task's own timeout clock is
+						// still armed)
 						return false;
 					}
 				}
@@ -369,9 +383,11 @@ private:
 	std::condition_variable cond_;
 
 	TaskStatus status_ = TaskStatus::pending;
-	// 暂停前的状态：resume 恢复它（开工前暂停 -> pending；执行中暂停 -> running）。
-	// 若一律恢复 running，「worker 启动前完成 pause+resume」会使 execute 入口
-	// 误判重入而直接返回，work 永不执行且无超时监控。
+	// Status before pause: resume restores it (pause before start -> pending;
+	// pause during execution -> running). If it always restored running, a
+	// "pause+resume completed before the worker starts" would make the execute
+	// entry mistake it for re-entry and return immediately, so work would never
+	// run and there would be no timeout monitoring.
 	TaskStatus pausedFrom_ = TaskStatus::pending;
 	ScriptValue result_;
 	std::string error_;

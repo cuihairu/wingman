@@ -230,9 +230,9 @@ std::optional<Point> PatternMatcher::matchColorPattern(
 
 namespace {
 
-// 每次调用现读 WINGMAN_MATCHER_THREADS，不缓存：测试可在用例内逐次切换。
-// 返回 -1 表示未设置（走自动档）；0/1 强制串行；N>=2 强制 N 线程并绕过
-// 自动档的大小阈值。
+// Read WINGMAN_MATCHER_THREADS on every call, no caching: tests can change it within a
+// single case. -1 means unset (use automatic mode); 0/1 forces serial execution; N>=2
+// forces N threads and bypasses the automatic mode's size threshold.
 int matcherThreadsRequested() {
     const char* raw = std::getenv("WINGMAN_MATCHER_THREADS");
     if (raw == nullptr || raw[0] == '\0') {
@@ -261,19 +261,22 @@ double PatternMatcher::templateMatch(
         return 0.0;
     }
 
-    // ===== 常数因子优化（输出位级不变，黄金值回归钉见 image_analyzer_test
-    // 的 TemplateMatchGoldenBits）。原实现三处冗余：模板范数在每个搜索
-    // 位置重算（不变量）；模板/目标像素经 getPixel（边界检查 + Color
-    // 构造）在每个位置重读 w*h 次；亮度重复求值。预计算亮度面后内层
-    // 只剩两次 double 载入与乘加；累加顺序与原实现逐项一致（ty 外层 /
-    // tx 内层，三个累加器相互独立），保证位级一致。
+    // ===== Constant-factor optimization (output is bit-identical; golden-value regression
+    // pinned by TemplateMatchGoldenBits in image_analyzer_test). The original had three
+    // redundancies: the template norm was recomputed at every search position (invariant);
+    // template/target pixels were re-read via getPixel (bounds checks + Color construction)
+    // w*h times per position; brightness was evaluated repeatedly. With a precomputed
+    // brightness plane, the inner loop only performs two double loads plus multiply-adds;
+    // the accumulation order matches the original term by term (ty outer / tx inner, three
+    // independent accumulators), guaranteeing bit-level identity.
     const int tw = tpl.getWidth();
     const int th = tpl.getHeight();
     const int bw = bitmap.getWidth();
     const uint8_t* const tdata = tpl.getData();
     const uint8_t* const bdata = bitmap.getData();
 
-    // 模板亮度与范数（原为逐位置不变量，位型：ty 外层 / tx 内层累加）
+    // Template brightness and norm (originally invariant per position; bit pattern: ty outer /
+    // tx inner accumulation)
     std::vector<double> tl(static_cast<size_t>(tw) * th);
     double sumTemplate = 0.0;
     for (int ty = 0; ty < th; ++ty) {
@@ -286,8 +289,8 @@ double PatternMatcher::templateMatch(
     }
     const double sqrtSumTemplate = std::sqrt(sumTemplate);
 
-    // 搜索区亮度面：每像素读一次（内存 sw*sh*8B，全屏 1600x1000 约
-    // 12.8MB，相对匹配成本可忽略）
+    // Search-region brightness plane: one read per pixel (sw*sh*8B of memory, about 12.8MB
+    // for a full 1600x1000 screen, negligible relative to matching cost)
     const int sw = searchRegion.width;
     const int sh = searchRegion.height;
     std::vector<double> sl(static_cast<size_t>(sw) * sh);
@@ -300,16 +303,17 @@ double PatternMatcher::templateMatch(
         }
     }
 
-    // ===== 按行分块并行（输出位级不变，回归钉见 image_analyzer_test 的
-    // TemplateMatchParallelBitExact）。每个搜索位置的 sum/sumTarget 相互
-    // 独立，块内保持原扫描序、块间按块序以严格 > 归约，因此 IEEE-754
-    // 结果位与「首个最大位置优先」的平局次序都与串行一致。
+    // ===== Row-wise block parallelism (output is bit-identical; regression pinned by
+    // TemplateMatchParallelBitExact in image_analyzer_test). sum/sumTarget are independent
+    // for each search position; the original scan order is preserved within each block and
+    // blocks are reduced in block order with strict >, so both the IEEE-754 result bits and
+    // the tie order ("first maximum position wins") match the serial version.
     const int scanRows = maxY - searchRegion.y + 1;
     const int scanCols = maxX - searchRegion.x + 1;
 
     struct Best {
         double score = -1.0;
-        int x = 0;   // 搜索区相对坐标
+        int x = 0;   // coordinate relative to the search region
         int y = 0;
     };
 
@@ -343,15 +347,16 @@ double PatternMatcher::templateMatch(
     Best best;
 
     const int forced = matcherThreadsRequested();
-    int threads = 0;   // 0 = 串行
+    int threads = 0;   // 0 = serial
     if (forced >= 2) {
         threads = forced;
     } else if (forced == 0 || forced == 1) {
         threads = 0;
     } else {
-        // forced == -1（未设置）：自动档
+        // forced == -1 (unset): automatic mode
         const unsigned hc = std::thread::hardware_concurrency();
-        // 阈值：分块与线程启动成本约数十微秒，小画面分块净亏
+        // Threshold: blocking and thread startup cost tens of microseconds, so splitting
+        // a small frame is a net loss
         if (hc >= 2 && scanRows >= 64 &&
             static_cast<size_t>(scanRows) * scanCols >= 16384) {
             threads = static_cast<int>(hc);
@@ -373,7 +378,7 @@ double PatternMatcher::templateMatch(
             const int yBegin = y;
             y += rows;
             if (band == 0) {
-                // 首块留在调用线程，少建一个线程
+                // Keep the first block on the calling thread to spawn one fewer thread
                 processRows(yBegin, y, partials[0]);
                 continue;
             }

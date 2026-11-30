@@ -12,9 +12,10 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// readFileBytes 整文件读入字符串（二进制安全），失败返回 false。
-// 用 fs::path 重载的 fstream：MSVC 内部按宽字符打开，非 ASCII 路径
-// 安全性与 _wfopen 相同，且公共层无平台宏（P0 边界守卫纪律）。
+// readFileBytes reads the whole file into a string (binary-safe), returning
+// false on failure. The fs::path fstream overload opens via wide characters
+// internally on MSVC, so non-ASCII paths are as safe as with _wfopen, and the
+// common layer stays free of platform macros (P0 boundary guard discipline).
 bool readFileBytes(const fs::path& path, std::string& out) {
 	std::error_code ec;
 	if (!fs::is_regular_file(path, ec)) {
@@ -29,11 +30,11 @@ bool readFileBytes(const fs::path& path, std::string& out) {
 		f.read(buf, sizeof(buf));
 		out.append(buf, static_cast<size_t>(f.gcount()));
 	}
-	// 读到 EOF 会置 failbit（正常）；bad 才是不可恢复 IO 错误
+	// Reaching EOF sets failbit (normal); bad() alone signals unrecoverable IO error
 	return !f.bad();
 }
 
-// writeFileBytes 整体写出（append=false 截断写 / true 追加写），失败返回 false。
+// writeFileBytes writes the whole buffer (append=false truncates / true appends), returning false on failure.
 bool writeFileBytes(const fs::path& path, const std::string& content, bool append) {
 	const auto mode = std::ios::binary | (append ? std::ios::app : std::ios::trunc);
 	std::ofstream f(path, mode);
@@ -52,9 +53,10 @@ bool writeFileBytes(const fs::path& path, const std::string& content, bool appen
 
 } // namespace
 
-// file 模块（todo 2026-10-04 P1-4：常用文件 IO 工具）。
-// 基于 std::filesystem 的真实实现（非 stub）：所有系统调用异常都吞掉转
-// null/false 返回值，不向脚本引擎抛出。filewatcher 模块提供变更监控腿。
+// file module (todo 2026-10-04 P1-4: common file IO utilities).
+// A real implementation based on std::filesystem (not a stub): all system-call
+// exceptions are swallowed and converted to null/false returns, never thrown
+// into the script engine. The filewatcher module provides change monitoring.
 ModuleDescriptor createFileModule() {
 	ModuleDescriptor mod;
 	mod.name = "file";
@@ -71,7 +73,7 @@ ModuleDescriptor createFileModule() {
 		return ScriptValue::fromString(std::move(out));
 	}, "path:string -> string|nil"});
 
-	// write(path, content) -> boolean（截断写；不自动创建父目录，用 mkdir）
+	// write(path, content) -> boolean (truncating; parent dirs are not created automatically, use mkdir)
 	mod.functions.push_back({"write", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 2 || !args[0].isString() || !args[1].isString()) {
 			return ScriptValue::fromBool(false);
@@ -116,7 +118,7 @@ ModuleDescriptor createFileModule() {
 		return ScriptValue::fromBool(fs::is_directory(fs::path(args[0].asString()), ec));
 	}, "path:string -> boolean"});
 
-	// size(path) -> int | nil（不存在时 nil；0 是合法大小）
+	// size(path) -> int | nil (nil when missing; 0 is a valid size)
 	mod.functions.push_back({"size", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 1 || !args[0].isString()) {
 			return ScriptValue::null();
@@ -129,7 +131,7 @@ ModuleDescriptor createFileModule() {
 		return ScriptValue::fromInt(static_cast<int64_t>(sz));
 	}, "path:string -> int|nil"});
 
-	// move(src, dst) -> boolean（rename 优先，跨文件系统回退 copy+remove）
+	// move(src, dst) -> boolean (rename first, fall back to copy+remove across filesystems)
 	mod.functions.push_back({"move", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 2 || !args[0].isString() || !args[1].isString()) {
 			return ScriptValue::fromBool(false);
@@ -141,7 +143,7 @@ ModuleDescriptor createFileModule() {
 		if (!ec) {
 			return ScriptValue::fromBool(true);
 		}
-		// 跨设备（EXDEV 等）rename 失败：copy 覆盖 + 递归删源
+		// rename failed across devices (EXDEV etc.): copy with overwrite + recursively remove the source
 		fs::copy(src, dst, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
 		if (ec) {
 			return ScriptValue::fromBool(false);
@@ -150,7 +152,7 @@ ModuleDescriptor createFileModule() {
 		return ScriptValue::fromBool(!ec);
 	}, "src:string, dst:string -> boolean"});
 
-	// copy(src, dst) -> boolean（目标存在则覆盖；目录递归）
+	// copy(src, dst) -> boolean (overwrite existing destination; recurse into directories)
 	mod.functions.push_back({"copy", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 2 || !args[0].isString() || !args[1].isString()) {
 			return ScriptValue::fromBool(false);
@@ -161,7 +163,7 @@ ModuleDescriptor createFileModule() {
 		return ScriptValue::fromBool(!ec);
 	}, "src:string, dst:string -> boolean"});
 
-	// remove(path) -> boolean（仅文件或空目录；递归删用 removeAll）
+	// remove(path) -> boolean (files or empty directories only; use removeAll for recursive removal)
 	mod.functions.push_back({"remove", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 1 || !args[0].isString()) {
 			return ScriptValue::fromBool(false);
@@ -171,7 +173,7 @@ ModuleDescriptor createFileModule() {
 		return ScriptValue::fromBool(!ec && ok);
 	}, "path:string -> boolean"});
 
-	// removeAll(path) -> boolean（递归删；路径不存在也返回 true 幂等）
+	// removeAll(path) -> boolean (recursive; idempotent — returns true even if the path is missing)
 	mod.functions.push_back({"removeAll", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 1 || !args[0].isString()) {
 			return ScriptValue::fromBool(false);
@@ -181,7 +183,7 @@ ModuleDescriptor createFileModule() {
 		return ScriptValue::fromBool(!ec && (ok || !fs::exists(fs::path(args[0].asString()))));
 	}, "path:string -> boolean"});
 
-	// mkdir(path) -> boolean（递归创建；已存在返回 true）
+	// mkdir(path) -> boolean (recursive creation; returns true if it already exists)
 	mod.functions.push_back({"mkdir", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 1 || !args[0].isString()) {
 			return ScriptValue::fromBool(false);
@@ -195,7 +197,7 @@ ModuleDescriptor createFileModule() {
 		return ScriptValue::fromBool(!ec);
 	}, "path:string -> boolean"});
 
-	// listDir(path) -> string[] | nil（仅条目名，排序；不含 "." ".."）
+	// listDir(path) -> string[] | nil (entry names only, sorted; excludes "." and "..")
 	mod.functions.push_back({"listDir", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 1 || !args[0].isString()) {
 			return ScriptValue::null();

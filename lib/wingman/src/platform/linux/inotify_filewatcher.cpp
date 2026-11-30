@@ -21,8 +21,9 @@ public:
     ~InotifyFileWatcher() override { shutdown(); }
 
     bool initialize() override {
-        // 幂等防护：工厂（x11_factory）与单例初始化路径可能各自调用一次，
-        // 对已 joinable 的 pollThread_ 重新赋值会 std::terminate
+        // Idempotence guard: the factory (x11_factory) and the singleton
+        // initialization path may each call this once; reassigning an already
+        // joinable pollThread_ would call std::terminate.
         if (initialized_) return true;
         inotifyFd_ = inotify_init1(IN_NONBLOCK);
         if (inotifyFd_ < 0) {
@@ -119,8 +120,9 @@ private:
         std::vector<int> wds;
     };
 
-    // recursive_mutex：pollLoop 在锁内执行用户回调，回调重入 watch()/unwatch()
-    // 时同线程再加锁不能死锁
+    // recursive_mutex: pollLoop invokes user callbacks while holding the lock;
+    // when a callback re-enters watch()/unwatch(), the same thread must be able
+    // to re-acquire the lock without deadlocking.
     mutable std::recursive_mutex mutex_;
     std::unordered_map<uint64_t, WatchInfo> watches_;
     std::unordered_map<int, std::vector<uint64_t>> wdToIds_;
@@ -289,12 +291,15 @@ private:
                         }
                     }
 
-                    // 回调必须在锁内执行：锁外执行时 unwatch() 已移除 entry 并
-                    // 释放调用方上下文，拷贝进 pendingCallbacks 的旧回调仍会
-                    // 触发（ASan 实测 heap-use-after-free：gtest Test 对象析构后
-                    // pollLoop 还在调用其 lambda）。锁内执行保证 unwatch() 返回
-                    // 后不再触发；recursive_mutex 使回调重入 watch()/unwatch()
-                    // 不死锁。
+                    // Callbacks must run under the lock: if run outside it,
+                    // unwatch() may already have removed the entry and released
+                    // the caller's context, yet the stale callback copied into
+                    // pendingCallbacks would still fire (ASan reproduced a
+                    // heap-use-after-free: pollLoop kept calling a gtest Test
+                    // object's lambda after its destructor ran). Holding the
+                    // lock guarantees no callbacks fire after unwatch() returns;
+                    // recursive_mutex keeps callback re-entry into
+                    // watch()/unwatch() deadlock-free.
                     for (const auto& [callback, change] : pendingCallbacks) {
                         try {
                             callback(change);

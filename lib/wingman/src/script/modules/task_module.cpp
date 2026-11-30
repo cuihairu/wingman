@@ -38,8 +38,9 @@ public:
 			shutdown_ = true;
 		}
 
-		// 先取消所有未终态任务再 join：暂停中的任务可能无限驻留（超时时钟
-		// 已停走），cancel 唤醒其驻留点，停机才能收敛
+		// Cancel all non-terminal tasks before joining: paused tasks may linger
+		// indefinitely (their timeout clock is stopped), so cancel wakes their
+		// parking points to let shutdown converge.
 		std::vector<std::shared_ptr<Task>> active;
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
@@ -106,8 +107,9 @@ public:
 		return true;
 	}
 
-	// 暂停/恢复与 cancel 同款纪律：锁外调用 task 方法，避免 task.paused/
-	// task.resumed 事件回调内再进管理器造成死锁
+	// Pause/resume follow the same discipline as cancel: call task methods
+	// outside the lock to avoid deadlock if task.paused/task.resumed event
+	// callbacks re-enter the manager.
 	bool pause(const std::string& taskId) {
 		std::shared_ptr<Task> task;
 		{
@@ -297,16 +299,17 @@ ModuleDescriptor createTaskModule() {
 	}, "taskId:string -> bool"});
 
 	// pause(taskId) -> bool
-	// 协作式暂停：pending/running -> paused。暂停在生命周期检查点生效
-	// （开工前驻留、work 完成后扣住结果、重试间隙停试），超时时钟停走；
-	// 非 pending/running 态返回 false。
+	// Cooperative pause: pending/running -> paused. Pausing takes effect at
+	// lifecycle checkpoints (parking before start, holding back the result
+	// after work completes, stopping between retries); the timeout clock stops
+	// ticking. Returns false for non-pending/running states.
 	mod.functions.push_back({"pause", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty() || !args[0].isString()) return ScriptValue::fromBool(false);
 		return ScriptValue::fromBool(g_taskManager.pause(args[0].asString()));
 	}, "taskId:string -> bool"});
 
 	// resume(taskId) -> bool
-	// paused -> running，放行所有驻留检查点；非 paused 态返回 false。
+	// paused -> running, releasing all parking checkpoints; returns false for non-paused states.
 	mod.functions.push_back({"resume", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty() || !args[0].isString()) return ScriptValue::fromBool(false);
 		return ScriptValue::fromBool(g_taskManager.resume(args[0].asString()));

@@ -17,10 +17,13 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// 全局定时器服务：单个工作线程负责计时，到点后在 timer 线程调用脚本回调。
-// Python 侧回调经 GIL 包装天然跨线程安全（见 python_marshal.cpp）；Lua 回调
-// 非线程安全，与 event.on + 后台线程 emit 的既有敞口一致，由脚本作者知悉使用。
-// 对齐 filewatcher 的"锁内摘条目、锁外调用"模式：回调执行不持有锁。
+// Global timer service: a single worker thread keeps time and invokes script
+// callbacks on the timer thread when they come due. Python callbacks are
+// naturally cross-thread safe via the GIL wrapper (see python_marshal.cpp);
+// Lua callbacks are not thread-safe — same existing exposure as event.on plus
+// background-thread emit, left to the script author to be aware of.
+// Follows filewatcher's "detach the entry under the lock, invoke outside the
+// lock" pattern: callbacks run without holding the lock.
 class TimerService {
 public:
 	static TimerService& instance() {
@@ -28,14 +31,14 @@ public:
 		return service;
 	}
 
-	// intervalMs > 0 表示周期定时器，否则为一次性
+	// intervalMs > 0 means a periodic timer, otherwise one-shot
 	uint64_t start(int64_t delayMs, int64_t intervalMs, ScriptValue::CallableFunc callback) {
 		std::lock_guard<std::mutex> lock(mutex_);
 		if (stopping_) return 0;
 		uint64_t id = nextId_++;
 		timers_[id] = Entry{Clock::now() + std::chrono::milliseconds(delayMs), intervalMs,
 		                    std::move(callback)};
-		cond_.notify_all(); // 新 timer 可能比当前等待的 deadline 更早
+		cond_.notify_all(); // the new timer may be earlier than the deadline currently awaited
 		return id;
 	}
 
@@ -44,7 +47,7 @@ public:
 			std::lock_guard<std::mutex> lock(mutex_);
 			if (timers_.erase(id) == 0) return false;
 		}
-		cond_.notify_all(); // 等待线程醒来后重新计算最早的 deadline
+		cond_.notify_all(); // the waiting thread recomputes the earliest deadline after waking
 		return true;
 	}
 
@@ -79,7 +82,7 @@ private:
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
 			stopping_ = true;
-			timers_.clear(); // 丢弃待触发回调，避免进程退出时触碰已析构的脚本引擎
+			timers_.clear(); // drop pending callbacks so process exit never touches a destroyed script engine
 		}
 		cond_.notify_all();
 		if (worker_.joinable()) worker_.join();
@@ -93,7 +96,7 @@ private:
 				continue;
 			}
 
-			// 找最早到期的条目（timer 数量小，线性扫描足够）
+			// Find the earliest-deadline entry (timers are few, a linear scan is enough)
 			auto earliest = timers_.begin();
 			for (auto it = timers_.begin(); it != timers_.end(); ++it) {
 				if (it->second.deadline < earliest->second.deadline) earliest = it;
@@ -108,10 +111,11 @@ private:
 
 			auto it = timers_.find(id);
 			if (it == timers_.end() || it->second.deadline > Clock::now()) {
-				continue; // 已取消，或因更早的新 timer 提前醒来
+				continue; // canceled, or woken early by a newer earlier timer
 			}
 
-			// 到期：一次性摘除；周期性重排（落后过多时重置基点，避免追赶风暴）
+			// Due: detach one-shots; reschedule periodic ones (reset the base when
+			// too far behind, avoiding a catch-up storm)
 			ScriptValue::CallableFunc callback = it->second.callback;
 			int64_t intervalMs = it->second.intervalMs;
 			if (intervalMs > 0) {
@@ -142,7 +146,7 @@ private:
 	std::thread worker_;
 };
 
-// 从 ScriptValue 参数解析 (ms, callback) 的公共逻辑；失败时返回 false
+// Shared logic for parsing (ms, callback) from ScriptValue args; returns false on failure
 bool parseTimerArgs(const std::vector<ScriptValue>& args, int64_t& ms,
                     ScriptValue::CallableFunc& callback) {
 	if (args.size() < 2) return false;
@@ -163,7 +167,7 @@ ModuleDescriptor createTimerModule() {
 	ModuleDescriptor mod;
 	mod.name = "timer";
 
-	// after(ms: int, callback: function) -> timerId:int（一次性，到点触发一次）
+	// after(ms: int, callback: function) -> timerId:int (one-shot, fires once when due)
 	mod.functions.push_back({"after", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		int64_t ms;
 		ScriptValue::CallableFunc callback;
@@ -175,7 +179,7 @@ ModuleDescriptor createTimerModule() {
 			TimerService::instance().start(ms, 0, std::move(callback))));
 	}, "ms:int, callback:function -> timerId:int"});
 
-	// every(ms: int, callback: function) -> timerId:int（周期性，直到 clearTimer）
+	// every(ms: int, callback: function) -> timerId:int (periodic, until clearTimer)
 	mod.functions.push_back({"every", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		int64_t ms;
 		ScriptValue::CallableFunc callback;
@@ -203,7 +207,7 @@ ModuleDescriptor createTimerModule() {
 			TimerService::instance().start(ms, ms > 0 ? ms : 1, std::move(callback))));
 	}, "ms:int, callback:function -> timerId:int"});
 
-	// clearTimer(timerId: int) -> bool（取消一次性或周期定时器）
+	// clearTimer(timerId: int) -> bool (cancel a one-shot or periodic timer)
 	mod.functions.push_back({"clearTimer", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty()) return ScriptValue::fromBool(false);
 		return ScriptValue::fromBool(TimerService::instance().cancel(
@@ -238,12 +242,12 @@ ModuleDescriptor createTimerModule() {
 		return ScriptValue::fromInt(static_cast<int64_t>(TimerService::instance().count()));
 	}, "() -> int"});
 
-	// clearAll() -> int（清理全部待触发定时器，返回清理数量）
+	// clearAll() -> int (clear all pending timers, return the number cleared)
 	mod.functions.push_back({"clearAll", [](const std::vector<ScriptValue>&) -> ScriptValue {
 		return ScriptValue::fromInt(static_cast<int64_t>(TimerService::instance().clearAll()));
 	}, "() -> int"});
 
-	// sleep(ms: int) -> nil（同步阻塞当前脚本线程，Lua/Python 均线程安全）
+	// sleep(ms: int) -> nil (block the current script thread synchronously; thread-safe for Lua/Python)
 	mod.functions.push_back({"sleep", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		int64_t ms = args.empty() ? 0 : std::max<int64_t>(0, args[0].asInt());
 		std::this_thread::sleep_for(std::chrono::milliseconds(ms));

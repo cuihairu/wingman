@@ -7,27 +7,29 @@ namespace wingman {
 namespace script {
 namespace modules {
 
-// hotkey 模块（todo 2026-10-04 P1-5：全局热键监听）。
-// 轮询式全局键态监听经 HotkeyManager（wingman/hotkey.hpp）。回调从
-// manager 后台线程触发，非线程安全 callable（如 Lua）跨线程调用会崩溃，
-// 故用 callableThreadSafe 门控（仿 misc_modules on_property_changed）。
+// hotkey module (todo 2026-10-04 P1-5: global hotkey listening).
+// Polling-based global key-state monitoring goes through HotkeyManager
+// (wingman/hotkey.hpp). Callbacks fire from the manager's background thread;
+// calling non-thread-safe callables (e.g. Lua) across threads would crash,
+// so they are gated by callableThreadSafe (mirroring misc_modules
+// on_property_changed).
 ModuleDescriptor createHotkeyModule() {
 	ModuleDescriptor mod;
 	mod.name = "hotkey";
 
-	// register(combo, callback) -> id（0 = 失败）
+	// register(combo, callback) -> id (0 = failure)
 	mod.functions.push_back({"register", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 2 || !args[0].isString() || !args[1].isCallable()) {
 			return ScriptValue::fromInt(0);
 		}
-		// 回调从后台轮询线程触发，拒绝非线程安全 callable（如 Lua）
+		// Callbacks fire from the background polling thread; reject non-thread-safe callables (e.g. Lua)
 		if (!args[1].callableThreadSafe) {
 			EventHub::instance().emit("hotkey.error", {
-				{"error", "热键回调从后台线程触发，需要线程安全的 callable（如 Python 函数）。Lua callable 非线程安全，请改用 Python 注册热键。"}
+				{"error", "Hotkey callbacks fire from a background thread and require a thread-safe callable (e.g. a Python function). Lua callables are not thread-safe; use Python to register hotkeys."}
 			}, "hotkey");
 			return ScriptValue::fromInt(0);
 		}
-		auto callback = args[1].callableVal;  // 拷贝；闭包持有
+		auto callback = args[1].callableVal;  // copy; held by the closure
 		const uint64_t id = HotkeyManager::defaultInstance().registerHotkey(
 			args[0].asString(), [callback]() {
 				try {

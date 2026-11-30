@@ -43,8 +43,10 @@ ModuleDescriptor createOcrModule() {
 // SmartTrigger Module
 // ============================================================================
 namespace {
-// ScriptValue 表 -> TriggerCondition（type 兼容 snake_case 与原大写枚举名；
-// 未知/缺失 type 拒绝并返回 false，避免枚举落入未初始化状态被按 COLOR_FOUND 误判）
+// ScriptValue table -> TriggerCondition (type accepts snake_case and the
+// original uppercase enum names; unknown/missing type is rejected with false
+// so the enum cannot land in an uninitialized state and be misread as
+// COLOR_FOUND)
 bool parseCondition(const ScriptValue& v, TriggerCondition& c) {
 	const ScriptValue* typeVal = v.get("type");
 	const std::string type = typeVal ? typeVal->asString() : "";
@@ -70,7 +72,8 @@ bool parseCondition(const ScriptValue& v, TriggerCondition& c) {
 	return true;
 }
 
-// ScriptValue 表 -> TriggerAction（同 parseCondition：未知/缺失 type 拒绝）
+// ScriptValue table -> TriggerAction (same as parseCondition: reject
+// unknown/missing type)
 bool parseAction(const ScriptValue& v, TriggerAction& a) {
 	const ScriptValue* typeVal = v.get("type");
 	const std::string type = typeVal ? typeVal->asString() : "";
@@ -112,7 +115,8 @@ ModuleDescriptor createSmartTriggerModule() {
 	mod.functions.push_back({"start", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		auto trigger = SmartTriggerManager::instance().getTrigger(args[0].asString());
 		if (!trigger) return ScriptValue::fromBool(false);
-		// 透传 SmartTrigger::start 的真实结果（已运行/无条件时为 false），不虚报成功
+		// Pass through the real SmartTrigger::start result (false when
+		// already running / no conditions) — do not report false success
 		return ScriptValue::fromBool(trigger->start());
 	}, "name:string -> bool"});
 
@@ -174,9 +178,10 @@ ModuleDescriptor createSmartTriggerModule() {
 // BehaviorTree Module
 // ============================================================================
 
-// ========== Plan 7: 行为树节点句柄注册表 ==========
-// 脚本层通过 int handle 引用构造的 BehaviorNode（shared_ptr 生命周期管理）。
-// handle 从 1 自增，0 表示无效。用于 addChild / setRoot 组装行为树。
+// ========== Plan 7: behavior tree node handle registry ==========
+// The script layer references constructed BehaviorNodes by int handle
+// (shared_ptr manages lifetime). Handles count up from 1; 0 means invalid.
+// Used by addChild / setRoot to assemble behavior trees.
 static std::map<int, std::shared_ptr<BehaviorNode>>& btNodeRegistry() {
 	static std::map<int, std::shared_ptr<BehaviorNode>> registry;
 	return registry;
@@ -220,7 +225,7 @@ ModuleDescriptor createBehaviorTreeModule() {
 		return ScriptValue::null();
 	}, "name:string -> nil"});
 
-	// ========== Plan 7: 节点构造（复合 / 装饰 / 叶子）==========
+	// ========== Plan 7: node construction (composite / decorator / leaf) ==========
 
 	mod.functions.push_back({"sequence", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		std::string name = args.size() > 0 ? args[0].asString("Sequence") : "Sequence";
@@ -250,13 +255,13 @@ ModuleDescriptor createBehaviorTreeModule() {
 	mod.functions.push_back({"inverter", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		int childHandle = static_cast<int>(args.size() > 0 ? args[0].asInt(-1) : -1);
 		auto child = btGetNode(childHandle);
-		if (!child) return ScriptValue::fromInt(0); // 无效 child
+		if (!child) return ScriptValue::fromInt(0); // invalid child
 		return ScriptValue::fromInt(btStoreNode(std::make_shared<InverterNode>(child)));
 	}, "childHandle:int -> handle:int"});
 
 	mod.functions.push_back({"repeat", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		int childHandle = static_cast<int>(args.size() > 0 ? args[0].asInt(-1) : -1);
-		int count = static_cast<int>(args.size() > 1 ? args[1].asInt(-1) : -1); // -1 = 无限
+		int count = static_cast<int>(args.size() > 1 ? args[1].asInt(-1) : -1); // -1 = infinite
 		auto child = btGetNode(childHandle);
 		if (!child) return ScriptValue::fromInt(0);
 		return ScriptValue::fromInt(btStoreNode(std::make_shared<RepeatNode>(child, count)));
@@ -268,19 +273,19 @@ ModuleDescriptor createBehaviorTreeModule() {
 		auto parent = btGetNode(parentHandle);
 		auto child = btGetNode(childHandle);
 		if (!parent || !child) return ScriptValue::fromBool(false);
-		// 仅复合节点支持 addChild
+		// Only composite nodes support addChild
 		if (auto seq = std::dynamic_pointer_cast<SequenceNode>(parent)) { seq->addChild(child); return ScriptValue::fromBool(true); }
 		if (auto sel = std::dynamic_pointer_cast<SelectorNode>(parent)) { sel->addChild(child); return ScriptValue::fromBool(true); }
 		if (auto par = std::dynamic_pointer_cast<ParallelNode>(parent)) { par->addChild(child); return ScriptValue::fromBool(true); }
-		return ScriptValue::fromBool(false); // 装饰/叶子节点不支持
+		return ScriptValue::fromBool(false); // decorator/leaf nodes not supported
 	}, "parentHandle:int, childHandle:int -> bool"});
 
 	mod.functions.push_back({"condition", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		std::string name = args.size() > 0 ? args[0].asString("Condition") : "Condition";
-		if (args.size() < 2 || !args[1].isCallable()) return ScriptValue::fromInt(0); // 无效 callable
-		ScriptValue::CallableFunc cb = args[1].callableVal; // 拷贝；闭包持有，节点存活期间有效
+		if (args.size() < 2 || !args[1].isCallable()) return ScriptValue::fromInt(0); // invalid callable
+		ScriptValue::CallableFunc cb = args[1].callableVal; // copy; held by closure, valid while the node lives
 		auto node = BehaviorTree::condition(name, [cb]() -> bool {
-			return cb({}).asBool(false); // 无参回调脚本，返回 bool
+			return cb({}).asBool(false); // call the script with no args, return bool
 		});
 		return ScriptValue::fromInt(btStoreNode(node));
 	}, "name:string, callback:callable -> handle:int"});
@@ -355,9 +360,10 @@ ModuleDescriptor createNodeModule() {
 // UIAutomation Module (Plan 6: OO API with registry)
 // ============================================================================
 
-// ========== Plan 6: UIA 元素句柄注册表 ==========
-// 脚本层通过 int handle 引用 IUIAElement（shared_ptr 生命周期管理）。
-// handle 从 1 自增，0 表示无效。UIElement OO 对象的方法 Callable 闭包捕获 handle 查元素。
+// ========== Plan 6: UIA element handle registry ==========
+// The script layer references IUIAElement by int handle (shared_ptr manages
+// lifetime). Handles count up from 1; 0 means invalid. UIElement OO object
+// method callables capture the handle and look up the element with it.
 static std::map<int, std::shared_ptr<IUIAElement>>& uiaElementRegistry() {
 	static std::map<int, std::shared_ptr<IUIAElement>> registry;
 	return registry;
@@ -374,8 +380,9 @@ static std::shared_ptr<IUIAElement> uiaGetElement(int handle) {
 	return it != reg.end() ? it->second : nullptr;
 }
 
-// 构造 UIElement OO 对象（ScriptValue::Object）：_handle + 12 方法 Callable。
-// 每个方法闭包捕获 handle，通过 uiaGetElement(handle) 查元素；无效 handle 返回 null/false。
+// Build a UIElement OO object (ScriptValue::Object): _handle + 12 method
+// callables. Each method's closure captures the handle and looks up the
+// element via uiaGetElement(handle); an invalid handle returns null/false.
 static ScriptValue makeUiaElementObject(std::shared_ptr<IUIAElement> e) {
 	if (!e) return ScriptValue::null();
 	int handle = uiaStoreElement(e);
@@ -435,7 +442,7 @@ static ScriptValue makeUiaElementObject(std::shared_ptr<IUIAElement> e) {
 		return ScriptValue::fromArray(std::move(arr));
 	});
 
-	// 父元素；到根之后（或元素失效）返回 null
+	// Parent element; returns null once past the root (or the element is stale)
 	obj["get_parent"] = ScriptValue::fromCallable([handle](const std::vector<ScriptValue>&) -> ScriptValue {
 		auto el = uiaGetElement(handle);
 		if (!el) return ScriptValue::null();
@@ -467,19 +474,21 @@ static ScriptValue makeUiaElementObject(std::shared_ptr<IUIAElement> e) {
 		return el ? ScriptValue::fromBool(el->isEnabled()) : ScriptValue::fromBool(false);
 	});
 
-	// 编程选中：可选中项（ListItem/TreeItem/TabItem 等 SelectionItem 模式）
+	// Programmatic selection: selectable items (ListItem/TreeItem/TabItem
+	// and other SelectionItem-pattern elements)
 	obj["select"] = ScriptValue::fromCallable([handle](const std::vector<ScriptValue>&) -> ScriptValue {
 		auto el = uiaGetElement(handle);
 		return el ? ScriptValue::fromBool(el->select()) : ScriptValue::fromBool(false);
 	});
 
-	// 右键点击（win 落元素中心发右键；mac AXShowMenu 弹上下文菜单）
+	// Right-click (win posts right-click at the element center; mac uses
+	// AXShowMenu to open the context menu)
 	obj["right_click"] = ScriptValue::fromCallable([handle](const std::vector<ScriptValue>&) -> ScriptValue {
 		auto el = uiaGetElement(handle);
 		return el ? ScriptValue::fromBool(el->rightClick()) : ScriptValue::fromBool(false);
 	});
 
-	// 复选/单选状态读取与设置（win Toggle 模式 / mac AXChecked）
+	// Read and set checkbox/radio state (win Toggle pattern / mac AXChecked)
 	obj["is_checked"] = ScriptValue::fromCallable([handle](const std::vector<ScriptValue>&) -> ScriptValue {
 		auto el = uiaGetElement(handle);
 		return el ? ScriptValue::fromBool(el->isChecked()) : ScriptValue::fromBool(false);
@@ -491,7 +500,8 @@ static ScriptValue makeUiaElementObject(std::shared_ptr<IUIAElement> e) {
 		return el ? ScriptValue::fromBool(el->setChecked(checked)) : ScriptValue::fromBool(false);
 	});
 
-	// 容器的首个选中子项（List/Table/Tree 的 Selection 模式）；无选中返回 null
+	// First selected child of a container (Selection pattern of
+	// List/Table/Tree); returns null when nothing is selected
 	obj["get_selection"] = ScriptValue::fromCallable([handle](const std::vector<ScriptValue>&) -> ScriptValue {
 		auto el = uiaGetElement(handle);
 		if (!el) return ScriptValue::null();
@@ -501,8 +511,9 @@ static ScriptValue makeUiaElementObject(std::shared_ptr<IUIAElement> e) {
 	return ScriptValue::fromObject(std::move(obj));
 }
 
-// UI 树递归导出：node = {info:…, children:[…]}。depth 是剩余层数预算；
-// 元素失效返回 null 不入树。真实树深由调用侧的 maxDepth 钳制（1..16）。
+// Recursive UI tree export: node = {info:…, children:[…]}. depth is the
+// remaining-level budget; a stale element returns null and is left out of
+// the tree. The real tree depth is clamped by the caller's maxDepth (1..16).
 static ScriptValue buildUiaTreeNode(const std::shared_ptr<IUIAElement>& el, int depth) {
 	if (!el || depth <= 0) return ScriptValue::null();
 	UIAElementInfo info = el->getInfo();
@@ -533,7 +544,7 @@ ModuleDescriptor createUIAutomationModule() {
 	ModuleDescriptor mod;
 	mod.name = "uia";
 
-	// ===== 根元素获取 =====
+	// ===== Root element access =====
 	mod.functions.push_back({"from_foreground", [](const std::vector<ScriptValue>&) -> ScriptValue {
 		return makeUiaElementObject(uia().getFocusedElement());
 	}, "() -> UIElement?"});
@@ -549,10 +560,12 @@ ModuleDescriptor createUIAutomationModule() {
 		return makeUiaElementObject(uia().fromWindow(hwnd));
 	}, "hwnd:int -> UIElement?"});
 
-	// ===== UI 树导出 =====
-	// tree(root?, maxDepth?=6)：root 省略时以前台焦点元素为根；首参也可直接
-	// 传深度整数（tree(3)）。深度钳制 1..16 防大 UI 树失控遍历；无后端或
-	// 根元素不可得返回 null。
+	// ===== UI tree export =====
+	// tree(root?, maxDepth?=6): with root omitted, the foreground focused
+	// element is the root; the first argument may also be a plain depth
+	// integer (tree(3)). Depth is clamped to 1..16 to keep large UI trees
+	// from runaway traversal; returns null when there is no backend or no
+	// root element.
 	mod.functions.push_back({"tree", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		std::shared_ptr<IUIAElement> root;
 		int maxDepth = 6;
@@ -572,7 +585,7 @@ ModuleDescriptor createUIAutomationModule() {
 		return buildUiaTreeNode(root, maxDepth);
 	}, "root?:UIElement, maxDepth?:int=6 -> {info:table, children:table[]}?"});
 
-	// ===== 通用查找 =====
+	// ===== Generic lookups =====
 	mod.functions.push_back({"find_by_name", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		std::string name = args.size() > 0 ? args[0].asString() : std::string();
 		return makeUiaElementObject(uia().findByName(name));
@@ -598,7 +611,7 @@ ModuleDescriptor createUIAutomationModule() {
 		return makeUiaElementObject(uia().waitForName(name, timeout));
 	}, "name:string, timeout:int -> UIElement?"});
 
-	// ===== 专用查找 =====
+	// ===== Role-specific lookups =====
 	mod.functions.push_back({"find_button", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		std::string name = args.size() > 0 ? args[0].asString() : std::string();
 		return makeUiaElementObject(uia().find(UIASelector{}.withRole(UIARole::Button).withName(name)));
@@ -610,7 +623,7 @@ ModuleDescriptor createUIAutomationModule() {
 	}, "name:string -> UIElement?"});
 
 	mod.functions.push_back({"find_text", [](const std::vector<ScriptValue>& args) -> ScriptValue {
-		// UIARole 枚举未收录 Text 控件类型，按名称查找
+		// UIARole has no Text control type; look up by name instead
 		std::string name = args.size() > 0 ? args[0].asString() : std::string();
 		return makeUiaElementObject(uia().find(UIASelector{}.withName(name)));
 	}, "name:string -> UIElement?"});
@@ -690,8 +703,9 @@ ModuleDescriptor createUIAutomationModule() {
 		return makeUiaElementObject(uia().find(UIASelector{}.withRole(UIARole::TabItem).withName(name)));
 	}, "name:string -> UIElement?"});
 
-	// ===== 等待类 =====
-	// 轮询直到元素出现或超时（默认 3000ms，与 wait_for_name 同口径），超时返回 null。
+	// ===== Wait functions =====
+	// Poll until the element appears or a timeout occurs (default 3000ms,
+	// same as wait_for_name); returns null on timeout.
 	mod.functions.push_back({"wait_for_id", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		std::string id = args.size() > 0 ? args[0].asString() : std::string();
 		int timeout = static_cast<int>(args.size() > 1 ? args[1].asInt(3000) : 3000);
@@ -705,8 +719,9 @@ ModuleDescriptor createUIAutomationModule() {
 	}, "controlType:int, timeout:int -> UIElement?"});
 
 	mod.functions.push_back({"wait_for", [](const std::vector<ScriptValue>& args) -> ScriptValue {
-		// 选择器对象：{name?, id?, className?, role?, text?}，任取其一组合，
-		// 与 UIASelector 逐字段（name/text 子串，其余全等）同语义。
+		// Selector object: {name?, id?, className?, role?, text?} — any
+		// combination is allowed, with the same per-field semantics as
+		// UIASelector (name/text are substrings, all others are exact match).
 		UIASelector selector;
 		if (args.size() > 0 && args[0].isObject()) {
 			if (const ScriptValue* v = args[0].get("name")) selector.name = v->asString();
@@ -719,24 +734,27 @@ ModuleDescriptor createUIAutomationModule() {
 		return makeUiaElementObject(uia().waitFor(selector, timeout));
 	}, "selector:{name?,id?,className?,role?,text?}, timeout:int -> UIElement?"});
 
-	// ===== 事件监听 =====
-	// UIA 事件回调从后台线程触发（Win UIA RPC / Mac AXObserver run loop），
-	// 非线程安全 callable（如 Lua）跨线程调用会崩溃，故用 callableThreadSafe 门控（仿 task_module async 检查）。
+	// ===== Event listeners =====
+	// UIA event callbacks fire on background threads (Win UIA RPC / Mac
+	// AXObserver run loop); calling a non-thread-safe callable (e.g. Lua)
+	// across threads would crash, so gate on callableThreadSafe (mirroring
+	// the task_module async check).
 	mod.functions.push_back({"on_property_changed", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		std::string name = args.size() > 0 ? args[0].asString() : std::string();
 		if (args.size() < 2 || !args[1].isCallable()) {
 			return ScriptValue::fromInt(0);
 		}
-		// 事件回调跨线程，拒绝非线程安全 callable（如 Lua）
+		// Event callbacks cross threads; reject non-thread-safe callables (e.g. Lua)
 		if (!args[1].callableThreadSafe) {
 			EventHub::instance().emit("uia.error", {
-				{"error", "UIA 事件回调跨线程触发，需要线程安全的 callable（如 Python 函数）。Lua callable 非线程安全，请改用 Python 注册 UIA 事件。"}
+				{"error", "UIA event callbacks fire on a background thread and require a thread-safe callable (e.g. a Python function). Lua callables are not thread-safe; use Python to register UIA event listeners."}
 			}, "uia");
 			return ScriptValue::fromInt(0);
 		}
-		ScriptValue::CallableFunc userCb = args[1].callableVal;  // 拷贝；闭包持有
+		ScriptValue::CallableFunc userCb = args[1].callableVal;  // copy; held by closure
 		UIASelector selector = UIASelector{}.withName(name);
-		// 后端传元素 → 转为文档签名 callback(prop=元素name, value=元素当前文本)
+		// Backend hands over an element → translate to the documented
+		// callback(prop=element name, value=element current text)
 		uint64_t id = uia().addPropertyChangedListener(selector, [userCb](std::shared_ptr<IUIAElement> e) {
 			if (!userCb) return;
 			std::vector<ScriptValue> cbArgs;
@@ -754,7 +772,7 @@ ModuleDescriptor createUIAutomationModule() {
 		}
 		if (!args[1].callableThreadSafe) {
 			EventHub::instance().emit("uia.error", {
-				{"error", "UIA 事件回调跨线程触发，需要线程安全的 callable（如 Python 函数）。Lua callable 非线程安全，请改用 Python 注册 UIA 事件。"}
+				{"error", "UIA event callbacks fire on a background thread and require a thread-safe callable (e.g. a Python function). Lua callables are not thread-safe; use Python to register UIA event listeners."}
 			}, "uia");
 			return ScriptValue::fromInt(0);
 		}

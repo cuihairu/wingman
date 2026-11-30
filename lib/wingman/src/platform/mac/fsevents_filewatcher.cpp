@@ -26,8 +26,10 @@ public:
     }
 
     void shutdown() override {
-        // 锁内摘除条目、锁外停流（同 win32/inotify 回调路径模式：缩短临界区，
-        // 飞行中的回调经控制块 shared_ptr 拷贝持有载荷，不依赖 map 存活）
+        // Remove entries under the lock, stop streams outside it (same pattern as the
+        // win32/inotify callback paths: keep the critical section short; in-flight
+        // callbacks hold the payload via the control block's shared_ptr copy,
+        // so they do not depend on the map staying alive)
         std::vector<std::pair<uint64_t, WatchInfo>> retired;
         {
             std::lock_guard lock(mutex_);
@@ -50,9 +52,10 @@ public:
 
         uint64_t id = nextId_++;
 
-        // 回调载荷控制块：CF 回调只给 void*，载荷必须与 watches_ map 生命周期
-        // 解耦——堆上 shared_ptr 容器由 unwatch 侧 delete（仅删容器），飞行中的
-        // 回调已拷贝走 shared_ptr，引用计数保证载荷存活到回调返回。
+        // Callback payload control block: the CF callback only gets a void*, so the payload's
+        // lifetime must be decoupled from the watches_ map -- a heap-allocated shared_ptr holder
+        // is deleted by the unwatch side (deleting only the holder); in-flight callbacks have
+        // already copied the shared_ptr, whose refcount keeps the payload alive until the callback returns.
         auto context = std::make_shared<CallbackContext>();
         context->watchId = id;
         context->callback = std::move(callback);
@@ -80,8 +83,9 @@ public:
             return 0;
         }
 
-        // 每 stream 专用串行队列：事件回调严格串行（保持发生顺序），不与他
-        // stream 的回调并发交错。queue 由 stream 持有，释放责任在 releaseStream。
+        // Dedicated serial queue per stream: event callbacks are strictly serial (event order
+        // preserved) and never interleave concurrently with other streams' callbacks.
+        // The queue is owned by the stream; releaseStream is responsible for releasing it.
         dispatch_queue_t queue = dispatch_queue_create("wingman.fsevents.watch", DISPATCH_QUEUE_SERIAL);
         FSEventStreamSetDispatchQueue(stream, queue);
 
@@ -150,7 +154,8 @@ private:
     bool initialized_ = false;
     std::atomic<uint64_t> nextId_{1};
 
-    // CF 回调载荷（watch() 经控制块移交，回调经 shared_ptr 拷贝持有）
+    // CF callback payload (handed off by watch() via the control block, held by the
+    // callback through a shared_ptr copy)
     struct CallbackContext {
         uint64_t watchId = 0;
         FileChangeCallback callback;
@@ -161,7 +166,7 @@ private:
         bool recursive;
         FSEventStreamRef stream = nullptr;
         dispatch_queue_t queue = nullptr;
-        std::shared_ptr<CallbackContext>* context = nullptr;  // 堆上控制块容器（回调在此）
+        std::shared_ptr<CallbackContext>* context = nullptr;  // heap-allocated control block holder (callback payload here)
     };
 
     mutable std::mutex mutex_;
@@ -174,8 +179,9 @@ private:
         );
     }
 
-    // 停流释放（锁外调用）。Release 后飞行回调已持有载荷 shared_ptr 拷贝；
-    // 此处 delete 只销毁控制块容器，不销毁载荷本体。
+    // Stop and release the stream (called outside the lock). After Release, in-flight
+    // callbacks already hold a shared_ptr copy of the payload; the delete here destroys
+    // only the control block holder, not the payload itself.
     static void releaseStream(FSEventStreamRef stream, dispatch_queue_t queue,
                               std::shared_ptr<CallbackContext>* context) {
         if (stream) {
@@ -199,7 +205,8 @@ private:
     {
         auto* holder = static_cast<std::shared_ptr<CallbackContext>*>(clientCallBackInfo);
         if (!holder || !*holder) return;
-        // 拷贝持有：unwatch/shutdown 侧 delete 控制块容器后，本回调仍持有效载荷
+        // Take a copy that stays alive: even after the unwatch/shutdown side deletes the
+        // control block holder, this callback still holds a valid payload
         std::shared_ptr<CallbackContext> context = *holder;
 
         auto** paths = static_cast<char**>(eventPaths);
@@ -231,7 +238,8 @@ private:
     }
 };
 
-// 工厂导出：facade 经前向声明消费（无公开头文件，同 linux x11_factory 模式）。
+// Factory export: the facade consumes it via a forward declaration (no public header,
+// same pattern as the linux x11_factory).
 std::unique_ptr<IFileWatcher> createFSEventsFileWatcher() {
     auto watcher = std::unique_ptr<IFileWatcher>(new FSEventsFileWatcher());
     watcher->initialize();

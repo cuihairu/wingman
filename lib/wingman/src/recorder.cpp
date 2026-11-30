@@ -26,11 +26,13 @@ platform::MouseButton toPlatformMouseButton(int button) {
 
 } // namespace
 
-// —— 平台无关状态机与导出/回放。三份平台实现曾各自复制这段逻辑并已漂移
-// （win32/cocoa 导出前锁内快照，x11 直接读 m_events；recordEvent 的 emit
-// 也分叉成锁内/无锁两种）。此处收敛为唯一实现：导出与回放统一走锁内
-// 快照，recordEvent 锁内去重落库、锁外 emit（回调可能再入本类取快照）。
-// 平台采集 start/stop 与平台态留在 src/platform/{win,linux,mac}/。
+// -- Platform-independent state machine and export/playback. Three platform implementations
+// each duplicated this logic and drifted (win32/cocoa took a locked snapshot before export,
+// x11 read m_events directly; recordEvent's emit also diverged into locked/unlocked forms).
+// This is the single implementation: export and playback both use a locked snapshot;
+// recordEvent deduplicates and stores under the lock, then emits outside it (the callback
+// may re-enter this class to take a snapshot).
+// Platform capture start/stop and platform state stay in src/platform/{win,linux,mac}/.
 
 void MacroRecorder::pause() {
     m_paused.store(true, std::memory_order_relaxed);
@@ -47,7 +49,7 @@ void MacroRecorder::clear() {
     m_events.clear();
 }
 
-// 在锁内拷贝一份事件快照，供后续无锁处理（文件 I/O、回放 sleep 等）
+// Take a snapshot copy of the events under the lock for later lock-free processing (file I/O, playback sleeps, etc.)
 std::vector<RecordedEvent> MacroRecorder::getEventsSnapshot() const {
     std::lock_guard<std::mutex> lock(m_eventMutex);
     return m_events;
@@ -154,7 +156,7 @@ bool MacroRecorder::loadFromJSON(const std::string& filepath) {
             return false;
         }
 
-        // 先解析到局部 vector，再一次性加锁赋值，缩短临界区。
+        // Parse into a local vector first, then assign under the lock in one go, keeping the critical section short.
         std::vector<RecordedEvent> loaded;
         for (const auto& eventJson : j["events"]) {
             RecordedEvent event;
@@ -246,11 +248,12 @@ void MacroRecorder::recordEvent(const RecordedEvent& event) {
         m_events.push_back(event);
     }
 
-    // 录制事件流导出：每条落库事件同步发 macro.recorded（source "macro"）。
-    // 仅此一处（去重后的 MouseMove 提前返回，不发同型抖动事件）。
-    // emit 在锁外：回调可能再入 getEventCount/saveToLua 取快照，锁内 emit
-    // 会自锁。本函数由钩子/tap 线程调用，emit 同步跑订阅者回调——脚本侧
-    // 非线程安全 callable 同受 systemwatch 同款约束。
+    // Recorded event stream export: every stored event emits macro.recorded synchronously (source "macro").
+    // This is the only spot (a deduplicated MouseMove returns early and does not emit a jitter event of the same type).
+    // The emit runs outside the lock: a callback may re-enter getEventCount/saveToLua to take a snapshot,
+    // so an in-lock emit would self-deadlock. This function runs on the hook/tap thread and emit runs
+    // subscriber callbacks synchronously -- script-side non-thread-safe callables carry the same
+    // constraint as systemwatch.
     EventHub::instance().emit("macro.recorded", {
         {"type", recordedEventTypeName(event.type)},
         {"x", event.x},

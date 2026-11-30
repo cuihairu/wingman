@@ -9,9 +9,9 @@ namespace script {
 namespace modules {
 
 namespace {
-	// ========== INI 解析辅助函数 ==========
+	// ========== INI parsing helpers ==========
 
-	// 去除字符串首尾空白
+	// Trim leading and trailing whitespace
 	std::string trim(const std::string& str) {
 		size_t start = 0;
 		while (start < str.size() && std::isspace(static_cast<unsigned char>(str[start]))) {
@@ -30,7 +30,7 @@ namespace {
 		return str.substr(start, end - start + 1);
 	}
 
-	// 检查是否为注释行
+	// Check whether a line is a comment
 	bool isComment(const std::string& str) {
 		std::string trimmed = trim(str);
 		if (trimmed.empty()) return false;
@@ -38,7 +38,7 @@ namespace {
 		return c == ';' || c == '#';
 	}
 
-	// 解析 section 名称
+	// Parse the section name
 	std::string parseSection(const std::string& str) {
 		std::string trimmed = trim(str);
 
@@ -49,11 +49,11 @@ namespace {
 		return trim(trimmed.substr(1, trimmed.size() - 2));
 	}
 
-	// 解析 key=value 行
+	// Parse a key=value line
 	bool parseKeyValue(const std::string& str, std::string& key, std::string& value) {
 		std::string trimmed = trim(str);
 
-		// 查找等号
+		// Find the equals sign
 		size_t eqPos = trimmed.find('=');
 		if (eqPos == std::string::npos || eqPos == 0) {
 			return false;
@@ -65,7 +65,7 @@ namespace {
 		return !key.empty();
 	}
 
-	// 编码 INI 值（转义特殊字符）
+	// Encode an INI value (escape special characters)
 	std::string escapeValue(const std::string& value) {
 		std::string result;
 		result.reserve(value.size());
@@ -83,7 +83,7 @@ namespace {
 		return result;
 	}
 
-	// 解码 INI 值
+	// Decode an INI value
 	std::string unescapeValue(const std::string& value) {
 		std::string result;
 		result.reserve(value.size());
@@ -106,23 +106,24 @@ namespace {
 		return result;
 	}
 
-	// 编码 key（检查合法性）
+	// Encode a key (validate it)
 	std::string escapeKey(const std::string& key) {
-		// INI key 通常不需要转义，但需要检查是否包含特殊字符
-		// 如果包含 [ ] = ; # 等字符，应该警告或拒绝
+		// INI keys normally need no escaping, but must be checked for
+		// special characters; if they contain [ ] = ; # etc., warn or reject
 		for (char c : key) {
 			if (c == '[' || c == ']' || c == '=' || c == ';' || c == '#') {
 				spdlog::warn("INI key contains invalid character: '{}'", key);
-				// 可以选择拒绝或替换
+				// Could choose to reject or replace
 				// return "";
 			}
 		}
 		return key;
 	}
 
-	// 编码 section 名称
+	// Encode a section name
 	std::string escapeSection(const std::string& section) {
-		// section 名称通常不需要转义，但不能包含 ] 或换行
+		// Section names normally need no escaping, but cannot contain ] or
+		// newlines
 		for (char c : section) {
 			if (c == ']' || c == '\n' || c == '\r') {
 				spdlog::warn("INI section name contains invalid character: '{}'", section);
@@ -133,7 +134,7 @@ namespace {
 	}
 } // anonymous namespace
 
-// ========== INI 模块函数 ==========
+// ========== INI module functions ==========
 
 static ScriptValue iniDecode(const std::vector<ScriptValue>& args) {
 	if (args.empty()) {
@@ -142,7 +143,7 @@ static ScriptValue iniDecode(const std::vector<ScriptValue>& args) {
 
 	std::string content = args[0].asString();
 
-	// 解析结果
+	// Parse result
 	std::unordered_map<std::string, ScriptValue> result;
 	std::string currentSection;
 	std::unordered_map<std::string, ScriptValue>* currentSectionData = nullptr;
@@ -155,12 +156,12 @@ static ScriptValue iniDecode(const std::vector<ScriptValue>& args) {
 		++lineNum;
 		std::string trimmed = trim(line);
 
-		// 跳过空行和注释
+		// Skip empty lines and comments
 		if (trimmed.empty() || isComment(trimmed)) {
 			continue;
 		}
 
-		// 检查是否为 section
+		// Check whether this is a section
 		if (trimmed[0] == '[') {
 			std::string section = parseSection(trimmed);
 			if (section.empty()) {
@@ -170,11 +171,11 @@ static ScriptValue iniDecode(const std::vector<ScriptValue>& args) {
 
 			currentSection = section;
 
-			// 创建 section 对象
+			// Create the section object
 			auto sectionObj = std::unordered_map<std::string, ScriptValue>();
 			result[currentSection] = ScriptValue::fromObject(std::move(sectionObj));
 
-			// 获取 section 对象的指针以便后续修改
+			// Grab a pointer to the section object for later modification
 			auto it = result.find(currentSection);
 			if (it != result.end() && it->second.type == ScriptValue::Type::Object) {
 				currentSectionData = &it->second.objectVal;
@@ -185,13 +186,13 @@ static ScriptValue iniDecode(const std::vector<ScriptValue>& args) {
 			continue;
 		}
 
-		// 解析 key=value
+		// Parse key=value
 		std::string key, value;
 		if (parseKeyValue(trimmed, key, value)) {
 			value = unescapeValue(value);
 
 			if (currentSection.empty()) {
-				// 没有 section 的 key 放入全局 section
+				// Keys without a section go into the global section
 				if (result.find("") == result.end()) {
 					result[""] = ScriptValue::fromObject({});
 				}
@@ -217,25 +218,25 @@ static ScriptValue iniEncode(const std::vector<ScriptValue>& args) {
 
 	std::ostringstream output;
 
-	// 遍历所有 section
+	// Iterate all sections
 	for (const auto& [sectionName, sectionData] : args[0].objectVal) {
-		// 跳过空 section
+		// Skip non-object sections
 		if (sectionData.type != ScriptValue::Type::Object) {
 			continue;
 		}
 
-		// 写入 section header
+		// Write the section header
 		if (!sectionName.empty()) {
 			output << "[" << escapeSection(sectionName) << "]" << std::endl;
 		}
 
-		// 写入 key-value 对
+		// Write key-value pairs
 		for (const auto& [key, value] : sectionData.objectVal) {
 			std::string valueStr = value.asString();
 			output << escapeKey(key) << "=" << escapeValue(valueStr) << std::endl;
 		}
 
-		// section 之间空一行
+		// Blank line between sections
 		if (!sectionName.empty()) {
 			output << std::endl;
 		}
@@ -249,9 +250,9 @@ static ScriptValue iniGet(const std::vector<ScriptValue>& args) {
 		return ScriptValue::null();
 	}
 
-	// args[0]: INI 数据对象
-	// args[1]: section 名称
-	// args[2] (可选): key 名称
+	// args[0]: INI data object
+	// args[1]: section name
+	// args[2] (optional): key name
 
 	if (args[0].type != ScriptValue::Type::Object) {
 		return ScriptValue::null();
@@ -264,12 +265,12 @@ static ScriptValue iniGet(const std::vector<ScriptValue>& args) {
 		return ScriptValue::null();
 	}
 
-	// 如果只提供 section，返回整个 section 对象
+	// With only a section given, return the whole section object
 	if (args.size() < 3) {
 		return *sectionVal;
 	}
 
-	// 如果提供了 key，返回具体值
+	// With a key given, return the specific value
 	std::string key = args[2].asString();
 	const ScriptValue* keyVal = sectionVal->get(key);
 
@@ -285,9 +286,9 @@ static ScriptValue iniSet(const std::vector<ScriptValue>& args) {
 		return ScriptValue::null();
 	}
 
-	// args[0]: INI 数据对象
-	// args[1]: section 名称
-	// args[2]: key 名称
+	// args[0]: INI data object
+	// args[1]: section name
+	// args[2]: key name
 	// args[3]: value
 
 	if (args[0].type != ScriptValue::Type::Object) {
@@ -298,19 +299,19 @@ static ScriptValue iniSet(const std::vector<ScriptValue>& args) {
 	std::string key = args[2].asString();
 	std::string value = args.size() > 3 ? args[3].asString() : "";
 
-	// 创建修改后的副本
+	// Create a modified copy
 	ScriptValue result = args[0];
 
-	// 获取或创建 section
+	// Get or create the section
 	const ScriptValue* sectionVal = result.get(section);
 	if (!sectionVal) {
-		// 创建新 section
+		// Create a new section
 		result.objectVal[section] = ScriptValue::fromObject({});
 		sectionVal = result.get(section);
 	}
 
 	if (sectionVal && sectionVal->type == ScriptValue::Type::Object) {
-		// 需要深拷贝 section 对象
+		// Need a deep copy of the section object
 		ScriptValue newSection = *sectionVal;
 		newSection.objectVal[key] = ScriptValue::fromString(value);
 		result.objectVal[section] = newSection;
@@ -325,9 +326,9 @@ static ScriptValue iniDelete(const std::vector<ScriptValue>& args) {
 		return ScriptValue::null();
 	}
 
-	// args[0]: INI 数据对象
-	// args[1]: section 名称
-	// args[2] (可选): key 名称
+	// args[0]: INI data object
+	// args[1]: section name
+	// args[2] (optional): key name
 
 	if (args[0].type != ScriptValue::Type::Object) {
 		return ScriptValue::null();
@@ -335,20 +336,20 @@ static ScriptValue iniDelete(const std::vector<ScriptValue>& args) {
 
 	std::string section = args[1].asString();
 
-	// 创建修改后的副本
+	// Create a modified copy
 	ScriptValue result = args[0];
 
-	// 如果只提供 section，删除整个 section
+	// With only a section given, delete the whole section
 	if (args.size() < 3) {
 		result.objectVal.erase(section);
 		return result;
 	}
 
-	// 如果提供了 key，删除 section 中的 key
+	// With a key given, delete the key from the section
 	const ScriptValue* sectionVal = result.get(section);
 	if (sectionVal && sectionVal->type == ScriptValue::Type::Object) {
 		std::string key = args[2].asString();
-		// 需要深拷贝 section 对象
+		// Need a deep copy of the section object
 		ScriptValue newSection = *sectionVal;
 		newSection.objectVal.erase(key);
 		result.objectVal[section] = newSection;
@@ -429,30 +430,30 @@ static ScriptValue iniMerge(const std::vector<ScriptValue>& args) {
 		return ScriptValue::null();
 	}
 
-	// args[0]: 基础 INI 对象
-	// args[1]: 要合并的 INI 对象
+	// args[0]: base INI object
+	// args[1]: INI object to merge in
 
 	if (args[0].type != ScriptValue::Type::Object || args[1].type != ScriptValue::Type::Object) {
 		return ScriptValue::null();
 	}
 
-	// 创建结果对象（深拷贝基础对象）
+	// Build the result object (deep copy of the base object)
 	std::unordered_map<std::string, ScriptValue> result = args[0].objectVal;
 
-	// 合并第二个对象
+	// Merge the second object
 	for (const auto& [sectionName, sectionData] : args[1].objectVal) {
 		auto it = result.find(sectionName);
 
 		if (it == result.end()) {
-			// section 不存在，直接复制
+			// Section missing: copy as-is
 			result[sectionName] = sectionData;
 		} else if (it->second.type == ScriptValue::Type::Object && sectionData.type == ScriptValue::Type::Object) {
-			// section 存在，合并 key-value
+			// Section exists: merge key-value pairs
 			for (const auto& [key, value] : sectionData.objectVal) {
 				it->second.objectVal[key] = value;
 			}
 		} else {
-			// 类型不匹配，直接覆盖
+			// Type mismatch: overwrite
 			result[sectionName] = sectionData;
 		}
 	}
@@ -460,7 +461,7 @@ static ScriptValue iniMerge(const std::vector<ScriptValue>& args) {
 	return ScriptValue::fromObject(std::move(result));
 }
 
-// ========== 模块描述 ==========
+// ========== Module descriptor ==========
 
 ModuleDescriptor createIniModule() {
 	ModuleDescriptor mod;

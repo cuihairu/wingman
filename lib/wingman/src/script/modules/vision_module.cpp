@@ -17,10 +17,12 @@ namespace modules {
 
 namespace {
 
-// 具名模板注册表（进程内全局）：批量管理 + 批量识别的登记面。v1 驻内存
-// （进程生命周期，与工作流注册表同口径）；登记时校验模板文件存在，防
-// 脚本把坏路径拖到识别期才暴露。识别（截屏+匹配）在锁外逐个执行——
-// findImage 是重操作，不得持锁。
+// Named template registry (process-global): the registration surface for
+// batch management + batch recognition. v1 lives in memory (process lifetime,
+// same convention as the workflow registry); registration validates that the
+// template file exists so scripts cannot carry a bad path into recognition
+// before it surfaces. Recognition (screenshot + match) runs one at a time
+// outside the lock—findImage is heavy and must not run under the lock.
 class TemplateRegistry {
 public:
 	bool add(const std::string& name, const std::string& path) {
@@ -28,7 +30,7 @@ public:
 		std::error_code ec;
 		if (!std::filesystem::exists(path, ec) || ec) return false;
 		std::lock_guard<std::mutex> lock(mutex_);
-		return templates_.emplace(name, path).second;  // 重名拒绝：显式 remove 后再登记
+		return templates_.emplace(name, path).second;  // Duplicate names rejected: remove explicitly before re-registering
 	}
 
 	bool remove(const std::string& name) {
@@ -41,7 +43,8 @@ public:
 		return templates_.count(name) > 0;
 	}
 
-	// 登记快照（name → path，名序确定）；names 为空 = 全部，未知名跳过
+	// Registration snapshot (name -> path, deterministic name order); empty
+	// names = all, unknown names skipped
 	std::vector<std::pair<std::string, std::string>> resolve(
 		const std::vector<std::string>& names) const {
 		std::lock_guard<std::mutex> lock(mutex_);
@@ -58,14 +61,15 @@ public:
 	}
 
 private:
-	std::map<std::string, std::string> templates_;  // 有序容器：list/批量天然名序确定
+	std::map<std::string, std::string> templates_;  // Ordered container: list/batch naturally deterministic in name order
 	mutable std::mutex mutex_;
 };
 
 TemplateRegistry g_templateRegistry;
 
-// ImageMatch → 脚本对象（findImage 与批量识别共用同一形状；name 空串 =
-// 单模板调用，不带 name 键——findImage 既有契约不增字段）
+// ImageMatch -> script object (findImage and batch recognition share the same
+// shape; empty name = single-template call, no name key—the existing findImage
+// contract does not gain fields)
 ScriptValue matchToScriptValue(const std::string& name, const ImageMatch& result) {
 	if (result.found) {
 		std::unordered_map<std::string, ScriptValue> obj;
@@ -136,9 +140,9 @@ ModuleDescriptor createVisionModule() {
 		return matchToScriptValue("", result);
 	}, "templatePath:string, threshold:float?, region? -> {found,position?,confidence?}"});
 
-	// ===== 图像模板批量管理 =====
+	// ===== Image template batch management =====
 
-	// templateAdd(name, path) -> bool：登记具名模板（路径须存在；重名拒绝）
+	// templateAdd(name, path) -> bool: register a named template (path must exist; duplicate names rejected)
 	mod.functions.push_back({"templateAdd", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.size() < 2) return ScriptValue::fromBool(false);
 		return ScriptValue::fromBool(g_templateRegistry.add(args[0].asString(), args[1].asString()));
@@ -154,7 +158,7 @@ ModuleDescriptor createVisionModule() {
 		return ScriptValue::fromBool(g_templateRegistry.has(args[0].asString()));
 	}, "name:string -> bool"});
 
-	// templateList() -> [{name, path}]：全部登记，名序确定
+	// templateList() -> [{name, path}]: all registrations, deterministic name order
 	mod.functions.push_back({"templateList", [](const std::vector<ScriptValue>&) -> ScriptValue {
 		auto snapshot = g_templateRegistry.resolve({});
 		std::vector<ScriptValue> arr;
@@ -169,8 +173,10 @@ ModuleDescriptor createVisionModule() {
 	}, "-> [{name,path}]"});
 
 	// templateFindAll(names?, threshold?, region?) -> [{name,found,position?,confidence?,region?}]
-	// 批量识别：names 空/缺省 = 全部登记模板，未知名跳过；输出名序确定。
-	// 匹配逐个在锁外执行，单模板失败（截屏异常等）按未命中落账不中断整批。
+	// Batch recognition: empty/omitted names = all registered templates, unknown
+	// names skipped; output is deterministic in name order. Matches run one at a
+	// time outside the lock; a single template failure (screenshot error etc.)
+	// records as a miss without aborting the batch.
 	mod.functions.push_back({"templateFindAll", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		std::vector<std::string> names;
 		if (!args.empty() && args[0].isArray()) {
@@ -191,14 +197,14 @@ ModuleDescriptor createVisionModule() {
 					result = Vision::findImage(path, threshold);
 				}
 			} catch (...) {
-				result = ImageMatch{};  // 未命中形状落账，不废整批
+				result = ImageMatch{};  // Record the miss shape; do not discard the batch
 			}
 			arr.push_back(matchToScriptValue(name, result));
 		}
 		return ScriptValue::fromArray(std::move(arr));
 	}, "names:array?, threshold:float?, region? -> [{name,found,position?,confidence?,region?}]"});
 
-	// ===== AI 视觉识别（OpenAI 兼容 provider，WINGMAN_ENABLE_VISION 构建）=====
+	// ===== AI vision recognition (OpenAI-compatible provider, WINGMAN_ENABLE_VISION build) =====
 	mod.functions.push_back({"aiSetup", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty() || !args[0].isObject()) {
 			return ScriptValue::fromBool(false);
@@ -209,8 +215,10 @@ ModuleDescriptor createVisionModule() {
 		if (auto* p = v.get("model")) cfg.model = p->asString();
 		if (auto* p = v.get("timeoutSeconds")) cfg.timeoutSeconds = static_cast<int>(p->asInt(60));
 		if (auto* p = v.get("apiKey")) cfg.apiKey = p->asString();
-		// 凭据加密面（保险箱同型：AES-256-GCM 密文落配置，口令解密后仅驻内存）：
-		// apiKeyEnc = crypto.encryptAES(key, passphrase) 的产物，二者成对传入。
+		// Credential encryption surface (same shape as the vault: AES-256-GCM
+		// ciphertext stored in config, decrypted with the passphrase and kept
+		// in memory only): apiKeyEnc is the output of
+		// crypto.encryptAES(key, passphrase); the two are passed in as a pair.
 		if (auto* enc = v.get("apiKeyEnc")) {
 			auto* pass = v.get("passphrase");
 			if (!pass) return ScriptValue::fromBool(false);
@@ -235,7 +243,7 @@ ModuleDescriptor createVisionModule() {
 		});
 	}, "() -> {configured, localMode, baseUrl, model, hasKey, lastError}"});
 
-	// 本地 ONNX 检测 provider（WINGMAN_ENABLE_ML 构建；未构建恒 false）
+	// Local ONNX detection provider (WINGMAN_ENABLE_ML build; always false when not built)
 	mod.functions.push_back({"aiSetupLocal", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty() || !args[0].isObject()) {
 			return ScriptValue::fromBool(false);
@@ -254,7 +262,7 @@ ModuleDescriptor createVisionModule() {
 			cfg.minConfidence = static_cast<float>(p->asFloat(0.5));
 		}
 		return ScriptValue::fromBool(VisionAi::setupLocal(cfg));
-	}, "cfg:{modelPath:string, labels:[string]?, minConfidence:float?} -> bool（本地 ONNX 检测模型，需 ML 构建）"});
+	}, "cfg:{modelPath:string, labels:[string]?, minConfidence:float?} -> bool（本地 ONNX 检测模型，需 ML 构建）"});  // i18n-keep
 
 	mod.functions.push_back({"aiLocate", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		std::string desc = args[0].asString();
@@ -282,7 +290,7 @@ ModuleDescriptor createVisionModule() {
 		Rect region = args.size() > 1 && !args[1].isNull() ? toRect(args[1]) : Rect();
 		std::vector<VisionAiElement> elems = VisionAi::elements(desc, region);
 		if (elems.empty() && !VisionAi::lastError().empty()) {
-			// 失败与「屏幕无匹配」在返回序列上同形，靠 lastError 区分
+			// Failure and "no on-screen match" share the same return shape; tell them apart via lastError
 			return ScriptValue::fromObject({
 				{"found", ScriptValue::fromBool(false)},
 				{"error", ScriptValue::fromString(VisionAi::lastError())},
@@ -304,7 +312,7 @@ ModuleDescriptor createVisionModule() {
 			{"found", ScriptValue::fromBool(!arr.empty())},
 			{"elements", ScriptValue::fromArray(std::move(arr))},
 		});
-	}, "desc:string, region? -> {found, elements:[{label,x,y,w,h,confidence}]} | {found:false,error} (desc 空=列出全部可交互元素)"});
+	}, "desc:string, region? -> {found, elements:[{label,x,y,w,h,confidence}]} | {found:false,error} (desc 空=列出全部可交互元素)"});  // i18n-keep
 
 	return mod;
 }

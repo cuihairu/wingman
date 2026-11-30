@@ -30,7 +30,7 @@ uint64_t SystemWatcher::watchProcess(const std::string& name, ProcessCallback ca
         entry.onProcess = std::move(callback);
         entries_.emplace(id, std::move(entry));
     }
-    // ensureRunning 自行加锁，调用方不得持锁（非递归锁自死锁）
+    // ensureRunning takes the lock itself; the caller must not hold it (non-recursive lock would self-deadlock)
     ensureRunning();
     return id;
 }
@@ -98,9 +98,10 @@ bool SystemWatcher::isRunning() const {
     return running_.load();
 }
 
-// ensureRunning 空转则启动轮询线程。启动判断在锁内、线程创建在锁外：
-// 自查退出的 worker 已不再触碰 mutex_，锁外 join 立即返回；上一线程经
-// stop() join 过时 joinable() 为假，直接跳过。
+// ensureRunning starts the polling thread if none is running. The start check
+// is under the lock, thread creation outside it: a self-exiting worker no
+// longer touches mutex_, so the out-of-lock join returns immediately; if the
+// previous thread was joined by stop(), joinable() is false and we skip it.
 void SystemWatcher::ensureRunning() {
     bool needSpawn = false;
     {
@@ -117,14 +118,15 @@ void SystemWatcher::ensureRunning() {
     try {
         thread_ = std::thread([this] { workerLoop(); });
     } catch (const std::system_error&) {
-        // 线程资源耗尽：登记无效化，保持 running_ 与线程事实一致
+        // Thread resources exhausted: invalidate registration so running_ matches the actual thread state
         std::lock_guard<std::mutex> lock(mutex_);
         running_ = false;
     }
 }
 
-// workerLoop 周期检查：注册清空即自查退出并同步 running_（下次注册自动
-// 重启）。退出前不持锁，保证 ensureRunning/stop 的锁外 join 无死锁。
+// workerLoop polls periodically: when registrations are cleared it exits on
+// its own and syncs running_ (the next registration restarts it). No lock is
+// held on exit, so ensureRunning/stop can join outside the lock without deadlock.
 void SystemWatcher::workerLoop() {
     while (true) {
         {
@@ -140,9 +142,11 @@ void SystemWatcher::workerLoop() {
 }
 
 void SystemWatcher::pollOnce() {
-    // 一拍内先取全量快照（Process/Window 各一次），再锁表逐条 diff 并收集
-    // 命中，最后锁外触发——快照/触发的时序纪律与 hotkey 一致：回调可再入
-    // watch/unwatch，触发前按 ID 复核条目仍在。
+    // In one tick: first take full snapshots (one each for Process/Window),
+    // then diff entries under the lock and collect hits, finally dispatch
+    // outside the lock — the snapshot/dispatch ordering discipline matches
+    // hotkey: callbacks may re-enter watch/unwatch, so entries are rechecked
+    // by ID just before dispatch.
     std::vector<ProcessInfo> processes;
     std::vector<WindowInfo> windows;
     bool haveProcessSnapshot = false;
@@ -154,7 +158,7 @@ void SystemWatcher::pollOnce() {
         std::string action;
         int64_t pid = 0;
         uint64_t handle = 0;
-        std::string name; // 进程名或窗口标题
+        std::string name; // process name or window title
     };
     std::vector<Hit> hits;
 
@@ -168,7 +172,8 @@ void SystemWatcher::pollOnce() {
                     processes = Process::enumerate();
                     haveProcessSnapshot = true;
                 }
-                // 目标进程集：按注册名过滤（空 = 全部，精确匹配同 Process::find）。
+                // Target process set: filter by registered name (empty = all;
+                // exact match, same as Process::find).
                 std::unordered_map<int64_t, std::string> current;
                 for (const auto& info : processes) {
                     if (entry.target.empty() || info.name == entry.target) {
@@ -218,12 +223,13 @@ void SystemWatcher::pollOnce() {
                 }
                 entry.lastWindows = std::move(current);
             }
-            // 首拍只建立基线不触发（primed 置位对两种类别一致生效）。
+            // The first tick only establishes a baseline, no dispatch (primed is set for both kinds).
             entry.primed = true;
         }
     }
 
-    // 锁外触发，触发前按 ID 复核（快照与触发之间可能被注销）。
+    // Dispatch outside the lock, rechecking by ID first (entries may be
+    // unwatched between snapshot and dispatch).
     for (const auto& hit : hits) {
         std::lock_guard<std::mutex> lock(mutex_);
         auto it = entries_.find(hit.id);

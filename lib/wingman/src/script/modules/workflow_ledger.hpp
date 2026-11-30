@@ -1,18 +1,26 @@
 #pragma once
 
-// 工作流状态账本（JSONL 追加式）：把工作流的提交与终局落到 app 数据目录，
-// 供进程重启后做事后查询。设计取舍（2026-10-16 巡检代决，见
-// docs/development-todo.md P3 任务持久化条目）：
-//   * 介质 = 单文件 JSONL 追加，零新依赖；单文件超阈值轮转为 .old。
-//   * 语义 = 只落账不自动恢复。v1 任务体是 Lua/Python 闭包，不可序列化，
-//     重启后无可执行体——自动重放会是「假恢复」，故不做；改为启动恢复把
-//     前一次运行遗留的「有提交无终局」条目合成 interrupted 终局落回账本
-//     （中断 ≠ 失败，与运行失败可区分），查询面可见。
-//   * 内容 = 任务 id/依赖图/状态，不落 run() 结果载荷（结果可能含闭包引用
-//     或大对象，且快照语义下与事件总线口径已可查）。
-//   * 全部 IO 失败静默降级：账本绝不能破坏工作流执行。
-//   * run 字段 = 进程标识（pid + 启动毫秒），区分同一 workflowId 跨进程
-//     重号（nextWorkflowId 每进程从 1 起）。
+// Workflow state ledger (append-only JSONL): records workflow submissions and
+// final outcomes into the app data directory for post-mortem querying after a
+// process restart. Design trade-offs (decided during the 2026-10-16 inspection
+// pass, see the docs/development-todo.md P3 task-persistence entry):
+//   * Medium = single-file JSONL append, zero new dependencies; a file over the
+//     threshold rotates to .old.
+//   * Semantics = record-only, no automatic recovery. v1 task bodies are
+//     Lua/Python closures and cannot be serialized; after restart there is no
+//     executable body — automatic replay would be a "fake recovery", so it is
+//     not done. Instead, startup recovery synthesizes an interrupted final
+//     outcome back into the ledger for entries left over by the previous run
+//     with "a submit but no finish" (interrupted != failed, distinguishable
+//     from a run failure), visible to the query surface.
+//   * Content = task ids / dependency graph / status; run() result payloads are
+//     not recorded (results may hold closure references or large objects, and
+//     under snapshot semantics they are already queryable via the event bus).
+//   * All IO failures degrade silently: the ledger must never break workflow
+//     execution.
+//   * The run field = process identity (pid + start milliseconds), to
+//     distinguish the same workflowId reused across processes
+//     (nextWorkflowId starts at 1 per process).
 
 #include <nlohmann/json.hpp>
 
@@ -37,12 +45,13 @@ class WorkflowLedger {
 public:
 	static constexpr uint64_t kDefaultMaxFileBytes = 8 * 1024 * 1024;
 
-	// file 为空路径时账本整体关闭（app 数据目录不可得），所有方法为空操作。
+	// An empty file path disables the ledger entirely (app data directory
+	// unavailable); all methods become no-ops.
 	WorkflowLedger(std::filesystem::path file = std::filesystem::path(),
 				   uint64_t maxFileBytes = kDefaultMaxFileBytes)
 		: file_(std::move(file)), maxFileBytes_(maxFileBytes) {}
 
-	// 提交记录：graph = 任务 id → dependsOn（提交时刻的依赖图）
+	// Submission record: graph = task id -> dependsOn (dependency graph at submission time)
 	void recordSubmit(const std::string& id, const std::string& run, const std::string& name,
 					 int maxParallel,
 					 const std::vector<std::pair<std::string, std::vector<std::string>>>& graph) {
@@ -58,7 +67,7 @@ public:
 					{"maxParallel", maxParallel}, {"ts", nowMs()}, {"graph", std::move(arr)}});
 	}
 
-	// 终局记录：tasks = 任务 id → 状态字符串（与快照口径一致）
+	// Final outcome record: tasks = task id -> status string (matching the snapshot convention)
 	void recordFinish(const std::string& id, const std::string& run, const std::string& status,
 					  const std::vector<std::pair<std::string, std::string>>& tasks) {
 		std::lock_guard<std::mutex> lock(mutex_);
@@ -69,12 +78,14 @@ public:
 					{"ts", nowMs()}, {"tasks", std::move(obj)}});
 	}
 
-	// 启动恢复：为「有提交无终局」的条目合成 interrupted 终局并落回账本，
-	// 返回合成条数（幂等——第二次调用无遗留可补，恒 0）。outIds 非空时
-	// 返回被合成的工作流 id（供调用方发通知事件）。
+	// Startup recovery: synthesize an interrupted final outcome back into the
+	// ledger for entries with "a submit but no finish"; returns the number of
+	// entries synthesized (idempotent — the second call has nothing left to
+	// repair and always returns 0). When outIds is non-null, returns the ids of
+	// the workflows that were synthesized (for the caller to emit notifications).
 	int recoverInterrupted(std::vector<std::string>* outIds = nullptr) {
 		std::lock_guard<std::mutex> lock(mutex_);
-		if (outIds) outIds->clear();  // 幂等：调用方复用同一容器不残留上次结果
+		if (outIds) outIds->clear();  // Idempotent: caller may reuse the container without stale results
 		if (file_.empty()) return 0;
 		const std::vector<Entry> entries = readEntries();
 		std::vector<std::pair<std::string, std::string>> missing;  // (run, id)
@@ -89,13 +100,15 @@ public:
 		return static_cast<int>(missing.size());
 	}
 
-	// 终局查询视图，最新在前：{id, name, run, status, startedAt?,
-	// finishedAt?, interrupted?, tasks?}。进行中（仅提交无终局）的条目
-	// status 报 running、不带 finishedAt，排在最前。
+	// Query view of final outcomes, newest first: {id, name, run, status,
+	// startedAt?, finishedAt?, interrupted?, tasks?}. In-flight entries (submit
+	// only, no final outcome) report status running without finishedAt and sort first.
 	std::vector<nlohmann::json> history(int limit = 20) const {
 		std::lock_guard<std::mutex> lock(mutex_);
-		// 视图带追加序号（readEntries 已按文件追加序合并）：账本常在同一轮
-		// 循环内连续追加，毫秒级时间戳会大量相等，用序号打破平局。
+		// Views carry an append sequence number (readEntries already merges in
+		// file append order): the ledger often appends repeatedly within one
+		// loop iteration, millisecond timestamps collide a lot, and the sequence
+		// number breaks ties.
 		std::vector<View> views;
 		int64_t seq = 0;
 		for (const auto& e : readEntries()) {
@@ -114,14 +127,15 @@ public:
 				const nlohmann::json& tasks = e.finish->value("tasks", nlohmann::json::object());
 				if (!tasks.empty()) v["tasks"] = tasks;
 			} else {
-				view.finishedAt = 0;  // 进行中条目无终局时间，不参与时间序
+				view.finishedAt = 0;  // In-flight entry has no finish time; excluded from time ordering
 				v["status"] = "running";
 			}
 			view.v = std::move(v);
 			views.push_back(std::move(view));
 		}
-		// 进行中（仅提交无终局）条目固定置顶；其余按终局时间倒序，同时间戳
-		// 取追加序更晚者（后追加=更新）。
+		// In-flight entries (submit only, no final outcome) always sort first;
+		// the rest order by finish time descending, and equal timestamps take the
+		// later append sequence (appended later = more recent).
 		std::stable_sort(views.begin(), views.end(), [](const View& a, const View& b) {
 			const bool aInFlight = a.finishedAt == 0;
 			const bool bInFlight = b.finishedAt == 0;
@@ -148,7 +162,7 @@ private:
 		std::optional<nlohmann::json> finish;
 	};
 
-	// history 排序用视图：finishedAt=0 表示进行中（无终局）
+	// View used for history sorting: finishedAt=0 means in flight (no final outcome)
 	struct View {
 		int64_t finishedAt = 0;
 		int64_t seq = 0;
@@ -161,7 +175,7 @@ private:
 			.count();
 	}
 
-	// 追加一行 JSON（超阈值先轮转）
+	// Append one JSON line (rotate first when over the threshold)
 	void appendLine(const nlohmann::json& line) {
 		try {
 			if (maxFileBytes_ > 0) {
@@ -209,13 +223,14 @@ private:
 						entries.push_back(std::move(e));
 					}
 				} catch (...) {
-					// 坏行跳过：账本健壮性优先于解析完整性
+					// Skip bad lines: ledger robustness over parse completeness
 				}
 			}
 			if (last) break;
 			lineStart = end + 1;
 		}
-		// 合并为 run+id 唯一条目：保留首次提交与末次终局（追加序即时间序）
+		// Merge into unique run+id entries: keep the first submit and the last
+		// finish (append order is chronological order)
 		std::vector<Entry> merged;
 		for (const auto& e : entries) {
 			bool found = false;

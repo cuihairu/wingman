@@ -20,7 +20,7 @@ namespace modules {
 
 #ifdef WINGMAN_HAS_TRANSPORT
 
-// ========== Transport 客户端管理 ==========
+// ========== Transport client management ==========
 
 class TransportClientManager {
 public:
@@ -29,7 +29,7 @@ public:
 		return inst;
 	}
 
-	// 创建客户端
+	// Create a client
 	int createClient(const std::string& id) {
 		std::lock_guard lock(mutex_);
 		auto client = wingman::transport::createTcpClient();
@@ -39,14 +39,14 @@ public:
 		return handle;
 	}
 
-	// 获取客户端
+	// Get a client
 	wingman::transport::TransportClient* getClient(int handle) {
 		std::lock_guard lock(mutex_);
 		auto it = clients_.find(handle);
 		return it != clients_.end() ? it->second.get() : nullptr;
 	}
 
-	// 删除客户端
+	// Remove a client
 	void removeClient(int handle) {
 		std::lock_guard lock(mutex_);
 		auto it = clients_.find(handle);
@@ -57,7 +57,7 @@ public:
 		}
 	}
 
-	// 获取客户端 ID
+	// Get a client ID
 	std::string getClientId(int handle) {
 		std::lock_guard lock(mutex_);
 		auto it = clientIds_.find(handle);
@@ -71,7 +71,7 @@ private:
 	int nextHandle_ = 1;
 };
 
-// ========== Transport 服务器管理 ==========
+// ========== Transport server management ==========
 
 class TransportServerManager {
 public:
@@ -80,7 +80,7 @@ public:
 		return inst;
 	}
 
-	// 创建服务器
+	// Create a server
 	int createServer(const std::string& id) {
 		std::lock_guard lock(mutex_);
 		auto server = wingman::transport::createTcpServer();
@@ -90,14 +90,14 @@ public:
 		return handle;
 	}
 
-	// 获取服务器
+	// Get a server
 	wingman::transport::TransportServer* getServer(int handle) {
 		std::lock_guard lock(mutex_);
 		auto it = servers_.find(handle);
 		return it != servers_.end() ? it->second.get() : nullptr;
 	}
 
-	// 删除服务器
+	// Remove a server
 	void removeServer(int handle) {
 		std::lock_guard lock(mutex_);
 		auto it = servers_.find(handle);
@@ -108,7 +108,7 @@ public:
 		}
 	}
 
-	// 获取服务器 ID
+	// Get a server ID
 	std::string getServerId(int handle) {
 		std::lock_guard lock(mutex_);
 		auto it = serverIds_.find(handle);
@@ -119,10 +119,10 @@ private:
 	mutable std::mutex mutex_;
 	std::unordered_map<int, std::unique_ptr<wingman::transport::TransportServer>> servers_;
 	std::unordered_map<int, std::string> serverIds_;
-	int nextHandle_ = 1000;  // 与客户端 handle 区分
+	int nextHandle_ = 1000;  // kept disjoint from client handles
 };
 
-// ========== UDP Socket 管理器 ==========
+// ========== UDP socket manager ==========
 
 class UdpSocket {
 public:
@@ -242,7 +242,7 @@ private:
 	mutable std::mutex mutex_;
 	std::unordered_map<int, std::unique_ptr<UdpSocket>> sockets_;
 	std::unordered_map<int, std::string> socketIds_;
-	int nextHandle_ = 10000;  // 与 TCP handle 区分
+	int nextHandle_ = 10000;  // kept disjoint from TCP handles
 };
 
 #endif
@@ -255,7 +255,7 @@ ModuleDescriptor createTransportModule() {
 
 #ifdef WINGMAN_HAS_TRANSPORT
 
-	// ========== TCP 客户端 ==========
+	// ========== TCP client ==========
 
 	mod.functions.push_back({"tcpConnect", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		const std::string clientId = args.size() > 0 ? args[0].asString() : "default";
@@ -273,14 +273,14 @@ ModuleDescriptor createTransportModule() {
 			});
 		}
 
-		// 设置消息处理器
+		// Set the message handler
 		client->setMessageHandler([](const wingman::transport::MessagePtr& msg) {
-			// 可以通过事件系统通知脚本
+			// Could notify the script via the event system
 			spdlog::debug("[Transport] Received message: type={}, size={}",
 				static_cast<int>(msg->header.type), msg->body.size());
 		});
 
-		// 连接
+		// Connect
 		if (!client->connect(host, port)) {
 			manager.removeClient(handle);
 			return ScriptValue::fromObject(std::unordered_map<std::string, ScriptValue>{
@@ -327,7 +327,7 @@ ModuleDescriptor createTransportModule() {
 		return ScriptValue::fromBool(client ? client->isConnected() : false);
 	}, "handle:int -> bool"});
 
-	// ========== TCP 服务器 ==========
+	// ========== TCP server ==========
 
 	mod.functions.push_back({"tcpListen", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		const std::string serverId = args.size() > 0 ? args[0].asString() : "default";
@@ -345,7 +345,7 @@ ModuleDescriptor createTransportModule() {
 			});
 		}
 
-		// 启动服务器
+		// Start the server
 		if (!server->start()) {
 			manager.removeServer(handle);
 			return ScriptValue::fromObject(std::unordered_map<std::string, ScriptValue>{
@@ -354,7 +354,7 @@ ModuleDescriptor createTransportModule() {
 			});
 		}
 
-		// 监听端口
+		// Listen on the port
 		if (!server->listen(host, port)) {
 			server->stop();
 			manager.removeServer(handle);
@@ -521,7 +521,7 @@ ModuleDescriptor createTransportModule() {
 	}, "handle:int -> bool"});
 
 #else
-	// 当 transport 不可用时，提供错误信息
+	// When transport is unavailable, provide an error message
 	mod.functions.push_back({"tcpConnect", [](const std::vector<ScriptValue>&) -> ScriptValue {
 		return ScriptValue::fromObject(std::unordered_map<std::string, ScriptValue>{
 			{"success", ScriptValue::fromBool(false)},

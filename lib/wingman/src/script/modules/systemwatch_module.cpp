@@ -7,18 +7,21 @@ namespace wingman {
 namespace script {
 namespace modules {
 
-// systemwatch 模块（development-todo 缺口清单「进程/窗口/文件变化统一事件源」
-// 的进程/窗口两腿；文件变化由 filewatcher 模块提供）。
-// 回调从 SystemWatcher 后台轮询线程触发，非线程安全 callable（如 Lua）跨线程
-// 调用会崩溃，故用 callableThreadSafe 门控（同 hotkey 模块）。
-// 命中事件同时经 EventHub 以 "systemwatch.*" 广播（source "systemwatch"），
-// 供原生层订阅桥接；注意该事件从后台线程同步分发，脚本侧订阅同受
-// callableThreadSafe 约束。
+// systemwatch module (the process/window legs of the development-todo gap
+// "unified event source for process/window/file changes"; file changes are
+// provided by the filewatcher module).
+// Callbacks fire from the SystemWatcher background polling thread; calling a
+// non-thread-safe callable (e.g. Lua) across threads would crash, so access is
+// gated by callableThreadSafe (same as the hotkey module).
+// Hits are also broadcast via EventHub as "systemwatch.*" (source
+// "systemwatch") for native-layer subscription bridging; note these events
+// are dispatched synchronously from the background thread, so script-side
+// subscribers are subject to the same callableThreadSafe constraint.
 ModuleDescriptor createSystemWatchModule() {
 	ModuleDescriptor mod;
 	mod.name = "systemwatch";
 
-	// processWatch(name?, callback) -> id（0 = 失败；name 空/缺省 = 全部进程）
+	// processWatch(name?, callback) -> id (0 = failure; empty/omitted name = all processes)
 	mod.functions.push_back({"processWatch", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty() || !args.back().isCallable()) {
 			return ScriptValue::fromInt(0);
@@ -28,11 +31,11 @@ ModuleDescriptor createSystemWatchModule() {
 		const auto& callable = args.back();
 		if (!callable.callableThreadSafe) {
 			EventHub::instance().emit("systemwatch.error", {
-				{"error", "systemwatch 回调从后台轮询线程触发，需要线程安全的 callable（如 Python 函数）。Lua callable 非线程安全，请改用 Python 注册观察。"}
+				{"error", "systemwatch callbacks fire from the background polling thread and need a thread-safe callable (e.g. a Python function). Lua callables are not thread-safe; register the watch from Python instead."}
 			}, "systemwatch");
 			return ScriptValue::fromInt(0);
 		}
-		auto callback = callable.callableVal;  // 拷贝；闭包持有
+		auto callback = callable.callableVal;  // copy; held by the closure
 		const uint64_t id = SystemWatcher::defaultInstance().watchProcess(
 			name, [callback](const std::string& action, int64_t pid, const std::string& pname) {
 				std::unordered_map<std::string, ScriptValue> payload = {
@@ -59,7 +62,7 @@ ModuleDescriptor createSystemWatchModule() {
 		return ScriptValue::fromInt(static_cast<int64_t>(id));
 	}, "name?:string, callback:function -> id:int"});
 
-	// windowWatch(title?, callback) -> id（0 = 失败；title 空/缺省 = 全部窗口，子串匹配）
+	// windowWatch(title?, callback) -> id (0 = failure; empty/omitted title = all windows, substring match)
 	mod.functions.push_back({"windowWatch", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty() || !args.back().isCallable()) {
 			return ScriptValue::fromInt(0);
@@ -69,11 +72,11 @@ ModuleDescriptor createSystemWatchModule() {
 		const auto& callable = args.back();
 		if (!callable.callableThreadSafe) {
 			EventHub::instance().emit("systemwatch.error", {
-				{"error", "systemwatch 回调从后台轮询线程触发，需要线程安全的 callable（如 Python 函数）。Lua callable 非线程安全，请改用 Python 注册观察。"}
+				{"error", "systemwatch callbacks fire from the background polling thread and need a thread-safe callable (e.g. a Python function). Lua callables are not thread-safe; register the watch from Python instead."}
 			}, "systemwatch");
 			return ScriptValue::fromInt(0);
 		}
-		auto callback = callable.callableVal;  // 拷贝；闭包持有
+		auto callback = callable.callableVal;  // copy; held by the closure
 		const uint64_t id = SystemWatcher::defaultInstance().watchWindow(
 			title, [callback](const std::string& action, uint64_t handle, const std::string& wtitle) {
 				std::unordered_map<std::string, ScriptValue> payload = {
@@ -115,7 +118,7 @@ ModuleDescriptor createSystemWatchModule() {
 		return ScriptValue::null();
 	}, "() -> nil"});
 
-	// watchCount() -> int（全部注册数；watchCount("process")/watchCount("window") 按类别）
+	// watchCount() -> int (total registrations; watchCount("process")/watchCount("window") per kind)
 	mod.functions.push_back({"watchCount", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		const auto& watcher = SystemWatcher::defaultInstance();
 		if (args.size() >= 1 && args[0].isString()) {

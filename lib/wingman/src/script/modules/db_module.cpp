@@ -11,7 +11,7 @@ namespace modules {
 // ========== Path Utilities ==========
 
 namespace {
-	// 缓存数据目录路径 - 使用 call_once 保证线程安全
+	// Cached data directory path - use call_once for thread safety
 	std::string g_scriptDataDir;
 	std::mutex g_scriptDataDirMutex;
 	std::once_flag g_scriptDataDirOnceFlag;
@@ -21,17 +21,17 @@ namespace {
 			return g_scriptDataDir;
 		}
 
-		// Win: %APPDATA%/wingman/scripts；Unix: ~/.local/share/wingman/scripts
-		// （基座解析的平台分支收敛在 platform::roamingAppDataDir）
+		// Win: %APPDATA%/wingman/scripts; Unix: ~/.local/share/wingman/scripts
+		// (platform branching of the base resolution is consolidated in platform::roamingAppDataDir)
 		const std::filesystem::path base = platform::roamingAppDataDir();
 		if (!base.empty()) {
 			g_scriptDataDir = (base / "wingman" / "scripts").string();
 		} else {
-			// Fallback: 当前目录
+			// Fallback: current directory
 			g_scriptDataDir = (std::filesystem::current_path() / "scripts").string();
 		}
 
-		// 确保目录存在
+		// Ensure the directory exists
 		try {
 			std::filesystem::create_directories(g_scriptDataDir);
 		} catch (const std::exception& e) {
@@ -57,7 +57,7 @@ std::string getDatabasePath(const std::string& name) {
 	const std::string dataDir = getScriptDataDir();
 	std::filesystem::path dbPath = std::filesystem::path(dataDir) / (name + ".db");
 
-	// 规范化路径
+	// Normalize the path
 	try {
 		return std::filesystem::absolute(dbPath).string();
 	} catch (const std::exception& e) {
@@ -69,7 +69,7 @@ std::string getDatabasePath(const std::string& name) {
 // ========== Connection Registry ==========
 
 namespace {
-	// 连接注册表（用于追踪和复用连接）
+	// Connection registry (for tracking and reusing connections)
 	std::unordered_map<std::string, std::shared_ptr<DbConnection>> g_connections;
 	std::mutex g_connectionsMutex;
 
@@ -97,11 +97,11 @@ namespace {
 		g_connections.erase(name);
 	}
 
-	// 表注册表
+	// Table registry
 	std::unordered_map<uintptr_t, std::shared_ptr<DbTable>> g_tables;
 	std::mutex g_tablesMutex;
 
-	// 用于追踪 connection 指针到 name 的映射
+	// Maps connection pointers to names for tracking
 	std::unordered_map<uintptr_t, std::string> g_connectionPtrToName;
 	std::mutex g_connectionPtrToNameMutex;
 
@@ -124,7 +124,7 @@ namespace {
 		g_connectionPtrToName.erase(reinterpret_cast<uintptr_t>(ptr));
 	}
 
-	// QueryBuilder 注册表（用于防止悬空指针）
+	// QueryBuilder registry (prevents dangling pointers)
 	std::unordered_map<uintptr_t, std::shared_ptr<QueryBuilder>> g_queries;
 	std::mutex g_queriesMutex;
 
@@ -147,8 +147,9 @@ namespace {
 		g_queries.erase(ptr);
 	}
 
-	// DbTable 注册表访问函数：dbTable 胶水创建的表对象统一经此存取，
-	// table_close 负责释放，extractTable 依赖注册表校验句柄有效性
+	// DbTable registry accessors: table objects created by the dbTable glue are
+	// stored and fetched here; table_close releases them, and extractTable relies
+	// on the registry to validate handle validity
 	std::shared_ptr<DbTable> getTable(uintptr_t ptr) {
 		std::lock_guard<std::mutex> lock(g_tablesMutex);
 		auto it = g_tables.find(ptr);
@@ -173,7 +174,7 @@ namespace {
 /// ========== Helper Functions ==========
 
 /**
- * 将 ScriptValue 转换为字符串（支持 Int/Float/Bool 类型）
+ * Convert a ScriptValue to a string (supports Int/Float/Bool types)
  */
 static std::string scriptValueToString(const ScriptValue& value) {
 	switch (value.type) {
@@ -208,12 +209,12 @@ static ScriptValue dbOpen(const std::vector<ScriptValue>& args) {
 		return ScriptValue::null();
 	}
 
-	// 存储 connection 指针和名称的映射（用于后续 close）
-	// 注意：这里用 conn.get() 的地址作为 key
+	// Store the mapping from connection pointer to name (for a later close)
+	// Note: the address of conn.get() is used as the key
 	storeConnectionName(conn.get(), name);
 
-	// 返回 connection 对象（作为 opaque pointer 包装在 ScriptValue 中）
-	// 使用 Object 类型存储连接指针
+	// Return the connection object (wrapped as an opaque pointer in a ScriptValue)
+	// Use the Object type to store the connection pointer
 	std::unordered_map<std::string, ScriptValue> obj;
 	obj["__conn_ptr__"] = ScriptValue::fromInt(reinterpret_cast<int64_t>(conn.get()));
 	obj["__conn_name__"] = ScriptValue::fromString(name);
@@ -233,7 +234,7 @@ static DbConnection* extractConnection(const ScriptValue& value) {
 
 	DbConnection* conn = reinterpret_cast<DbConnection*>(ptrVal->asInt());
 
-	// 验证连接是否仍在注册表中（防止 use-after-free）
+	// Verify the connection is still in the registry (prevents use-after-free)
 	if (!conn || getConnectionName(conn).empty()) {
 		spdlog::warn("extractConnection: invalid or closed connection");
 		return nullptr;
@@ -255,7 +256,7 @@ static ScriptValue dbExecute(const std::vector<ScriptValue>& args) {
 	std::string sql = args[1].asString();
 	Params params;
 
-	// 解析参数数组
+	// Parse the parameter array
 	if (args.size() > 2 && args[2].type == ScriptValue::Type::Array) {
 		for (const auto& param : args[2].arrayVal) {
 			params.push_back(scriptValueToString(param));
@@ -291,7 +292,7 @@ static ScriptValue dbQuery(const std::vector<ScriptValue>& args) {
 
 	auto rows = conn->query(sql, params, maxRows);
 
-	// 转换为 ScriptValue 数组
+	// Convert to a ScriptValue array
 	std::vector<ScriptValue> result;
 	for (const auto& row : rows) {
 		std::unordered_map<std::string, ScriptValue> obj;
@@ -337,13 +338,13 @@ static ScriptValue dbTransaction(const std::vector<ScriptValue>& args) {
 		return ScriptValue::fromBool(false);
 	}
 
-	// args[1] 应该是一个 callable
+	// args[1] should be a callable
 	if (args[1].type != ScriptValue::Type::Callable) {
 		return ScriptValue::fromBool(false);
 	}
 
 	bool success = conn->transaction([&args, &conn](DbConnection& txConn) {
-		// 调用回调函数，传入 connection 对象
+		// Invoke the callback, passing in the connection object
 		std::unordered_map<std::string, ScriptValue> obj;
 		obj["__conn_ptr__"] = ScriptValue::fromInt(reinterpret_cast<int64_t>(&txConn));
 		obj["__conn_name__"] = ScriptValue::fromString(conn->getName());
@@ -416,7 +417,7 @@ static ScriptValue dbTable(const std::vector<ScriptValue>& args) {
 		return ScriptValue::null();
 	}
 
-	// 从注册表中查找或创建 shared_ptr
+	// Find or create the shared_ptr in the registry
 	auto sharedConn = getOrCreateConnection(conn->getName());
 	if (!sharedConn) {
 		return ScriptValue::null();
@@ -424,10 +425,10 @@ static ScriptValue dbTable(const std::vector<ScriptValue>& args) {
 
 	auto table = std::make_shared<DbTable>(sharedConn, tableName);
 
-	// 存储表指针
+	// Store the table pointer
 	storeTable(reinterpret_cast<uintptr_t>(table.get()), table);
 
-	// 返回 table 对象
+	// Return the table object
 	std::unordered_map<std::string, ScriptValue> obj;
 	obj["__table_ptr__"] = ScriptValue::fromInt(reinterpret_cast<int64_t>(table.get()));
 	obj["__table_name__"] = ScriptValue::fromString(tableName);
@@ -445,7 +446,8 @@ static DbTable* extractTable(const ScriptValue& value) {
 		return nullptr;
 	}
 
-	// 从注册表中获取（防止 use-after-free：table_close 释放后句柄失效）
+	// Fetch from the registry (prevents use-after-free: handles become invalid
+	// after table_close releases them)
 	auto table = getTable(static_cast<uintptr_t>(ptrVal->asInt()));
 	if (!table) {
 		return nullptr;
@@ -539,11 +541,11 @@ static ScriptValue tableWhere(const std::vector<ScriptValue>& args) {
 
 	auto builder = std::make_shared<QueryBuilder>(table->where(field, op, value));
 
-	// 存储到注册表（防止悬空指针）
+	// Store in the registry (prevents dangling pointers)
 	uintptr_t ptr = reinterpret_cast<uintptr_t>(builder.get());
 	storeQuery(ptr, builder);
 
-	// 返回 QueryBuilder 对象
+	// Return the QueryBuilder object
 	std::unordered_map<std::string, ScriptValue> obj;
 	obj["__query_ptr__"] = ScriptValue::fromInt(reinterpret_cast<int64_t>(builder.get()));
 
@@ -560,7 +562,7 @@ static QueryBuilder* extractQuery(const ScriptValue& value) {
 		return nullptr;
 	}
 
-	// 从注册表中获取（防止 use-after-free）
+	// Fetch from the registry (prevents use-after-free)
 	auto query = getQuery(static_cast<uintptr_t>(ptrVal->asInt()));
 	if (!query) {
 		return nullptr;
@@ -667,7 +669,7 @@ static ScriptValue queryDelete(const std::vector<ScriptValue>& args) {
 
 static ScriptValue queryLimit(const std::vector<ScriptValue>& args) {
 	if (args.size() < 2) {
-		return args[0];  // 返回原对象
+		return args[0];  // Return the original object
 	}
 
 	QueryBuilder* query = extractQuery(args[0]);
@@ -675,7 +677,7 @@ static ScriptValue queryLimit(const std::vector<ScriptValue>& args) {
 		return args[0];
 	}
 
-	// 拒绝负数
+	// Reject negative values
 	if (args[1].type == ScriptValue::Type::Int) {
 		int64_t val = args[1].asInt();
 		if (val < 0) {
@@ -687,7 +689,7 @@ static ScriptValue queryLimit(const std::vector<ScriptValue>& args) {
 		query->limit(kDefaultMaxRows);
 	}
 
-	return args[0];  // 返回原对象（支持链式调用）
+	return args[0];  // Return the original object (supports chaining)
 }
 
 static ScriptValue queryOrderBy(const std::vector<ScriptValue>& args) {
@@ -701,18 +703,19 @@ static ScriptValue queryOrderBy(const std::vector<ScriptValue>& args) {
 	}
 
 	std::string field = args[1].asString();
-	std::string direction = "asc";  // 默认方向
+	std::string direction = "asc";  // Default direction
 	if (args.size() >= 3 && !args[2].asString().empty()) {
 		direction = args[2].asString();
 	}
 
 	query->orderBy(field, direction);
-	return args[0];  // 返回原对象（支持链式调用）
+	return args[0];  // Return the original object (supports chaining)
 }
 
-// 显式释放 table/query 句柄。此前 g_tables/g_queries 只增不删，
-// 脚本循环中反复 db.table()/db.table_where() 会持续泄漏对象；
-// close 后旧句柄经 extractXxx 的注册表校验被拒绝，不会悬空。
+// Explicitly release table/query handles. Previously g_tables/g_queries only
+// grew and never shrank, and repeated db.table()/db.table_where() calls in a
+// script loop kept leaking objects; after close, old handles are rejected by
+// the registry check in extractXxx, so they cannot dangle.
 static ScriptValue tableClose(const std::vector<ScriptValue>& args) {
 	if (args.empty()) {
 		return ScriptValue::fromBool(false);
@@ -784,7 +787,7 @@ ModuleDescriptor createDbModule() {
 	ModuleDescriptor mod;
 	mod.name = "db";
 
-	// 底层 db 函数
+	// Low-level db functions
 	mod.functions.push_back({"open", dbOpen, "name:string -> connection"});
 	mod.functions.push_back({"execute", dbExecute, "conn:connection, sql:string, params?:array -> bool"});
 	mod.functions.push_back({"query", dbQuery, "conn:connection, sql:string, params?:array, maxRows?:int -> [{...}]"});
@@ -794,11 +797,11 @@ ModuleDescriptor createDbModule() {
 	mod.functions.push_back({"changes", dbChanges, "conn:connection -> int"});
 	mod.functions.push_back({"close", dbClose, "conn:connection -> bool"});
 
-	// ORM table 函数
+	// ORM table functions
 	mod.functions.push_back({"table", dbTable, "conn:connection, tableName:string -> table"});
 	mod.functions.push_back({"table_close", tableClose, "table:table -> bool"});
 
-	// table 方法（通过第一个参数识别）
+	// table methods (identified by the first argument)
 	mod.functions.push_back({"table_create", tableCreate, "table:table, schema:object -> bool"});
 	mod.functions.push_back({"table_insert", tableInsert, "table:table, row:object -> bool"});
 	mod.functions.push_back({"table_get", tableGet, "table:table, id:string -> object|null"});
@@ -806,7 +809,7 @@ ModuleDescriptor createDbModule() {
 	mod.functions.push_back({"table_all", tableAll, "table:table -> [{...}]"});
 	mod.functions.push_back({"table_count", tableCount, "table:table -> int"});
 
-	// query 方法（链式调用）
+	// query methods (chained calls)
 	mod.functions.push_back({"query_all", queryAll, "query:query -> [{...}]"});
 	mod.functions.push_back({"query_first", queryFirst, "query:query -> object|null"});
 	mod.functions.push_back({"query_count", queryCount, "query:query -> int"});

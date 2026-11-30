@@ -13,8 +13,9 @@ namespace wingman {
 
 namespace {
 
-// 与 Go 服务端 splitUpdateVersion 同口径：+ 元数据先行剥离，取首个 '-'
-// 之后的预发布后缀；三元组必须恰好 3 段非负整数，否则整体按 0.0.0。
+// Same semantics as the Go server's splitUpdateVersion: strip the '+' build metadata first,
+// take the prerelease suffix after the first '-'; the triple must be exactly 3 non-negative
+// integers, otherwise the whole thing is treated as 0.0.0.
 struct SplitVersion {
     int nums[3] = {0, 0, 0};
     std::string prerelease;
@@ -24,7 +25,7 @@ SplitVersion splitUpdateVersion(const std::string& version) {
     SplitVersion out;
     std::string main = version;
     if (const auto plus = main.find('+'); plus != std::string::npos) {
-        main.resize(plus); // 构建元数据不参与比较（semver §10）
+        main.resize(plus); // build metadata does not participate in comparison (semver §10)
     }
     if (const auto dash = main.find('-'); dash != std::string::npos) {
         out.prerelease = main.substr(dash + 1);
@@ -47,7 +48,7 @@ SplitVersion splitUpdateVersion(const std::string& version) {
             return SplitVersion{};
         }
         try {
-            out.nums[i] = std::stoi(part); // 溢出等同 Go Atoi 失败 → 0.0.0
+            out.nums[i] = std::stoi(part); // overflow counts as Go Atoi failure -> 0.0.0
         } catch (...) {
             return SplitVersion{};
         }
@@ -55,7 +56,7 @@ SplitVersion splitUpdateVersion(const std::string& version) {
     return out;
 }
 
-// 流式 sha256（1MiB 分块喂 EVP_DigestUpdate），hex 小写；打不开/读失败返回空
+// Streaming sha256 (1MiB chunks fed to EVP_DigestUpdate), lowercase hex; returns false on open/read failure
 bool sha256OfFile(const std::string& path, std::string& outHex) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
@@ -76,11 +77,11 @@ bool sha256OfFile(const std::string& path, std::string& outHex) {
             ok = EVP_DigestUpdate(ctx, buf.data(), static_cast<size_t>(got)) == 1;
         }
         if (got < static_cast<std::streamsize>(buf.size())) {
-            break; // 短读 = EOF 或 IO 错误
+            break; // short read = EOF or I/O error
         }
     }
     if (!in.eof()) {
-        ok = false; // 非正常终止（badbit）
+        ok = false; // did not terminate normally (badbit)
     }
 
     unsigned char digest[EVP_MAX_MD_SIZE];
@@ -103,8 +104,9 @@ bool sha256OfFile(const std::string& path, std::string& outHex) {
     return true;
 }
 
-// 统一传输成功判定：HTTP 2xx；file:// 等非 HTTP 方案 curl 返回状态码 0
-// 且无 error——这一支让更新链路可以走 file:// 做网络无关的端到端测试。
+// Unified transport success check: HTTP 2xx; for non-HTTP schemes like file:// curl reports
+// status code 0 with no error -- that branch lets the update path use file:// for
+// network-independent end-to-end testing.
 bool transportOk(const HttpResponse& resp) {
     if (resp.isSuccess()) {
         return true;
@@ -174,7 +176,7 @@ int compareUpdateVersions(const std::string& a, const std::string& b) {
         return 0;
     }
     if (sa.prerelease.empty()) {
-        return 1; // 正式版高于预发布
+        return 1; // a release is newer than a prerelease
     }
     if (sb.prerelease.empty()) {
         return -1;
@@ -254,7 +256,8 @@ bool downloadUpdateArtifact(const std::string& url,
         }
     }
 
-    // 先写临时文件，校验通过再改名：半截/被篡改的制品不会顶掉已有文件
+    // Write to a temporary file first, rename only after verification passes: a truncated
+    // or tampered artifact cannot replace an existing file
     fs::path tmpPath = destPath;
     tmpPath += ".part";
     {

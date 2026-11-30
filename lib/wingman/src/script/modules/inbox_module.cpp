@@ -43,10 +43,10 @@ class InboxClient {
 public:
 	struct Config {
 		std::string agentId;
-		int heartbeatIntervalMs = 30000;      // 心跳间隔
-		int consumeTimeoutMs = 5000;          // consume 超时
-		int reconnectDelayMs = 5000;         // 重连延迟
-		int maxPendingMessages = 100;        // 最大待处理消息数
+		int heartbeatIntervalMs = 30000;      // heartbeat interval
+		int consumeTimeoutMs = 5000;          // consume timeout
+		int reconnectDelayMs = 5000;         // reconnect delay
+		int maxPendingMessages = 100;        // max pending messages
 	};
 
 	InboxClient(const std::string& id, const Config& config)
@@ -65,7 +65,7 @@ public:
 			return true;
 		}
 
-		// 设置消息处理器
+		// Set the message handler
 		client_->setMessageHandler([this](const wingman::transport::MessagePtr& msg) {
 			handleMessage(msg);
 		});
@@ -75,8 +75,10 @@ public:
 			return false;
 		}
 
-		// sendNotify 以 connected_ 为发送守卫，而注册消息在下方才发出，
-		// 故先置位（注册是 fire-and-forget：发送失败即回滚判定为连接失败）
+		// sendNotify guards sends on connected_, while the registration
+		// message is only sent below — so set it first (registration is
+		// fire-and-forget: a send failure rolls back and counts as a
+		// connection failure)
 		connected_.store(true);
 		if (!sendRegister()) {
 			client_->disconnect();
@@ -110,36 +112,36 @@ public:
 		return connected_.load() && running_.load();
 	}
 
-	// 获取客户端 ID
+	// Get the client ID
 	const std::string& getClientId() const {
 		return clientId_;
 	}
 
-	// consume - 拉取消息（阻塞直到有消息或超时）
+	// consume - pull a message (blocking until a message arrives or timeout)
 	InboxMessage consume(int timeoutMs) {
 		std::unique_lock<std::mutex> lock(queueMutex_);
 
 		auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
 
-		// 等待消息或超时
+		// Wait for a message or timeout
 		messageCond_.wait_until(lock, deadline, [this] {
 			return !messageQueue_.empty() || !running_.load();
 		});
 
 		if (messageQueue_.empty() || !running_.load()) {
-			return InboxMessage(); // 空消息表示超时或已停止
+			return InboxMessage(); // empty message means timeout or stopped
 		}
 
 		InboxMessage msg = std::move(messageQueue_.front());
 		messageQueue_.pop();
 
-		// 跟踪待处理消息
+		// Track pending messages
 		pendingMessages_[msg.msgId] = msg;
 
 		return msg;
 	}
 
-	// ack - 确认收到消息
+	// ack - confirm receipt of a message
 	bool ack(const std::string& msgId) {
 		{
 			std::lock_guard<std::mutex> lock(queueMutex_);
@@ -152,7 +154,7 @@ public:
 		return sendAck(msgId);
 	}
 
-	// report - 上报任务完成
+	// report - report task completion
 	bool report(const std::string& msgId, const nlohmann::json& result) {
 		{
 			std::lock_guard<std::mutex> lock(queueMutex_);
@@ -162,18 +164,18 @@ public:
 		return sendReport(msgId, result);
 	}
 
-	// heartbeat - 发送心跳
+	// heartbeat - send a heartbeat
 	bool heartbeat() {
 		return sendHeartbeat();
 	}
 
-	// 获取待处理消息数
+	// Get the pending message count
 	size_t getPendingCount() const {
 		std::lock_guard<std::mutex> lock(const_cast<std::mutex&>(queueMutex_));
 		return pendingMessages_.size();
 	}
 
-	// 设置消息回调（用于事件通知）
+	// Set the message callback (for event notification)
 	void setMessageCallback(std::function<void(const InboxMessage&)> callback) {
 		std::lock_guard<std::mutex> lock(queueMutex_);
 		messageCallback_ = callback;
@@ -224,10 +226,12 @@ private:
 		auto message = wingman::transport::Message::create(
 			wingman::transport::MessageType::Notify, body);
 
-		// 不拿 clientMutex_：connect() 持锁调用 sendRegister→本函数会自锁
-		// 死锁（std::mutex 不可重入，实际发生过：脚本线程 connect 成功后
-		// 永久卡死）。connected_ 是原子量，send 与 disconnect 的竞态窗口
-		// 由 TcpClient::send 的 session/connected 检查兜底返回 false。
+		// Do not take clientMutex_: connect() holds it while calling
+		// sendRegister → this function would self-deadlock (std::mutex is
+		// not reentrant; this actually happened: the script thread hung
+		// forever after a successful connect). connected_ is atomic, and
+		// the send/disconnect race window is covered by TcpClient::send's
+		// session/connected check returning false.
 		if (!connected_.load()) {
 			return false;
 		}
@@ -242,7 +246,7 @@ private:
 			if (type == "inbox.message") {
 				handleInboxMessage(data);
 			} else if (type == "inbox.heartbeat_ack") {
-				// 心跳确认，更新最后心跳时间
+				// Heartbeat acknowledged: update the last heartbeat time
 				std::lock_guard<std::mutex> lock(queueMutex_);
 				lastHeartbeatTime_ = std::chrono::steady_clock::now();
 			} else if (type == "inbox.register_ack") {
@@ -257,9 +261,10 @@ private:
 		std::string msgId = data.value("msgId", "");
 		std::string messageType = data.value("messageType", "");
 		auto payload = data.value("payload", nlohmann::json::object());
-		// nlohmann value() 严格匹配数值类型：JSON 整数字面量是 signed int64，与
-		// uint64_t 默认值类型不合会静默回落 0（服务端整数时间戳全部丢失），故经
-		// int64 中转
+		// nlohmann value() strictly matches numeric types: a JSON integer
+		// literal is signed int64 and would silently fall back to 0 against a
+		// uint64_t default (losing all server integer timestamps), so go
+		// through int64
 		uint64_t timestamp = 0;
 		if (data.contains("timestamp") && data["timestamp"].is_number()) {
 			timestamp = static_cast<uint64_t>(data["timestamp"].get<int64_t>());
@@ -272,17 +277,17 @@ private:
 
 		std::lock_guard<std::mutex> lock(queueMutex_);
 
-		// 检查待处理消息数
+		// Check the pending message count
 		if (pendingMessages_.size() >= static_cast<size_t>(config_.maxPendingMessages)) {
 			spdlog::warn("[Inbox] Too many pending messages, dropping: {}", msgId);
 			return;
 		}
 
-		// 加入队列
+		// Enqueue the message
 		messageQueue_.push(InboxMessage(msgId, messageType, payload, timestamp));
 		messageCond_.notify_one();
 
-		// 调用回调（如果设置了）
+		// Invoke the callback (if set)
 		if (messageCallback_) {
 			messageCallback_(messageQueue_.back());
 		}
@@ -315,24 +320,24 @@ private:
 	std::atomic<bool> connected_;
 	std::unique_ptr<wingman::transport::TransportClient> client_;
 
-	// 消息队列
+	// Message queue
 	std::queue<InboxMessage> messageQueue_;
 	std::unordered_map<std::string, InboxMessage> pendingMessages_;
 	mutable std::mutex queueMutex_;
 	std::condition_variable messageCond_;
 
-	// 心跳线程
+	// Heartbeat thread
 	std::thread heartbeatThread_;
 	std::condition_variable heartbeatCond_;
 	std::chrono::steady_clock::time_point lastHeartbeatTime_;
 
-	// 消息回调
+	// Message callback
 	std::function<void(const InboxMessage&)> messageCallback_;
 
-	// 客户端 mutex
+	// Client mutex
 	mutable std::mutex clientMutex_;
 
-	// 序列号
+	// Sequence number
 	uint32_t nextSeq_;
 };
 
@@ -348,7 +353,7 @@ public:
 	int createClient(const std::string& id, const InboxClient::Config& config) {
 		std::lock_guard<std::mutex> lock(mutex_);
 
-		// 检查是否已存在
+		// Check whether it already exists
 		for (const auto& [handle, client] : clients_) {
 			if (client && client->getClientId() == id) {
 				spdlog::warn("[Inbox] Client '{}' already exists", id);
@@ -385,7 +390,7 @@ private:
 
 #endif // WINGMAN_HAS_TRANSPORT
 
-// ========== Module Definition ==========
+// ========== Module definition ==========
 
 ModuleDescriptor createInboxModule() {
 	ModuleDescriptor mod;
@@ -402,7 +407,7 @@ ModuleDescriptor createInboxModule() {
 
 		std::string url = args[0].asString();
 
-		// 解析 URL: tcp://host:port
+		// Parse URL: tcp://host:port
 		std::string host = "127.0.0.1";
 		int port = 8080;
 
@@ -422,7 +427,7 @@ ModuleDescriptor createInboxModule() {
 			});
 		}
 
-		// 解析配置
+		// Parse configuration
 		InboxClient::Config config;
 		config.agentId = "runtime_" + std::to_string(std::hash<std::string>{}(url));
 
@@ -453,8 +458,8 @@ ModuleDescriptor createInboxModule() {
 
 	// consume(handle?, timeout?) -> {msgId, type, payload, timestamp}
 	mod.functions.push_back({"consume", [](const std::vector<ScriptValue>& args) -> ScriptValue {
-		int handle = 1; // 默认 handle
-		int timeout = 5000; // 默认 5 秒超时
+		int handle = 1; // default handle
+		int timeout = 5000; // default 5 second timeout
 
 		if (args.size() > 0 && !args[0].isNull()) handle = static_cast<int>(args[0].asInt());
 		if (args.size() > 1 && !args[1].isNull()) timeout = static_cast<int>(args[1].asInt());
@@ -470,18 +475,20 @@ ModuleDescriptor createInboxModule() {
 
 		InboxMessage msg = client->consume(timeout);
 		if (msg.msgId.empty()) {
-			return ScriptValue::null(); // 超时
+			return ScriptValue::null(); // timeout
 		}
 
-		// 转换 payload
+		// Convert the payload
 		ScriptValue payload;
 		if (msg.payload.is_null()) {
 			payload = ScriptValue::null();
 		} else if (msg.payload.is_boolean()) {
 			payload = ScriptValue::fromBool(msg.payload.get<bool>());
 		} else if (msg.payload.is_number_integer()) {
-			// JSON 整数字面量（nlohmann 正整数存 unsigned）保真为 Int：
-			// ScriptValue::asInt 对 Float 恒返回默认 0，fromFloat 会让整数语义丢失
+			// JSON integer literals (nlohmann stores positive integers as
+			// unsigned) stay faithful as Int: ScriptValue::asInt on a Float
+			// always returns the default 0, and fromFloat loses integer
+			// semantics
 			payload = ScriptValue::fromInt(static_cast<int64_t>(msg.payload.get<uint64_t>()));
 		} else if (msg.payload.is_number()) {
 			payload = ScriptValue::fromFloat(msg.payload.get<double>());
@@ -532,7 +539,7 @@ ModuleDescriptor createInboxModule() {
 
 		nlohmann::json result;
 		if (args.size() > 2 && !args[2].isNull()) {
-			// 简化处理：将 ScriptValue 转为 JSON 字符串再解析
+			// Simplified handling: convert ScriptValue to a JSON string then parse
 			std::string resultStr;
 			if (args[2].isString()) {
 				resultStr = args[2].asString();
@@ -542,7 +549,7 @@ ModuleDescriptor createInboxModule() {
 					result = resultStr;
 				}
 			} else {
-				resultStr = "{}"; // 简化处理
+				resultStr = "{}"; // simplified handling
 			}
 		}
 
@@ -555,7 +562,7 @@ ModuleDescriptor createInboxModule() {
 
 	// heartbeat(handle?) -> bool
 	mod.functions.push_back({"heartbeat", [](const std::vector<ScriptValue>& args) -> ScriptValue {
-		int handle = 1; // 默认 handle
+		int handle = 1; // default handle
 
 		if (args.size() > 0 && !args[0].isNull()) handle = static_cast<int>(args[0].asInt());
 
@@ -568,7 +575,7 @@ ModuleDescriptor createInboxModule() {
 
 	// disconnect(handle?) -> bool
 	mod.functions.push_back({"disconnect", [](const std::vector<ScriptValue>& args) -> ScriptValue {
-		int handle = 1; // 默认 handle
+		int handle = 1; // default handle
 
 		if (args.size() > 0 && !args[0].isNull()) handle = static_cast<int>(args[0].asInt());
 
@@ -579,7 +586,7 @@ ModuleDescriptor createInboxModule() {
 
 	// isConnected(handle?) -> bool
 	mod.functions.push_back({"isConnected", [](const std::vector<ScriptValue>& args) -> ScriptValue {
-		int handle = 1; // 默认 handle
+		int handle = 1; // default handle
 
 		if (args.size() > 0 && !args[0].isNull()) handle = static_cast<int>(args[0].asInt());
 
@@ -589,7 +596,7 @@ ModuleDescriptor createInboxModule() {
 	}, "handle?:int -> bool"});
 
 #else
-	// 当 transport 不可用时，提供错误信息
+	// When transport is unavailable, report the error
 	mod.functions.push_back({"connect", [](const std::vector<ScriptValue>&) -> ScriptValue {
 		return ScriptValue::fromObject({
 			{"success", ScriptValue::fromBool(false)},

@@ -3,16 +3,16 @@
 #include <memory>
 #include <mutex>
 
-// 平台工厂符号（win_automation.cpp / mac_automation.cpp 提供；Linux 等无
-// UIA 后端平台由 linux_ui_automation_factory.cpp 返回 nullptr stub）。声明
-// 收敛在薄层头文件，调用点保持平台中立（薄层纪律，
-// docs/platform-abstraction-design.md §8）。
+// Platform factory symbol (provided by win_automation.cpp / mac_automation.cpp; on platforms
+// with no UIA backend, such as Linux, linux_ui_automation_factory.cpp returns a nullptr stub).
+// The declaration is centralized in the thin-layer header so call sites stay platform-neutral
+// (thin-layer discipline, docs/platform-abstraction-design.md §8).
 #include "platform/ui_automation_factory.hpp"
 
 namespace wingman {
 
-// 文件内别名：IUIAManager::UIAEventCallback 在本 .cpp 中简写为 UIAEventCallback，
-// 与 UIAutomation 门面成员类型保持一致。
+// File-local alias: IUIAManager::UIAEventCallback is shortened to UIAEventCallback in this
+// .cpp, matching the UIAutomation facade member types.
 using UIAEventCallback = IUIAManager::UIAEventCallback;
 
 // ========== UIAutomation::Impl ==========
@@ -62,7 +62,7 @@ struct UIAutomation::Impl {
         return manager->getElementFromPoint(Point{x, y});
     }
 
-    // Plan 6: 新增委托方法
+    // Plan 6: new delegation methods
     std::shared_ptr<IUIAElement> fromWindow(uint64_t hwnd) {
         if (!manager) return nullptr;
         return manager->getElementFromWindow(hwnd);
@@ -78,7 +78,7 @@ struct UIAutomation::Impl {
         return manager->waitForElement(selector, timeoutMs);
     }
 
-    // Plan 6 Phase 2: 事件监听委托
+    // Plan 6 Phase 2: event listening delegation
     uint64_t addPropertyChangedListener(const UIASelector& selector, UIAEventCallback cb) {
         if (!manager) return 0;
         return manager->addPropertyChangedListener(selector, std::move(cb));
@@ -129,7 +129,7 @@ std::shared_ptr<IUIAElement> UIAutomation::getElementFromPoint(int x, int y) {
     return impl->fromPoint(x, y);
 }
 
-// Plan 6: 新增门面方法实现
+// Plan 6: new facade method implementations
 std::shared_ptr<IUIAElement> UIAutomation::fromWindow(uint64_t hwnd) {
     return impl->fromWindow(hwnd);
 }
@@ -154,7 +154,7 @@ std::shared_ptr<IUIAElement> UIAutomation::waitForRole(UIARole role, int timeout
     return impl->waitFor(UIASelector{}.withRole(role), timeoutMs);
 }
 
-// Plan 6 Phase 2: 事件监听门面实现
+// Plan 6 Phase 2: event listening facade implementations
 uint64_t UIAutomation::addPropertyChangedListener(const UIASelector& selector, UIAEventCallback cb) {
     return impl->addPropertyChangedListener(selector, std::move(cb));
 }
@@ -175,8 +175,9 @@ namespace {
 UIAutomation& uia() {
     std::call_once(g_initFlag, []() {
         g_instance = std::make_unique<UIAutomation>();
-        // 生产链路懒初始化：首个脚本调用即尝试建立平台 manager。
-        // 平台不支持或初始化失败仅记录日志，后续调用按未初始化降级（查找返空）。
+        // Lazy initialization for the production path: the first script call attempts to
+        // build the platform manager. Unsupported platforms or failed initialization only
+        // log a message; later calls degrade to the uninitialized state (lookups return null).
         g_instance->initialize();
     });
     return *g_instance;

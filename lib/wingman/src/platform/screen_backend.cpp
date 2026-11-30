@@ -1,7 +1,8 @@
-// Screen 屏幕采集平台实现，自 screen.cpp 整体迁入：Windows Win32 GDI /
-// macOS CoreGraphics（screencapture CLI + CG）/ Linux X11Capture 装配三条
-// 路径原样保留；平台分支收口在 platform 分区（边界守卫豁免区）。
-// Bitmap 的文件编解码（fromFile/save）在 screen_image_codec.cpp。
+// Platform implementation of screen capture, moved wholesale from screen.cpp:
+// the three paths — Windows Win32 GDI / macOS CoreGraphics (screencapture CLI
+// + CG) / Linux X11Capture — are preserved as-is; platform branches are
+// funneled into the platform section (a boundary-guard exempt zone).
+// Bitmap file encoding/decoding (fromFile/save) lives in screen_image_codec.cpp.
 #include "wingman/screen.hpp"
 #include "platform/screen_image_codec.hpp"
 
@@ -19,14 +20,16 @@
 #endif
 
 #if defined(__linux__) && !defined(__ANDROID__)
-// Linux 截图装配：接线 X11Capture（此前 Screen::capture 恒 nullptr 的装配断链，
-// 与 Clipboard 同款，2026-09-14 修复）。截图/取色/找色不依赖 OpenCV。
-// __ANDROID__ 亦定义 __linux__，X11 装配在 NDK 下不适用（A2 起 Android 走
-// MediaProjection 采集源，不经本文件 Screen 静态）。
+// Linux capture wiring: hooks up X11Capture (previously Screen::capture was
+// always nullptr due to a missing assembly link, same issue as Clipboard;
+// fixed 2026-09-14). Capture/pixel lookup/color lookup do not depend on
+// OpenCV. __ANDROID__ also defines __linux__, but X11 wiring does not apply
+// under NDK (since A2, Android uses MediaProjection as the capture source
+// and does not go through the static Screen in this file).
 #include "wingman/platform/icapture.hpp"
 #include "wingman/platform/screen_factory.hpp"
 
-// gcc 在 Linux 上把 `linux` 定义为 1（遗留宏），命名空间限定需要 undo（同 x11_factory.cpp）
+// gcc defines `linux` as 1 on Linux (legacy macro); the namespace qualifier needs undoing (same as x11_factory.cpp)
 #if defined(linux)
 #undef linux
 #endif
@@ -359,16 +362,20 @@ Rect Screen::getScreenBounds() {
 #endif // _WIN32 / __APPLE__
 
 // ============================================================================
-// Screen Implementation (Linux) —— 接线 X11Capture
+// Screen Implementation (Linux) — wiring up X11Capture
 // ============================================================================
 //
-// 此前本文件在 Linux 两个分支（有/无 vision）里都是恒 nullptr 的 stub，
-// X11Capture 有完整实现却无产品消费者（装配断链，与 Clipboard 同款，
-// 2026-09-14 接线）。截图/取色/找色不依赖 OpenCV，vision 与否共用本实现；
-// findImage（模板匹配）在有 OpenCV 的构建里走共享 matchTemplateOnBitmap
-// （vision feature，2026-09-15 接线），无 vision 构建保持 stub。
-// 每次调用经工厂独立创建 ICapture（自带 X 连接），规避跨线程共享 Display
-// 的线程安全问题；XOpenDisplay 走本地 socket，开销亚毫秒。
+// Previously, both Linux branches of this file (with/without vision) were
+// always-nullptr stubs, with X11Capture fully implemented but no production
+// consumer (assembly gap, same as Clipboard; wired up 2026-09-14). Capture,
+// pixel lookup, and color lookup do not depend on OpenCV and share this
+// implementation regardless of vision; findImage (template matching) goes
+// through the shared matchTemplateOnBitmap in builds with OpenCV (vision
+// feature, wired 2026-09-15) and stays a stub in no-vision builds.
+// Each call creates a fresh ICapture through the factory (with its own X
+// connection), avoiding the thread-safety issues of sharing a Display
+// across threads; XOpenDisplay goes over a local socket and costs
+// sub-millisecond.
 
 #if defined(__linux__) && !defined(__ANDROID__)
 namespace {
@@ -460,7 +467,7 @@ std::vector<Point> Screen::findColors(const Color& color, const Rect& region,
 bool Screen::findImage(const std::string& imagePath, const Rect& region,
                        double threshold, Point& result) {
 #ifdef WINGMAN_ENABLE_VISION
-    // 模板匹配走 OpenCV（与 Windows 共用 matchTemplateOnBitmap）
+    // Template matching goes through OpenCV (shares matchTemplateOnBitmap with Windows)
     auto screenBitmap = capture(region);
     if (!screenBitmap) {
         return false;
@@ -470,7 +477,7 @@ bool Screen::findImage(const std::string& imagePath, const Rect& region,
                                  Point(region.x, region.y), threshold, result);
 #else
     (void)imagePath; (void)region; (void)threshold; (void)result;
-    // 模板匹配需 OpenCV：启用 vcpkg vision feature（-DVCPKG_MANIFEST_FEATURES=...;vision）
+    // Template matching requires OpenCV: enable the vcpkg vision feature (-DVCPKG_MANIFEST_FEATURES=...;vision)
     return false;
 #endif
 }
