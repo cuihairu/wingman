@@ -11,9 +11,15 @@ RUN for i in 1 2 3; do \
       [ "$i" -lt 3 ] && sleep 10; \
     done && apk info -e git ca-certificates gcc musl-dev
 
-# Copy go mod files
+# Copy go mod files. proxy.golang.org trips on the same runner-side TLS
+# flakiness as apk (2026-11-30 deploy run 46405823669: "unexpected EOF" on
+# golang.org/x/sys .mod); retry 3 times the same way, then verify the cache
+# against go.sum so a torn download never reaches the build.
 COPY go.mod go.sum ./
-RUN go mod download
+RUN for i in 1 2 3; do \
+      go mod download && break; \
+      [ "$i" -lt 3 ] && sleep 10; \
+    done && go mod verify
 
 # Copy source code
 COPY . .
