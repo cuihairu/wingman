@@ -34,7 +34,7 @@ func TestGenerateAndValidateOnce(t *testing.T) {
 		t.Fatalf("params lost on validate: %+v", got)
 	}
 
-	// 一次性：二次校验必须失败
+	// One-time use: a second validation must fail
 	if _, err := m.ValidateTicket(tk.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second validate should be ErrNotFound, got %v", err)
 	}
@@ -56,7 +56,7 @@ func TestExpiredTicketRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
-	// 直接拨快过期时间，避免测试真实等待 TTL
+	// Fast-forward the expiry directly instead of really waiting for the TTL
 	m.mu.Lock()
 	tk.ExpiresAt = time.Now().Add(-time.Second)
 	m.mu.Unlock()
@@ -81,7 +81,7 @@ func TestSweepRemovesExpired(t *testing.T) {
 		_, exists := m.tickets[tk.ID]
 		m.mu.Unlock()
 		if !exists {
-			return // 清扫已回收
+			return // sweep has reclaimed it
 		}
 		time.Sleep(5 * time.Millisecond)
 	}

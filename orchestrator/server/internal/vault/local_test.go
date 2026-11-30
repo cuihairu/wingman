@@ -13,15 +13,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// registry 与 local 实现的装配语义测试（行为面经 handlers 的 HTTP 用例
-// 覆盖，这里测不依赖 HTTP 的接线口径）。
+// Wiring-semantics tests for the registry and the local implementation (the
+// behavior surface is covered by handlers' HTTP cases; this tests the
+// HTTP-independent wiring).
 
 func TestActivateUnknownProviderErrors(t *testing.T) {
 	err := Activate("no-such-provider", Options{})
 	if err == nil || !strings.Contains(err.Error(), "unknown provider") {
 		t.Fatalf("unknown provider should error with hint, got %v", err)
 	}
-	// 报错里列出已注册名（配置排错用）
+	// The error lists registered names (helps diagnose config issues)
 	for _, name := range Names() {
 		if !strings.Contains(err.Error(), name) {
 			t.Fatalf("error should list registered %q: %v", name, err)
@@ -94,11 +95,11 @@ func TestLocalSessionExpiryLazyDrops(t *testing.T) {
 	if _, err := p.Setup(7, "master-pass-1"); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	// 未过期：驻留可取用，且刷新到期时刻
+	// Not yet expired: the resident session is usable and its expiry is refreshed
 	if p.keepAlive(7) == nil {
 		t.Fatal("fresh session should be alive")
 	}
-	time.Sleep(60 * time.Millisecond) // 20ms TTL + 余量，单调安全
+	time.Sleep(60 * time.Millisecond) // 20ms TTL + headroom, safe under a monotonic clock
 	if p.keepAlive(7) != nil {
 		t.Fatal("expired session must lazily drop")
 	}
@@ -139,7 +140,7 @@ func TestRegisterRejectsBadRegistration(t *testing.T) {
 	}
 }
 
-// ---------- 测试脚手架 ----------
+// ---------- Test scaffolding ----------
 
 func clearActive() {
 	actMu.Lock()
@@ -147,8 +148,8 @@ func clearActive() {
 	actMu.Unlock()
 }
 
-// newTestDB 独立内存库（models.AutoMigrate 后单连接串行，避免
-// SQLITE_LOCKED 静默失败）。
+// newTestDB creates an isolated in-memory database (single connection after
+// models.AutoMigrate to avoid silent SQLITE_LOCKED failures).
 func newTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:vault_%d?mode=memory&cache=shared", rand.Int())), &gorm.Config{})
@@ -164,7 +165,7 @@ func newTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-// memStub registry 测试用的最小 Provider。
+// memStub is a minimal Provider for registry tests.
 type memStub struct{ name string }
 
 func (s memStub) Name() string { return s.name }

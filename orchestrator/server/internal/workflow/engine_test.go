@@ -17,10 +17,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// mockConn 可配置返回结果与调用计数的假 AgentConn。
+// mockConn is a fake AgentConn with configurable responses and call counting.
 type mockConn struct {
 	mu         sync.Mutex
-	responses  []map[string]any // 依次返回；不足时重复最后一个
+	responses  []map[string]any // returned in order; the last one repeats once exhausted
 	errs       []error
 	calls      int
 	delay      time.Duration
@@ -77,7 +77,8 @@ func newTestEngine(tb testing.TB) (*Engine, *agent.Registry, *gorm.DB) {
 	if err != nil {
 		tb.Fatalf("open db: %v", err)
 	}
-	// 单连接串行化，规避 cache=shared 多连接并发的 SQLITE_LOCKED
+	// Single connection for serialization; avoids SQLITE_LOCKED under concurrent
+	// multi-connection use of cache=shared
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
 	}
@@ -95,8 +96,9 @@ func registerAgent(reg *agent.Registry, id string, conn agent.AgentConn) {
 	reg.Register(id, "host-"+id, "10.0.0."+id[len(id)-1:], conn)
 }
 
-// writeScript 在测试引擎的 scripts 目录落盘脚本文件：run_script 内联下发
-// 读取真实文件内容（见 runScriptOnce），执行脚本步骤的用例需先落盘。
+// writeScript writes script files into the test engine's scripts directory:
+// the run_script inline dispatch reads the real file content (see
+// runScriptOnce), so cases executing script steps must write files first.
 func writeScript(tb testing.TB, e *Engine, names ...string) {
 	tb.Helper()
 	for _, name := range names {
@@ -107,7 +109,7 @@ func writeScript(tb testing.TB, e *Engine, names ...string) {
 	}
 }
 
-// ---------- 纯逻辑：DAG 环检测 ----------
+// ---------- Pure logic: DAG cycle detection ----------
 
 func TestDetectCycleAcceptsDAG(t *testing.T) {
 	e, _, _ := newTestEngine(t)
@@ -133,7 +135,7 @@ func TestDetectCycleRejectsCycle(t *testing.T) {
 	}
 }
 
-// ---------- 纯逻辑：步骤校验 ----------
+// ---------- Pure logic: step validation ----------
 
 func TestValidateSteps(t *testing.T) {
 	e, _, _ := newTestEngine(t)
@@ -158,7 +160,7 @@ func TestValidateSteps(t *testing.T) {
 	}
 }
 
-// ---------- 负载均衡：selectAgent ----------
+// ---------- Load balancing: selectAgent ----------
 
 func TestSelectAgentPicksLeastBusy(t *testing.T) {
 	e, reg, _ := newTestEngine(t)
@@ -167,7 +169,7 @@ func TestSelectAgentPicksLeastBusy(t *testing.T) {
 	registerAgent(reg, "a1", busy)
 	registerAgent(reg, "a2", idle)
 
-	// 模拟 a1 已有一个在执行步骤
+	// Simulate a1 already having one step in flight
 	e.reserveAgent("a1")
 
 	conn, id, err := e.selectAgent(nil, nil)
@@ -187,13 +189,13 @@ func TestSelectAgentRespectsPreferred(t *testing.T) {
 	registerAgent(reg, "a1", &mockConn{})
 	registerAgent(reg, "a2", &mockConn{})
 
-	// 指定只允许 a2
+	// Preferred list restricted to a2
 	_, id, err := e.selectAgent([]string{"a2"}, nil)
 	if err != nil || id != "a2" {
 		t.Errorf("expected a2, got %s err=%v", id, err)
 	}
 
-	// 指定不存在的 worker
+	// Preferred worker that does not exist
 	_, _, err = e.selectAgent([]string{"ghost"}, nil)
 	if err == nil {
 		t.Error("expected error for unknown preferred worker")
@@ -201,14 +203,14 @@ func TestSelectAgentRespectsPreferred(t *testing.T) {
 }
 
 func TestSelectAgentNoAgentAvailable(t *testing.T) {
-	e, _, _ := newTestEngine(t) // 无 agent 注册
+	e, _, _ := newTestEngine(t) // no agent registered
 	_, _, err := e.selectAgent(nil, nil)
 	if err == nil {
 		t.Error("expected error when no agent available")
 	}
 }
 
-// ---------- executeStep：成功 ----------
+// ---------- executeStep: success ----------
 
 func TestExecuteStepSuccess(t *testing.T) {
 	e, reg, db := newTestEngine(t)
@@ -223,7 +225,8 @@ func TestExecuteStepSuccess(t *testing.T) {
 	ss := &models.StepStatus{WorkflowID: wf.ID, StepID: "s1", Status: "pending"}
 	db.Create(ss)
 	exec := &Execution{Workflow: wf, Steps: wf.GetSteps(), StepState: map[string]*models.StepStatus{"s1": ss}}
-	// 直接驱动 executeStep 时需自行解析路径（生产链路由 validateSteps 完成）
+	// When driving executeStep directly the path must be resolved manually
+	// (the production path does it in validateSteps)
 	exec.Steps[0].Script, _ = e.store.Resolve(exec.Steps[0].Script)
 
 	err := e.executeStep(context.Background(), exec, exec.Steps[0])
@@ -238,12 +241,12 @@ func TestExecuteStepSuccess(t *testing.T) {
 	}
 }
 
-// ---------- executeStep：重试后成功 ----------
+// ---------- executeStep: success after retries ----------
 
 func TestExecuteStepRetryThenSuccess(t *testing.T) {
 	e, reg, db := newTestEngine(t)
 	writeScript(t, e, "a.lua")
-	// 前两次失败，第三次成功
+	// First two attempts fail, the third succeeds
 	conn := &mockConn{
 		responses: []map[string]any{
 			{"success": false, "message": "transient"},
@@ -256,7 +259,7 @@ func TestExecuteStepRetryThenSuccess(t *testing.T) {
 	wf := &models.Workflow{Name: "w", Status: "running"}
 	wf.SetSteps([]models.WorkflowStep{{
 		ID: "s1", Script: "a.lua", TimeoutSeconds: 5,
-		MaxRetries: 3, RetryBackoffSeconds: 0, // 立即重试以加速测试
+		MaxRetries: 3, RetryBackoffSeconds: 0, // immediate retries to speed up the test
 	}})
 	db.Create(wf)
 	ss := &models.StepStatus{WorkflowID: wf.ID, StepID: "s1", Status: "pending"}
@@ -275,7 +278,7 @@ func TestExecuteStepRetryThenSuccess(t *testing.T) {
 	}
 }
 
-// ---------- executeStep：重试耗尽失败 ----------
+// ---------- executeStep: failure after retries exhausted ----------
 
 func TestExecuteStepRetryExhausted(t *testing.T) {
 	e, reg, db := newTestEngine(t)
@@ -305,10 +308,10 @@ func TestExecuteStepRetryExhausted(t *testing.T) {
 	}
 }
 
-// ---------- executeStep：无可用 agent ----------
+// ---------- executeStep: no agent available ----------
 
 func TestExecuteStepNoAgent(t *testing.T) {
-	e, _, db := newTestEngine(t) // 无 agent
+	e, _, db := newTestEngine(t) // no agent
 
 	wf := &models.Workflow{Name: "w", Status: "running"}
 	wf.SetSteps([]models.WorkflowStep{{ID: "s1", Script: "a.lua", TimeoutSeconds: 5}})
@@ -325,12 +328,12 @@ func TestExecuteStepNoAgent(t *testing.T) {
 	}
 }
 
-// ---------- executeStep：取消 ----------
+// ---------- executeStep: cancellation ----------
 
 func TestExecuteStepCancelled(t *testing.T) {
 	e, reg, db := newTestEngine(t)
 	writeScript(t, e, "a.lua")
-	conn := &mockConn{delay: 2 * time.Second} // 慢响应
+	conn := &mockConn{delay: 2 * time.Second} // slow response
 	registerAgent(reg, "a1", conn)
 
 	wf := &models.Workflow{Name: "w", Status: "running"}
@@ -354,7 +357,7 @@ func TestExecuteStepCancelled(t *testing.T) {
 	}
 }
 
-// ---------- Submit 端到端 ----------
+// ---------- Submit end-to-end ----------
 
 func TestSubmitRunsWorkflowToCompletion(t *testing.T) {
 	e, reg, db := newTestEngine(t)
@@ -370,7 +373,7 @@ func TestSubmitRunsWorkflowToCompletion(t *testing.T) {
 		t.Fatalf("submit: %v", err)
 	}
 
-	// 轮询等待完成
+	// Poll until completion
 	deadline := time.Now().Add(5 * time.Second)
 	var status string
 	for time.Now().Before(deadline) {
@@ -401,7 +404,7 @@ func TestSubmitRejectsCycle(t *testing.T) {
 	}
 }
 
-// ---------- 步骤类型校验 ----------
+// ---------- Step type validation ----------
 
 func TestValidateStepsRejectsUnknownType(t *testing.T) {
 	e, _, _ := newTestEngine(t)
@@ -413,7 +416,7 @@ func TestValidateStepsRejectsUnknownType(t *testing.T) {
 
 func TestValidateStepsWaitDoesNotRequireScript(t *testing.T) {
 	e, _, _ := newTestEngine(t)
-	// wait 步骤无 Script 也应通过校验
+	// A wait step without Script should still pass validation
 	err := e.validateSteps([]models.WorkflowStep{{ID: "s", Type: "wait", TimeoutSeconds: 2}})
 	if err != nil {
 		t.Errorf("wait step should not require script: %v", err)
@@ -439,10 +442,10 @@ func TestValidateStepsConditionRequiresValue(t *testing.T) {
 	}
 }
 
-// ---------- wait 步骤执行 ----------
+// ---------- wait step execution ----------
 
 func TestExecuteWaitStepCompletes(t *testing.T) {
-	e, _, db := newTestEngine(t) // wait 不需要 agent
+	e, _, db := newTestEngine(t) // wait needs no agent
 
 	wf := &models.Workflow{Name: "w", Status: "running"}
 	wf.SetSteps([]models.WorkflowStep{{ID: "s1", Type: "wait", TimeoutSeconds: 1}})
@@ -486,7 +489,7 @@ func TestExecuteWaitStepCancellable(t *testing.T) {
 	}
 }
 
-// ---------- condition 步骤执行 ----------
+// ---------- condition step execution ----------
 
 func TestExecuteConditionStepCompletes(t *testing.T) {
 	e, _, db := newTestEngine(t)
@@ -530,7 +533,7 @@ func TestExecuteConditionStepFailsWhenFalse(t *testing.T) {
 	}
 }
 
-// ---------- screenshot 步骤执行 ----------
+// ---------- screenshot step execution ----------
 
 func TestExecuteScreenshotStepCompletes(t *testing.T) {
 	e, reg, db := newTestEngine(t)

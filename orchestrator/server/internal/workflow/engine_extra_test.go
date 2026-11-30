@@ -12,7 +12,7 @@ import (
 	"github.com/cuihaitao/wingman/orchestrator/server/internal/scripts"
 )
 
-// ---------- 纯函数：条件求值 ----------
+// ---------- Pure functions: condition evaluation ----------
 
 func TestEvaluateConditionExpression(t *testing.T) {
 	ok, msg, err := evaluateCondition(map[string]any{"expression": true})
@@ -142,17 +142,17 @@ func TestEvaluateConditionContains(t *testing.T) {
 }
 
 func TestEvaluateConditionOperatorAliasesAndUnknown(t *testing.T) {
-	// op 别名
+	// op alias
 	ok, _, err := evaluateCondition(map[string]any{"value": true, "op": "is_true"})
 	if err != nil || !ok {
 		t.Errorf("op alias is_true: ok=%v err=%v", ok, err)
 	}
-	// 空白 operator 回退 truthy
+	// Blank operator falls back to truthy
 	ok, _, err = evaluateCondition(map[string]any{"value": true, "operator": "   "})
 	if err != nil || !ok {
 		t.Errorf("blank operator: ok=%v err=%v", ok, err)
 	}
-	// 未知 operator
+	// Unknown operator
 	if _, _, err := evaluateCondition(map[string]any{"value": 1, "operator": "bogus"}); err == nil {
 		t.Error("unknown operator should error")
 	}
@@ -341,7 +341,7 @@ func TestScreenshotMessage(t *testing.T) {
 	}
 }
 
-// ---------- 引擎辅助：workflowToJSON ----------
+// ---------- Engine helper: workflowToJSON ----------
 
 func TestWorkflowToJSON(t *testing.T) {
 	e, _, _ := newTestEngine(t)
@@ -368,7 +368,7 @@ func TestWorkflowToJSON(t *testing.T) {
 	}
 }
 
-// ---------- Cancel / 查询接口 ----------
+// ---------- Cancel / query API ----------
 
 func TestCancelNotRunning(t *testing.T) {
 	e, _, _ := newTestEngine(t)
@@ -390,20 +390,22 @@ func TestCancelRunningWorkflow(t *testing.T) {
 		t.Fatalf("submit: %v", err)
 	}
 
-	// 等待运行中
+	// Wait until running
 	waitFor(t, 2*time.Second, func() bool {
 		_, ok := e.GetExecution(wf.ID)
 		return ok
 	}, "workflow should be running")
 
 	if err := e.Cancel(wf.ID); err != nil {
-		// 终态收口后的合法让位路径：runner 的终态回写若先于取消落库，
-		// Cancel 按「不在运行」返回错误——此时只要求行已到达某个终态，
-		// 不再要求 cancelled（下面的 cancelled 专断言只覆盖取消生效的路径）。
+		// Legitimate yield path after the runner finalized the row first: if the
+		// runner's terminal write beat the cancel write, Cancel reports
+		// "not running" — here we only require the row to have reached some
+		// terminal state, not cancelled (the cancelled-only assertion below
+		// covers the path where the cancel took effect).
 		var probe models.Workflow
 		db.First(&probe, wf.ID)
 		if probe.Status != "completed" && probe.Status != "failed" && probe.Status != "cancelled" {
-			t.Fatalf("cancel: %v（且行状态 %q 不是合法终态）", err, probe.Status)
+			t.Fatalf("cancel: %v (and row status %q is not a valid terminal state)", err, probe.Status)
 		}
 		return
 	}
@@ -421,7 +423,7 @@ func TestCancelRunningWorkflow(t *testing.T) {
 		t.Error("end time should be set")
 	}
 
-	// 未执行的 pending 步骤应被标记 skipped
+	// Unexecuted pending steps should be marked skipped
 	var skipped []models.StepStatus
 	db.Where("workflow_id = ? AND status = ?", wf.ID, "skipped").Find(&skipped)
 	if len(skipped) == 0 {
@@ -429,14 +431,20 @@ func TestCancelRunningWorkflow(t *testing.T) {
 	}
 }
 
-// TestCancelAfterStepStartedKeepsCancelledStatus 锁住终态收口：取消发生在步骤
-// 已进入 running（runner 已越过循环顶部的 ctx 检查、正停在步骤内的 select 上）
-// 之后时，runner 会因步骤返回 ctx 错误而出环回写终态。初版修复（只加写入条件）
-// 后 -race -count=50 仍 3/50 红：Cancel 先 exec.cancel() 再落库的话，被惊醒的
-// runner 会带着误算的 completed 抢先落库，Cancel 反而向错误终态让位并回错误。
-// 现语义：Cancel 必须先落库再惊醒（取消必然生效、必然返回 nil），runner 的
-// 回写只会让位，行终态恒为 cancelled。本用例的同步点保证取消落在步骤内 select
-// 上——这正是修复前 60/60 复现 completed 覆盖 cancelled 的交错。
+// TestCancelAfterStepStartedKeepsCancelledStatus pins down the terminal-state
+// arbitration: when the cancel lands after the step already went running (the
+// runner has passed the ctx check at the top of the loop and is parked in the
+// in-step select), the runner exits the loop because the step returns a ctx
+// error and writes a terminal state. After the first fix (adding only the write
+// condition) -race -count=50 still failed 3/50: if Cancel called exec.cancel()
+// before persisting, the awakened runner would race ahead and persist a
+// mis-computed completed, and Cancel would end up yielding to the wrong
+// terminal state and returning an error. Current semantics: Cancel must
+// persist first and wake the runner second (the cancel always takes effect and
+// always returns nil); the runner's write-back can only yield, so the row's
+// terminal state stays cancelled. This test's sync point guarantees the cancel
+// lands inside the in-step select — exactly the interleaving that reproduced
+// completed overwriting cancelled 60/60 before the fix.
 func TestCancelAfterStepStartedKeepsCancelledStatus(t *testing.T) {
 	e, reg, db := newTestEngine(t)
 	registerAgent(reg, "a1", &mockConn{})
@@ -447,8 +455,10 @@ func TestCancelAfterStepStartedKeepsCancelledStatus(t *testing.T) {
 		t.Fatalf("submit: %v", err)
 	}
 
-	// 同步点：等到步骤行变 running——此刻 runner 必已离开循环顶部的早退检查，
-	// 取消只能走「步骤内 select 醒来 → 出环 → 终态回写」这条与 Cancel 竞争的路径
+	// Sync point: wait for the step row to become running — by then the runner has
+	// necessarily left the early-exit check at the top of the loop, and the cancel
+	// can only travel the contested path "in-step select wakes -> loop exit ->
+	// terminal write-back"
 	waitFor(t, 2*time.Second, func() bool {
 		var ss models.StepStatus
 		db.Where("workflow_id = ? AND step_id = ?", wf.ID, "wait").First(&ss)
@@ -458,7 +468,8 @@ func TestCancelAfterStepStartedKeepsCancelledStatus(t *testing.T) {
 	if err := e.Cancel(wf.ID); err != nil {
 		t.Fatalf("cancel: %v", err)
 	}
-	// 等 runner 走完终态段（defer 从 running 表摘除之后再读库，读到的必是最终值）
+	// Wait for the runner to finish its terminal section (reading the DB after the
+	// defer removed it from the running table must see the final value)
 	waitFor(t, 2*time.Second, func() bool {
 		_, ok := e.GetExecution(wf.ID)
 		return !ok
@@ -474,12 +485,15 @@ func TestCancelAfterStepStartedKeepsCancelledStatus(t *testing.T) {
 	}
 }
 
-// TestExecuteFinalStatusHonoursCancelledContext 直锁 runner 侧的终态取值：不经
-// Cancel（绕开「取消先落库」的顺序保护），直接 cancel runner 的 ctx，复现
-// 「步骤因 ctx 结束被标 cancelled → anyStepStatus("failed") 判不出 →
-// finalStatus 误算成 completed」的取值路径。终态取值必须把 ctx 取消算成
-// cancelled——否则一旦 runner 在写入竞争中先落库，库里就会被装上与事实相反的
-// completed；这也是未来任何新增 cancel-ctx 路径（停机、超时策略）的兜底。
+// TestExecuteFinalStatusHonoursCancelledContext pins down the runner-side
+// terminal-status computation directly: without going through Cancel (bypassing
+// the "cancel persists first" ordering guard), cancel the runner's ctx outright,
+// reproducing the path "step marked cancelled because ctx ended ->
+// anyStepStatus("failed") does not see it -> finalStatus mis-computed as
+// completed". Terminal-status computation must treat a cancelled ctx as
+// cancelled — otherwise, if the runner persists first in the write race, the
+// DB ends up with a factually wrong completed; this also future-proofs any new
+// cancel-ctx path (shutdown, timeout policy).
 func TestExecuteFinalStatusHonoursCancelledContext(t *testing.T) {
 	e, _, db := newTestEngine(t)
 
@@ -489,8 +503,9 @@ func TestExecuteFinalStatusHonoursCancelledContext(t *testing.T) {
 	if err := db.Create(wf).Error; err != nil {
 		t.Fatal(err)
 	}
-	// 与 Submit 一致：StepStatus 既要进 StepState 也要落库——下面的同步点轮询
-	// 的是 step_statuses 表行，光建内存条目行不存在，updateStepStatusRow 会更新 0 行。
+	// Same as Submit: the StepStatus must go into StepState AND be persisted —
+	// the sync point below polls the step_statuses table row; a memory-only entry
+	// has no row and updateStepStatusRow would update 0 rows.
 	ssRow := &models.StepStatus{WorkflowID: wf.ID, StepID: "wait", Status: "pending"}
 	if err := db.Create(ssRow).Error; err != nil {
 		t.Fatal(err)
@@ -508,8 +523,9 @@ func TestExecuteFinalStatusHonoursCancelledContext(t *testing.T) {
 		e.execute(ctx, exec)
 	}()
 
-	// 同步到步骤行 running：runner 停在 wait 步骤的 select 上，此刻 cancel ctx
-	// 必走「步骤 cancelled → 出环 → 终态回写」路径，而非循环顶早退。
+	// Sync to the step row being running: the runner is parked in the wait step's
+	// select, so cancelling the ctx now must travel the "step cancelled -> loop
+	// exit -> terminal write-back" path rather than the top-of-loop early exit.
 	waitFor(t, 2*time.Second, func() bool {
 		var ss models.StepStatus
 		db.Where("workflow_id = ? AND step_id = ?", wf.ID, "wait").First(&ss)
@@ -526,9 +542,10 @@ func TestExecuteFinalStatusHonoursCancelledContext(t *testing.T) {
 	}
 }
 
-// TestTerminalWriteYieldsWhenRowNotRunning 直锁写入条件本身（不经调度竞争）：
-// 行已是终态（这里模拟 Cancel 先落库）时，execute 的终态回写必须让位——不覆盖
-// cancelled，也不补发 completed 的广播。
+// TestTerminalWriteYieldsWhenRowNotRunning pins down the write condition itself
+// (no scheduling race involved): when the row is already terminal (simulating
+// Cancel persisting first here), execute's terminal write-back must yield —
+// not overwrite cancelled, and not re-emit the completed broadcast.
 func TestTerminalWriteYieldsWhenRowNotRunning(t *testing.T) {
 	e, _, db := newTestEngine(t)
 
@@ -552,9 +569,11 @@ func TestTerminalWriteYieldsWhenRowNotRunning(t *testing.T) {
 	}
 }
 
-// TestCancelYieldsWhenWorkflowAlreadyTerminal Cancel 侧的对称让位：查 running 表
-// 与落库之间的窄窗口里 execute 已先写终态时，取消不得把已完成改写成 cancelled，
-// 也不得把 pending 步骤标成 skipped；对齐「不在运行」的既有契约返回错误。
+// TestCancelYieldsWhenWorkflowAlreadyTerminal is the Cancel-side symmetric
+// yield: in the narrow window between checking the running table and persisting,
+// if execute already wrote a terminal state, the cancel must not rewrite a
+// completed workflow into cancelled, nor mark pending steps skipped; it returns
+// an error matching the existing "not running" contract.
 func TestCancelYieldsWhenWorkflowAlreadyTerminal(t *testing.T) {
 	e, _, db := newTestEngine(t)
 
@@ -563,12 +582,13 @@ func TestCancelYieldsWhenWorkflowAlreadyTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Create(&models.StepStatus{WorkflowID: wf.ID, StepID: "s1", Status: "pending"})
-	// 这里只要 cancel 函数：被手工挂进 running 表的 Execution 需要它，
-	// ctx 本身不参与（该用例不走 execute）
+	// Only the cancel function is needed here: the Execution manually hung in the
+	// running table requires it; the ctx itself is unused (this test does not run execute)
 	_, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// 手工把执行体挂回 running 表，复刻「defer 摘除晚于终态回写」的窄窗口
+	// Manually hang the execution back in the running table, replicating the narrow
+	// window where "the defer removal happens after the terminal write-back"
 	e.mu.Lock()
 	e.running[wf.ID] = &Execution{Workflow: wf, Steps: wf.GetSteps(),
 		StepState: map[string]*models.StepStatus{}, cancel: cancel}
@@ -614,13 +634,13 @@ func TestListAndGetWorkflow(t *testing.T) {
 	}
 }
 
-// ---------- runScriptOnce 失败变体 ----------
+// ---------- runScriptOnce failure variants ----------
 
 func TestRunScriptOnceResponseFailures(t *testing.T) {
 	e, reg, _ := newTestEngine(t)
 	writeScript(t, e, "a.lua")
 	step := models.WorkflowStep{ID: "s", Script: "a.lua"}
-	step.Script, _ = e.store.Resolve(step.Script) // 模拟 validateSteps 已解析为绝对路径
+	step.Script, _ = e.store.Resolve(step.Script) // simulate validateSteps having resolved the absolute path
 
 	conn := &mockConn{responses: []map[string]any{{"success": false, "message": "agent says no"}}}
 	registerAgent(reg, "a1", conn)
@@ -658,8 +678,9 @@ func TestRunScriptOnceTimesOut(t *testing.T) {
 	}
 }
 
-// TestRunScriptOnceSendsInlineContent 内联下发应携带 content/language（与
-// handlers 单发/批量一致，docs/android-agent-design.md §3.2）。
+// TestRunScriptOnceSendsInlineContent: the inline dispatch must carry
+// content/language (same as the handlers' single/batch send, per
+// docs/android-agent-design.md §3.2).
 func TestRunScriptOnceSendsInlineContent(t *testing.T) {
 	e, reg, _ := newTestEngine(t)
 	writeScript(t, e, "a.lua")
@@ -680,7 +701,8 @@ func TestRunScriptOnceSendsInlineContent(t *testing.T) {
 	if data["content"] != "print('a.lua')" {
 		t.Errorf("content should be inlined file body, got %v", data["content"])
 	}
-	// 脚本版本管理（146）：payload 携带内容指纹，与 handlers 单发/批量同口径
+	// Script versioning (issue 146): the payload carries a content fingerprint,
+	// aligned with the handlers' single/batch send
 	if data["contentSha256"] != scripts.Sha256Of([]byte("print('a.lua')")) {
 		t.Errorf("contentSha256 mismatch, got %v", data["contentSha256"])
 	}
@@ -692,8 +714,10 @@ func TestRunScriptOnceSendsInlineContent(t *testing.T) {
 	}
 }
 
-// TestRunScriptOnceMissingScriptFails server 读不到脚本时步骤直接失败
-// （桌面部署契约是共享文件系统，读不到即 agent 也读不到，早失败更清晰）。
+// TestRunScriptOnceMissingScriptFails: when the server cannot read the script
+// the step fails directly (the desktop deployment contract is a shared
+// filesystem — if the server cannot read it the agent cannot either, so
+// failing early is clearer).
 func TestRunScriptOnceMissingScriptFails(t *testing.T) {
 	e, reg, _ := newTestEngine(t)
 	conn := &mockConn{}
@@ -713,7 +737,7 @@ func TestRunScriptOnceMissingScriptFails(t *testing.T) {
 	}
 }
 
-// ---------- executeStep：超时与重试期间取消 ----------
+// ---------- executeStep: timeout and cancellation during retries ----------
 
 func TestExecuteStepScriptTimesOut(t *testing.T) {
 	e, reg, db := newTestEngine(t)
@@ -763,7 +787,7 @@ func TestExecuteStepCancelledDuringBackoff(t *testing.T) {
 	}
 }
 
-// ---------- 依赖失败 → 下游 skipped ----------
+// ---------- Failed dependency -> downstream skipped ----------
 
 func TestFindReadyStepsSkipsDownstreamOfFailed(t *testing.T) {
 	e, _, db := newTestEngine(t)
@@ -786,7 +810,7 @@ func TestFindReadyStepsSkipsDownstreamOfFailed(t *testing.T) {
 		StepState: map[string]*models.StepStatus{"a": ssA, "b": ssB, "c": ssC},
 	}
 
-	// a 已完成但失败：b 应被标记 skipped，c 就绪
+	// a is done but failed: b should be marked skipped, c ready
 	ready := e.findReadySteps(exec, map[string]bool{"a": true})
 	if len(ready) != 1 || ready[0].ID != "c" {
 		t.Fatalf("expected only c ready, got %+v", ready)
@@ -801,7 +825,8 @@ func TestFindReadyStepsSkipsDownstreamOfFailed(t *testing.T) {
 		t.Errorf("skip should be persisted, got %s", stored.Status)
 	}
 
-	// a 未计入 completed 时：a 因 failed 状态被跳过，b 因依赖未完成不就绪
+	// a not counted as completed: a is skipped due to its failed state, b is not
+	// ready because its dependency is unfinished
 	ssB.Status = "pending"
 	ready = e.findReadySteps(exec, map[string]bool{})
 	if len(ready) != 1 || ready[0].ID != "c" {
@@ -823,7 +848,8 @@ func TestExecuteWaitsAndExitsWhenNoReadySteps(t *testing.T) {
 	db.Create(ssDead)
 	exec := &Execution{Workflow: wf, Steps: wf.GetSteps(), StepState: map[string]*models.StepStatus{"b": ssB, "dead": ssDead}}
 
-	// ghost 依赖永不完成：execute 走“等待再检查”路径；用超时 ctx 退出
+	// The ghost dependency never completes: execute takes the "wait and re-check"
+	// path; exit via a timing-out ctx
 	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
 	defer cancel()
 	done := make(chan struct{})
@@ -837,7 +863,7 @@ func TestExecuteWaitsAndExitsWhenNoReadySteps(t *testing.T) {
 		t.Fatal("execute did not exit on ctx cancellation")
 	}
 
-	// ctx 取消属于提前返回：不写最终状态，步骤保持 pending
+	// A ctx cancellation is an early return: no final status written, step stays pending
 	if ssB.Status != "pending" {
 		t.Errorf("step should remain pending, got %s", ssB.Status)
 	}
@@ -877,7 +903,7 @@ func TestSubmitDependencyFailureWorkflowFails(t *testing.T) {
 	}
 }
 
-// ---------- validateConditionStep 直接单测 ----------
+// ---------- validateConditionStep direct unit tests ----------
 
 func TestValidateConditionStepVariants(t *testing.T) {
 	if err := validateConditionStep(models.WorkflowStep{ID: "s", Type: "condition"}); err == nil {
@@ -900,7 +926,7 @@ func TestValidateConditionStepVariants(t *testing.T) {
 	}
 }
 
-// ---------- executeStep 边界 ----------
+// ---------- executeStep edge cases ----------
 
 func TestExecuteStepMissingStepState(t *testing.T) {
 	e, reg, db := newTestEngine(t)
@@ -922,7 +948,7 @@ func TestExecuteStepDefaultTimeoutAndClampedRetries(t *testing.T) {
 	conn := &mockConn{responses: []map[string]any{{"success": true}}}
 	registerAgent(reg, "a1", conn)
 
-	// 无 TimeoutSeconds → 默认超时；MaxRetries 负数 → 至少 1 次
+	// No TimeoutSeconds -> default timeout; negative MaxRetries -> at least 1 attempt
 	wf := &models.Workflow{Name: "w", Status: "running"}
 	wf.SetSteps([]models.WorkflowStep{{ID: "s1", Script: "a.lua", MaxRetries: -2}})
 	db.Create(wf)
@@ -960,7 +986,7 @@ func TestExecuteStepPreCancelledContext(t *testing.T) {
 	}
 }
 
-// ---------- screenshot：无 agent 与超时 ----------
+// ---------- screenshot: no agent and timeout ----------
 
 func TestExecuteScreenshotStepNoAgent(t *testing.T) {
 	e, _, db := newTestEngine(t)
@@ -998,7 +1024,7 @@ func TestExecuteScreenshotStepTimesOut(t *testing.T) {
 	}
 }
 
-// ---------- Submit 校验错误 ----------
+// ---------- Submit validation errors ----------
 
 func TestSubmitRejectsEmptySteps(t *testing.T) {
 	e, _, _ := newTestEngine(t)
@@ -1021,7 +1047,7 @@ func TestSubmitRejectsInvalidScriptPath(t *testing.T) {
 	}
 }
 
-// ---------- wait / condition 细分 ----------
+// ---------- wait / condition subdivisions ----------
 
 func TestExecuteWaitStepUsesParametersSeconds(t *testing.T) {
 	e, _, db := newTestEngine(t)
@@ -1141,7 +1167,7 @@ func TestExecuteConditionStepCustomMessage(t *testing.T) {
 	}
 }
 
-// ---------- screenshot 步骤失败变体 ----------
+// ---------- screenshot step failure variants ----------
 
 func TestExecuteScreenshotStepCancelled(t *testing.T) {
 	e, reg, db := newTestEngine(t)
@@ -1204,7 +1230,7 @@ func TestExecuteScreenshotStepNilResponse(t *testing.T) {
 
 func TestExecuteScreenshotStepUsesDefaultTimeout(t *testing.T) {
 	e, reg, db := newTestEngine(t)
-	// 未设置 TimeoutSeconds → 默认 30s；此处 agent 成功返回
+	// TimeoutSeconds unset -> default 30s; the agent returns successfully here
 	registerAgent(reg, "a1", &mockConn{responses: []map[string]any{{
 		"success": true,
 		"data":    map[string]any{"image": "img"},
@@ -1225,7 +1251,7 @@ func TestExecuteScreenshotStepUsesDefaultTimeout(t *testing.T) {
 	}
 }
 
-// ---------- 并发提交（覆盖 execute 的并发批次） ----------
+// ---------- Concurrent submission (covering execute's concurrent batches) ----------
 
 func TestSubmitParallelStepsDistribute(t *testing.T) {
 	e, reg, _ := newTestEngine(t)
@@ -1260,7 +1286,7 @@ func TestSubmitParallelStepsDistribute(t *testing.T) {
 	}
 }
 
-// ---------- 辅助 ----------
+// ---------- Helpers ----------
 
 func containsStr(s, sub string) bool {
 	return strings.Contains(s, sub)

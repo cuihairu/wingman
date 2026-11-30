@@ -4,8 +4,9 @@ package main
 
 import "testing"
 
-// signalSelfForShutdown 在 Windows 上跳过：os.Process.Signal(os.Interrupt)
-// 不被 Windows 支持（无进程信号机制），SIGINT 优雅关闭链路仅在 Unix 验证。
+// signalSelfForShutdown skips on Windows: os.Process.Signal(os.Interrupt) is not
+// supported there (no process signal mechanism); the SIGINT graceful shutdown path is
+// verified on Unix only.
 func signalSelfForShutdown(t *testing.T) {
 	t.Helper()
 	t.Skip("process interrupt signal is not supported on Windows")

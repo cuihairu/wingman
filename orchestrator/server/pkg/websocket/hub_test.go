@@ -13,7 +13,8 @@ func makeTestConn(hub *Hub, id string) *Connection {
 	}
 }
 
-// waitFor 持续调用 fn 直到返回 true 或超时，避免测试中硬编码 sleep 造成 flaky。
+// waitFor keeps calling fn until it returns true or the timeout expires, avoiding flaky
+// hardcoded sleeps in tests.
 func waitFor(t *testing.T, timeout time.Duration, fn func() bool) bool {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -113,7 +114,7 @@ func TestHubRooms(t *testing.T) {
 		t.Fatal("in-room conn did not receive roomcast")
 	}
 
-	// outRoom 不应收到
+	// outRoom should not receive it
 	select {
 	case msg := <-outRoom.Send:
 		t.Errorf("out-room conn should not receive, got %+v", msg)

@@ -7,7 +7,7 @@ import (
 	"github.com/cuihaitao/wingman/orchestrator/server/internal/models"
 )
 
-// Execution 步骤状态并发辅助方法的直接单测。
+// Direct unit tests for Execution's concurrent step-state helpers.
 func TestExecutionStepStateHelpers(t *testing.T) {
 	start := time.Unix(1000, 0)
 	exec := &Execution{
@@ -17,7 +17,7 @@ func TestExecutionStepStateHelpers(t *testing.T) {
 		},
 	}
 
-	// StepSnapshot 命中与未命中
+	// StepSnapshot hit and miss
 	snap, ok := exec.StepSnapshot("s1")
 	if !ok || snap.Status != "running" || snap.WorkerID != "w1" {
 		t.Fatalf("unexpected snapshot: %+v ok=%v", snap, ok)
@@ -29,13 +29,13 @@ func TestExecutionStepStateHelpers(t *testing.T) {
 		t.Error("unknown step should not snapshot")
 	}
 
-	// 值拷贝：修改 snapshot 不影响内部状态
+	// Value copy: mutating the snapshot must not affect internal state
 	snap.Status = "hacked"
 	if exec.StepState["s1"].Status == "hacked" {
 		t.Fatal("snapshot must be a copy")
 	}
 
-	// stepStatusIn 命中/未命中/未知步骤
+	// stepStatusIn hit/miss/unknown step
 	if !exec.stepStatusIn("s1", "running", "completed") {
 		t.Error("s1 should match running")
 	}
@@ -54,7 +54,7 @@ func TestExecutionStepStateHelpers(t *testing.T) {
 		t.Error("no pending steps expected")
 	}
 
-	// setStepState 命中/未知步骤（不 panic）
+	// setStepState hit/unknown step (must not panic)
 	exec.setStepState("s2", func(s *models.StepStatus) {
 		s.Status = "completed"
 		s.Message = "done"

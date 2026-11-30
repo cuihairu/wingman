@@ -14,7 +14,7 @@ import (
 
 const wsTestSecret = "0123456789abcdef0123456789abcdef"
 
-// newGinContext 构造仅含 Request/Writer 的最小 gin.Context，供 HandleWebSocket 使用。
+// newGinContext builds a minimal gin.Context holding only Request/Writer, for HandleWebSocket to use.
 func newGinContext(w http.ResponseWriter, req *http.Request) *gin.Context {
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(w)
@@ -22,7 +22,7 @@ func newGinContext(w http.ResponseWriter, req *http.Request) *gin.Context {
 	return c
 }
 
-// ---------- 房间与广播 ----------
+// ---------- Rooms and broadcast ----------
 
 func TestLeaveRoom(t *testing.T) {
 	hub := NewHub()
@@ -51,7 +51,7 @@ func TestLeaveRoom(t *testing.T) {
 		t.Error("empty room should be removed after leave")
 	}
 
-	// 重复 leave / 未知连接不应 panic
+	// Repeated leave / unknown connection must not panic
 	hub.LeaveRoom("c1")
 	hub.LeaveRoom("ghost")
 }
@@ -81,7 +81,7 @@ func TestJoinRoomSwitchesRooms(t *testing.T) {
 		t.Error("new room membership should exist")
 	}
 
-	// 未知连接 join 无效果
+	// Joining an unknown connection has no effect
 	hub.JoinRoom("ghost", "three")
 }
 
@@ -98,7 +98,7 @@ func TestBroadcastToRoomWithFullChannelDoesNotBlock(t *testing.T) {
 	})
 	hub.JoinRoom("c1", "alpha")
 
-	// 排空 Send：容量 16，灌 20 条不应阻塞
+	// Drain Send: capacity 16, flooding 20 messages must not block
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -112,7 +112,7 @@ func TestBroadcastToRoomWithFullChannelDoesNotBlock(t *testing.T) {
 		t.Fatal("BroadcastToRoom blocked on full channel")
 	}
 
-	// 未知房间广播无效果
+	// Broadcasting to an unknown room has no effect
 	hub.BroadcastToRoom("nope", &Message{Type: "x"})
 }
 
@@ -144,7 +144,7 @@ func TestBroadcastDropsStaleConnections(t *testing.T) {
 	go hub.Run()
 
 	healthy := makeTestConn(hub, "healthy")
-	stale := &Connection{ID: "stale", Send: make(chan *Message), Hub: hub} // 无缓冲且无读者
+	stale := &Connection{ID: "stale", Send: make(chan *Message), Hub: hub} // unbuffered with no reader
 	hub.register <- healthy
 	hub.register <- stale
 	waitFor(t, time.Second, func() bool {
@@ -152,7 +152,7 @@ func TestBroadcastDropsStaleConnections(t *testing.T) {
 		defer hub.mu.RUnlock()
 		return len(hub.connections) == 2
 	})
-	hub.JoinRoom("stale", "stale-room") // 房间成员被清理时也应移除
+	hub.JoinRoom("stale", "stale-room") // should also be removed when room members are cleaned up
 
 	hub.BroadcastEvent("ping", nil)
 
@@ -180,7 +180,7 @@ func TestBroadcastDropsStaleConnections(t *testing.T) {
 		t.Error("stale member should be removed from its room")
 	}
 
-	// stale 的 Send 应被关闭
+	// stale's Send should be closed
 	if _, open := <-stale.Send; open {
 		t.Error("stale conn Send should be closed")
 	}
@@ -252,7 +252,7 @@ func TestUpgraderCheckOrigin(t *testing.T) {
 	}
 }
 
-// ---------- HandleWebSocket 端到端 ----------
+// ---------- HandleWebSocket end to end ----------
 
 func setupWSServer(t *testing.T) (*httptest.Server, *Hub) {
 	t.Helper()
@@ -262,7 +262,7 @@ func setupWSServer(t *testing.T) (*httptest.Server, *Hub) {
 
 	r := http.NewServeMux()
 	r.HandleFunc("/ws", func(w http.ResponseWriter, req *http.Request) {
-		// 适配 gin.Context 所需的最小接口：HandleWebSocket 只用 Query/GetHeader/Writer/Request
+		// Minimal interface adaptation for gin.Context: HandleWebSocket only uses Query/GetHeader/Writer/Request
 		fake := newGinContext(w, req)
 		HandleWebSocket(fake, hub)
 	})
@@ -285,7 +285,7 @@ func TestHandleWebSocketRejectsUnauthorized(t *testing.T) {
 	server, hub := setupWSServer(t)
 	_ = hub
 
-	// 无 token → 401（Dial 失败）
+	// No token → 401 (Dial fails)
 	dialer := &websocket.Dialer{HandshakeTimeout: 2 * time.Second}
 	if _, resp, err := dialer.Dial(strings.Replace(server.URL, "http", "ws", 1)+"/ws", nil); err == nil {
 		t.Fatal("dial without token should fail")
@@ -293,7 +293,7 @@ func TestHandleWebSocketRejectsUnauthorized(t *testing.T) {
 		t.Errorf("expected 401, got %d", resp.StatusCode)
 	}
 
-	// 无效 token → 401
+	// Invalid token → 401
 	if _, resp, err := dialer.Dial(strings.Replace(server.URL, "http", "ws", 1)+"/ws?token=garbage", nil); err == nil {
 		t.Fatal("dial with garbage token should fail")
 	} else if resp != nil && resp.StatusCode != http.StatusUnauthorized {
@@ -314,7 +314,7 @@ func TestHandleWebSocketEndToEnd(t *testing.T) {
 	defer conn.Close()
 	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 
-	// 1. 欢迎消息
+	// 1. Welcome message
 	var welcome Message
 	if err := conn.ReadJSON(&welcome); err != nil {
 		t.Fatalf("read welcome: %v", err)
@@ -323,7 +323,7 @@ func TestHandleWebSocketEndToEnd(t *testing.T) {
 		t.Fatalf("expected connected welcome, got %+v", welcome)
 	}
 
-	// 等待注册完成
+	// Wait for registration to complete
 	if !waitFor(t, 2*time.Second, func() bool {
 		hub.mu.RLock()
 		defer hub.mu.RUnlock()
@@ -344,7 +344,7 @@ func TestHandleWebSocketEndToEnd(t *testing.T) {
 		t.Fatal("join_room not processed")
 	}
 
-	// 3. room_message：自己应在房间内收到回声
+	// 3. room_message: the sender should receive its own echo in the room
 	if err := conn.WriteJSON(map[string]any{"type": "room_message", "roomId": "room1", "data": "hi"}); err != nil {
 		t.Fatalf("write room_message: %v", err)
 	}
@@ -357,7 +357,7 @@ func TestHandleWebSocketEndToEnd(t *testing.T) {
 		t.Errorf("unexpected room echo: %+v", roomMsg)
 	}
 
-	// 4. 服务器广播（BroadcastEvent → writePump）
+	// 4. Server broadcast (BroadcastEvent → writePump)
 	hub.BroadcastEvent("agent", map[string]any{"x": 1})
 	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	var broadcast Message
@@ -368,27 +368,27 @@ func TestHandleWebSocketEndToEnd(t *testing.T) {
 		t.Errorf("expected agent broadcast, got %+v", broadcast)
 	}
 
-	// 5. pong 控制帧 → SetPongHandler 回调
+	// 5. pong control frame → SetPongHandler callback
 	if err := conn.WriteControl(websocket.PongMessage, nil, time.Now().Add(time.Second)); err != nil {
 		t.Fatalf("write pong control frame: %v", err)
 	}
 
-	// 6. 应用层 pong 消息
+	// 6. Application-level pong message
 	if err := conn.WriteJSON(map[string]any{"type": "pong"}); err != nil {
 		t.Fatalf("write pong: %v", err)
 	}
 
-	// 7. 非法 JSON：连接应保持（仅记录错误）
+	// 7. Invalid JSON: the connection should stay up (error only logged)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte("{invalid")); err != nil {
 		t.Fatalf("write invalid json: %v", err)
 	}
 
-	// 8. 未知消息类型：忽略
+	// 8. Unknown message type: ignored
 	if err := conn.WriteJSON(map[string]any{"type": "mystery"}); err != nil {
 		t.Fatalf("write unknown type: %v", err)
 	}
 
-	// 9. 服务器广播（BroadcastEvent → writePump），含不可序列化数据 → writePump 容错
+	// 9. Server broadcast (BroadcastEvent → writePump) with unserializable data → writePump tolerates it
 	hub.BroadcastEvent("agent", map[string]any{"x": 2})
 	hub.BroadcastEvent("unserializable", map[string]any{"ch": make(chan int)})
 	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
@@ -413,7 +413,8 @@ func TestHandleWebSocketEndToEnd(t *testing.T) {
 		t.Fatal("leave_room not processed")
 	}
 
-	// 11. 强制写失败：关闭服务端底层连接后广播 → writePump WriteMessage 出错退出
+	// 11. Forced write failure: broadcast after closing the server-side underlying conn
+	// → writePump exits on a WriteMessage error
 	hub.mu.RLock()
 	var serverConn *Connection
 	for _, c := range hub.connections {
@@ -426,7 +427,8 @@ func TestHandleWebSocketEndToEnd(t *testing.T) {
 	serverConn.Conn.Close()
 	hub.BroadcastEvent("post-mortem", nil)
 
-	// 12. 客户端异常断开（无关闭帧）→ readPump 走 abnormal closure 分支 + unregister
+	// 12. Client drops abnormally (no close frame) → readPump takes the abnormal closure
+	// branch + unregister
 	conn.UnderlyingConn().Close()
 	if !waitFor(t, 2*time.Second, func() bool {
 		hub.mu.RLock()
@@ -442,7 +444,7 @@ func TestHandleWebSocketInvalidTokenReturns401(t *testing.T) {
 	hub := NewHub()
 	go hub.Run()
 
-	// 直接调用：token 存在但非法 → 401（在 upgrade 之前返回）
+	// Direct call: token present but invalid → 401 (returned before upgrade)
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/ws?token=garbage", nil)
 	HandleWebSocket(newGinContext(w, req), hub)
@@ -450,7 +452,7 @@ func TestHandleWebSocketInvalidTokenReturns401(t *testing.T) {
 		t.Fatalf("expected 401, got %d %s", w.Code, w.Body.String())
 	}
 
-	// Authorization 头里的非法 token 同样 401
+	// Invalid token in the Authorization header is likewise 401
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest("GET", "/ws", nil)
 	req.Header.Set("Authorization", "Bearer not-a-jwt")
@@ -470,7 +472,7 @@ func TestHandleWebSocketUpgradeFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// httptest.ResponseRecorder 未实现 http.Hijacker → Upgrade 失败（记录日志并返回）
+	// httptest.ResponseRecorder does not implement http.Hijacker → Upgrade fails (logged and returns)
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/ws?token="+token, nil)
 	HandleWebSocket(newGinContext(w, req), hub)
@@ -508,13 +510,15 @@ func TestWritePumpPingAndWriteError(t *testing.T) {
 		t.Fatalf("welcome: %v", err)
 	}
 
-	// dead 客户端发送“非常规关闭码”的 close 帧后断开 → 服务端记录 unexpected close
+	// dead client sends a close frame with a "non-standard close code" and disconnects
+	// → server logs an unexpected close
 	dead.WriteControl(websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "bye"),
 		time.Now().Add(time.Second))
 	dead.Close()
 
-	// alive 客户端持续读取（控制帧仅在读取期间被分发），用 PingHandler 观察 ping
+	// alive client keeps reading (control frames are only dispatched during reads);
+	// observe pings via the PingHandler
 	pingCh := make(chan struct{}, 8)
 	alive.SetPingHandler(func(string) error {
 		pingCh <- struct{}{}
@@ -533,7 +537,7 @@ func TestWritePumpPingAndWriteError(t *testing.T) {
 		t.Fatal("expected ping control frame within window")
 	}
 
-	// 等待 dead 连接被注销
+	// Wait for the dead connection to be unregistered
 	if !waitFor(t, 2*time.Second, func() bool {
 		hub.mu.RLock()
 		defer hub.mu.RUnlock()
@@ -545,7 +549,7 @@ func TestWritePumpPingAndWriteError(t *testing.T) {
 
 func TestWritePumpWriteErrorOnClosedConn(t *testing.T) {
 	orig := pingInterval
-	pingInterval = 30 * time.Second // 避免 ping 干扰
+	pingInterval = 30 * time.Second // keep pings from interfering
 	defer func() { pingInterval = orig }()
 
 	server, hub := setupWSServer(t)
@@ -570,8 +574,9 @@ func TestWritePumpWriteErrorOnClosedConn(t *testing.T) {
 		t.Fatal("connection not registered")
 	}
 
-	// 先从 hub 摘除（Run 不再 close(Send)），再关闭底层连接并推送消息：
-	// writePump 收到消息后在已关闭的 conn 上 WriteMessage 失败退出。
+	// Remove the connection from the hub first (Run no longer closes Send), then close the
+	// underlying conn and push a message: writePump receives the message, WriteMessage fails
+	// on the closed conn, and it exits.
 	serverConn := takeServerConn(t, hub)
 	if serverConn == nil {
 		t.Fatal("no server connection found")
@@ -583,12 +588,14 @@ func TestWritePumpWriteErrorOnClosedConn(t *testing.T) {
 		t.Fatal("expected Send to accept message")
 	}
 
-	// 等待 writePump 消费（发送方无回执，等待底层关闭完成即可）
+	// Wait for writePump to consume (the sender gets no ack; waiting for the underlying
+	// close to complete is enough)
 	time.Sleep(100 * time.Millisecond)
 	conn.Close()
 }
 
-// takeServerConn 从 hub 中取出（并摘除）当前连接，避免 Run 后续 close(Send) 干扰。
+// takeServerConn takes (and removes) the current connection from the hub, avoiding later
+// interference from Run closing Send.
 func takeServerConn(t *testing.T, hub *Hub) *Connection {
 	t.Helper()
 	hub.mu.Lock()
@@ -628,7 +635,7 @@ func TestWritePumpCloseFrameOnClosedSend(t *testing.T) {
 		t.Fatal("no server connection found")
 	}
 
-	// 关闭 Send → writePump 通过 !ok 分支向健康的客户端发送 close 帧
+	// Close Send → writePump takes the !ok branch and sends a close frame to the healthy client
 	close(serverConn.Send)
 
 	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
@@ -675,14 +682,15 @@ func TestWritePumpPingWriteError(t *testing.T) {
 		t.Fatal("connection not registered")
 	}
 
-	// 先从 hub 摘除（Run 不再 close(Send)，writePump 只能经 ping 写失败退出）
+	// Remove the connection from the hub first (Run no longer closes Send; writePump can
+	// only exit via a failed ping write)
 	serverConn := takeServerConn(t, hub)
 	if serverConn == nil {
 		t.Fatal("no server connection found")
 	}
 	serverConn.Conn.Close()
 
-	// 客户端随后断开；等待一小段确保 ping tick 已触发
+	// The client then disconnects; wait briefly to ensure the ping tick has fired
 	time.Sleep(150 * time.Millisecond)
 	conn.Close()
 }

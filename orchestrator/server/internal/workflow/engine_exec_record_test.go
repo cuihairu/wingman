@@ -9,7 +9,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// waitWorkflowDone 轮询等待工作流到达终态。
+// waitWorkflowDone polls until the workflow reaches a terminal state.
 func waitWorkflowDone(t *testing.T, db *gorm.DB, wfID uint, want string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -28,8 +28,9 @@ func waitWorkflowDone(t *testing.T, db *gorm.DB, wfID uint, want string) {
 	}
 }
 
-// script 步骤每轮下发落一条 Execution（ADR: Execution as the Platform Core
-// Object）：成功行带 WorkflowID/StepID/AgentID 挂载与起止时间。
+// Each dispatch of a script step writes one Execution row (ADR: Execution as
+// the Platform Core Object): the success row carries WorkflowID/StepID/AgentID
+// attachments and start/finish times.
 func TestWorkflowStepWritesExecutionSuccess(t *testing.T) {
 	e, reg, db := newTestEngine(t)
 	writeScript(t, e, "a.lua")
@@ -57,15 +58,16 @@ func TestWorkflowStepWritesExecutionSuccess(t *testing.T) {
 	if !strings.HasSuffix(ex.ScriptPath, "a.lua") {
 		t.Errorf("scriptPath = %s, want suffix a.lua", ex.ScriptPath)
 	}
-	// finished ≥ started（非严格大于）：mock 下发瞬时完成时两者可能落在
-	// Windows 时钟同一 tick（实测 started==finished 精确相等），断言起点是
-	// 两个字段都已记录且顺序不倒挂。
+	// finished >= started (not strictly greater): an instant mock dispatch can
+	// land both on the same Windows clock tick (started==finished was observed
+	// exactly), so the assertion only requires both fields present and ordered.
 	if ex.StartedAt == nil || ex.FinishedAt == nil || ex.FinishedAt.Before(*ex.StartedAt) {
 		t.Errorf("startedAt/finishedAt not recorded properly: %+v", ex)
 	}
 }
 
-// 重试场景每轮 attempt 各落一条：首轮 failed（带错误文本）、重试轮 succeeded。
+// In the retry scenario each attempt writes one row: the first failed (with
+// error text), the retry succeeded.
 func TestWorkflowStepRetriesWritePerAttemptExecutions(t *testing.T) {
 	e, reg, db := newTestEngine(t)
 	writeScript(t, e, "flaky.lua")
@@ -96,7 +98,8 @@ func TestWorkflowStepRetriesWritePerAttemptExecutions(t *testing.T) {
 	}
 }
 
-// 下发超时 → Execution 落 timeout 终态（errStepTimeout 哨兵驱动）。
+// Dispatch timeout -> Execution lands in the timeout terminal state (driven by
+// the errStepTimeout sentinel).
 func TestWorkflowStepTimeoutWritesTimeoutExecution(t *testing.T) {
 	e, reg, db := newTestEngine(t)
 	writeScript(t, e, "slow.lua")

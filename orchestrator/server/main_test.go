@@ -11,10 +11,11 @@ import (
 	"time"
 )
 
-// run() 走完整装配流程：占住目标 HTTP 端口使 r.Run 绑定失败返回 error，
-// 从而在测试中覆盖配置加载、数据库迁移、RBAC 种子、路由注册等全部装配逻辑。
+// run() goes through the full assembly flow: occupy the target HTTP port so r.Run's bind
+// fails and returns an error, letting the test cover the whole assembly logic — config
+// loading, database migration, RBAC seeding, route registration, and so on.
 func TestRunFullAssemblyPortConflict(t *testing.T) {
-	// 隔离工作目录，避免在仓库内创建 ./data 与 scripts 目录
+	// Isolate the working directory to avoid creating ./data and scripts inside the repo
 	tmp := t.TempDir()
 	oldWD, err := os.Getwd()
 	if err != nil {
@@ -25,7 +26,7 @@ func TestRunFullAssemblyPortConflict(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chdir(oldWD) })
 
-	// 占住一个端口，迫使 r.Run 失败
+	// Occupy a port to force r.Run to fail
 	blocker, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +34,7 @@ func TestRunFullAssemblyPortConflict(t *testing.T) {
 	defer blocker.Close()
 	blockedPort := blocker.Addr().(*net.TCPAddr).Port
 
-	// 随机 TCP 端口给 agent listener，避免与其他测试冲突
+	// Pick a random TCP port for the agent listener to avoid conflicts with other tests
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -65,13 +66,13 @@ func TestRunFullAssemblyPortConflict(t *testing.T) {
 		t.Fatal("run did not return on port conflict")
 	}
 
-	// data 目录应已创建
+	// The data directory should have been created
 	if _, err := os.Stat(filepath.Join(tmp, "data")); err != nil {
 		t.Errorf("data directory should be created: %v", err)
 	}
 }
 
-// 无效配置应快速返回错误（不触发后续装配）。
+// Invalid config should fail fast (no later assembly steps triggered).
 func TestRunInvalidConfig(t *testing.T) {
 	tmp := t.TempDir()
 	oldWD, err := os.Getwd()
@@ -83,7 +84,7 @@ func TestRunInvalidConfig(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chdir(oldWD) })
 
-	t.Setenv("WINGMAN_JWT_SECRET", "short") // < 32 字符 → 配置错误
+	t.Setenv("WINGMAN_JWT_SECRET", "short") // < 32 chars → config error
 	t.Setenv("WINGMAN_DB_PATH", filepath.Join(tmp, "x.db"))
 
 	done := make(chan error, 1)
@@ -98,8 +99,9 @@ func TestRunInvalidConfig(t *testing.T) {
 	}
 }
 
-// 完整启动后发送 SIGINT：run() 应优雅关闭 HTTP/agent listener/数据库并返回 nil。
-// signal.NotifyContext 拦截 SIGINT，不会终止测试进程本身。
+// After a full startup, send SIGINT: run() should gracefully shut down the HTTP server,
+// agent listener, and database, then return nil.
+// signal.NotifyContext intercepts SIGINT, so the test process itself is not terminated.
 func TestRunGracefulShutdownOnSIGINT(t *testing.T) {
 	skipOnWindows(t)
 	tmp := t.TempDir()
@@ -136,13 +138,15 @@ func TestRunGracefulShutdownOnSIGINT(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run() }()
 
-	// 等待 HTTP server 就绪：独立 60s 窗口 + 到点 Fatalf 收口（waitTCPUp，见
-	// main_coverage_test.go）。手写 15s 轮询是 d22abe3 收口的三处同族缺陷之外
-	// 漏改的第四处：-race + 共享机高负载下 server 启动实测可超 30s，15s 窗口
-	// 只会在负载尖峰时把就绪等待误判成失败。
+	// Wait for the HTTP server to become ready: an independent 60s window plus fail-fast
+	// Fatalf at expiry (waitTCPUp, see main_coverage_test.go). The hand-rolled 15s polling
+	// was a fourth instance of the same defect family fixed in d22abe3 that that fix missed:
+	// with -race plus high load on the shared machine, server startup was measured above 30s,
+	// so a 15s window only misjudges the readiness wait as a failure at load peaks.
 	waitTCPUp(t, "http server", "127.0.0.1:"+strconv.Itoa(httpPort), 60*time.Second).Close()
 
-	// 发送 SIGINT 触发优雅关闭（Windows 无进程信号机制，整测试跳过）
+	// Send SIGINT to trigger graceful shutdown (Windows has no process signal mechanism;
+	// the whole test is skipped there)
 	signalSelfForShutdown(t)
 
 	select {
@@ -154,7 +158,7 @@ func TestRunGracefulShutdownOnSIGINT(t *testing.T) {
 		t.Fatal("run did not return after SIGINT")
 	}
 
-	// 关闭后端口应不再接受连接
+	// After shutdown the port should no longer accept connections
 	conn, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(httpPort), 200*time.Millisecond)
 	if err == nil {
 		conn.Close()

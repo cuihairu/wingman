@@ -7,7 +7,8 @@ import (
 	"github.com/cuihaitao/wingman/orchestrator/server/internal/models"
 )
 
-// condition 步骤评估为 false 时应走 failStep 并携带 evaluateCondition 的文案。
+// When a condition step evaluates to false it must go through failStep carrying
+// evaluateCondition's message.
 func TestConditionStepFalseDefaultsMessage(t *testing.T) {
 	engine, _, db := newTestEngine(t)
 

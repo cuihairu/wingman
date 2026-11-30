@@ -4,9 +4,10 @@ import (
 	"testing"
 )
 
-// selectAgent 的负载比较分支依赖 registry.List() 的 map 迭代顺序，
-// 单次执行可能命中不了 "load < bestLoad"。多次迭代确保 candidates[0]
-// 负载更高、后续候选负载更低的排列出现，从而覆盖比较命中分支。
+// selectAgent's load comparison branch depends on the map iteration order of
+// registry.List(); a single run may never hit "load < bestLoad". Iterating many
+// times ensures a permutation where candidates[0] is busier than a later
+// candidate, so the comparison-hit branch is covered.
 func TestSelectAgentLoadComparisonBranch(t *testing.T) {
 	e, reg, _ := newTestEngine(t)
 	registerAgent(reg, "load-a", &mockConn{})
@@ -26,7 +27,7 @@ func TestSelectAgentLoadComparisonBranch(t *testing.T) {
 		}
 	}
 
-	// 清空 inflight，避免影响其他用例
+	// Clear inflight so other cases are not affected
 	e.mu.Lock()
 	e.inflight = map[string]int{}
 	e.mu.Unlock()

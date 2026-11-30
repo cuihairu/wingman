@@ -26,16 +26,16 @@ func TestBuiltinTemplatesNonEmpty(t *testing.T) {
 	}
 }
 
-// 模板应可作为合法工作流提交（DAG 无环、步骤 ID 唯一）。
+// Templates must be submittable as valid workflows (acyclic DAG, unique step IDs).
 func TestBuiltinTemplatesAreValidDAG(t *testing.T) {
-	e, _, _ := newTestEngine(t) // 复用 engine_test.go 的辅助
+	e, _, _ := newTestEngine(t) // reuse the helper from engine_test.go
 
 	for _, tpl := range BuiltinTemplates() {
 		t.Run(tpl.ID, func(t *testing.T) {
 			if err := e.detectCycle(tpl.Steps); err != nil {
 				t.Errorf("template %s has cycle: %v", tpl.ID, err)
 			}
-			// 验证依赖指向存在
+			// Verify each dependency points to an existing step
 			ids := map[string]bool{}
 			for _, s := range tpl.Steps {
 				ids[s.ID] = true

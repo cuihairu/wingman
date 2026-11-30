@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// ---------- 主口令派生（PBKDF2） ----------
+// ---------- Master password derivation (PBKDF2) ----------
 
 func TestVaultDeriveKeyDeterministicAndSalted(t *testing.T) {
 	salt, err := VaultGenerateSalt()
@@ -34,7 +34,7 @@ func TestVaultDeriveKeyDeterministicAndSalted(t *testing.T) {
 	if bytes.Equal(k1, k4) {
 		t.Fatalf("different password must derive different key")
 	}
-	// 轮数参与派生（落库轮数自洽性的前提）
+	// Iteration count participates in derivation (prerequisite for stored-iteration consistency)
 	k5, _ := VaultDeriveKey("master-pass", salt, VaultKDFIterations+1000)
 	if bytes.Equal(k1, k5) {
 		t.Fatalf("different iterations must derive different key")
@@ -53,7 +53,7 @@ func TestVaultDeriveKeyRejectsBadSalt(t *testing.T) {
 	}
 }
 
-// ---------- DEK 包裹 ----------
+// ---------- DEK wrapping ----------
 
 func TestVaultWrapUnwrapRoundtrip(t *testing.T) {
 	dek, _ := VaultGenerateDEK()
@@ -69,7 +69,7 @@ func TestVaultWrapUnwrapRoundtrip(t *testing.T) {
 	if !bytes.Equal(dek, got) {
 		t.Fatalf("roundtrip mismatch")
 	}
-	// 密文形态是 hex（落库列是字符串）
+	// Ciphertext form is hex (the stored column is a string)
 	for _, c := range wrapped {
 		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
 			t.Fatalf("wrapped key should be hex, got %q", wrapped)
@@ -85,9 +85,10 @@ func TestVaultUnwrapWrongPassword(t *testing.T) {
 	if _, err := VaultUnwrapKey(wrongKek, wrapped); !errors.Is(err, ErrVaultWrongPassword) {
 		t.Fatalf("wrong password must map to ErrVaultWrongPassword, got %v", err)
 	}
-	// 篡改密文同样折叠为同一错误（AEAD 防篡改）。
-	// 翻转最后一字节而不是固定替换为 "ff"：若原末尾恰为 0xff，等值替换
-	// 会成为 no-op，GCM 认证通过导致约 1/256 偶发失败（macOS CI 已踩）。
+	// Tampering with the ciphertext folds into the same error (AEAD tamper protection).
+	// Flip the last byte instead of blindly replacing it with "ff": if the original
+	// tail already is 0xff, an equal-value replacement would be a no-op, GCM auth
+	// would pass, and the test would flake ~1/256 of the time (seen on macOS CI).
 	raw, err := hex.DecodeString(wrapped)
 	if err != nil {
 		t.Fatalf("wrapped key must be valid hex, got %v", err)
@@ -102,11 +103,11 @@ func TestVaultUnwrapWrongPassword(t *testing.T) {
 	}
 }
 
-// ---------- 凭据加密 ----------
+// ---------- Credential encryption ----------
 
 func TestVaultEncryptDecryptStringRoundtrip(t *testing.T) {
 	dek, _ := VaultGenerateDEK()
-	secret := "p@ssw0rd-测试-🔐"
+	secret := "p@ssw0rd-测试-🔐" // i18n-keep
 	enc, err := VaultEncryptString(dek, secret)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -118,7 +119,7 @@ func TestVaultEncryptDecryptStringRoundtrip(t *testing.T) {
 	if err != nil || got != secret {
 		t.Fatalf("roundtrip mismatch: %q vs %q (%v)", got, secret, err)
 	}
-	// 换一把 DEK 解不开
+	// A different DEK must not be able to decrypt it
 	other, _ := VaultGenerateDEK()
 	if _, err := VaultDecryptString(other, enc); !errors.Is(err, ErrVaultWrongPassword) {
 		t.Fatalf("wrong DEK must fail auth, got %v", err)

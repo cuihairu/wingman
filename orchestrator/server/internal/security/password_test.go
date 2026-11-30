@@ -25,7 +25,7 @@ func TestHashAndVerifyPassword(t *testing.T) {
 }
 
 func TestHashPasswordRejectsTooLongPassword(t *testing.T) {
-	// bcrypt 拒绝超过 72 字节的密码
+	// bcrypt rejects passwords longer than 72 bytes
 	long := strings.Repeat("a", 73)
 	if _, err := HashPassword(long); err == nil {
 		t.Fatal("expected error for >72 byte password")
@@ -39,7 +39,7 @@ func TestGetBcryptCost(t *testing.T) {
 }
 
 func TestValidatePasswordStrength(t *testing.T) {
-	// 规则：长度 ≥8 且至少命中 大写/小写/数字/特殊字符 中的 3 类
+	// Rule: length >= 8 and at least 3 of upper/lower/digit/special character classes
 	cases := []struct {
 		name     string
 		password string

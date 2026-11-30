@@ -4,5 +4,5 @@ package main
 
 import "testing"
 
-// skipOnWindows 在非 Windows 平台上为 no-op。
+// skipOnWindows is a no-op on non-Windows platforms.
 func skipOnWindows(_ *testing.T) {}

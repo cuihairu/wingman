@@ -29,9 +29,9 @@ import (
 
 func init() { sql.Register("errCloseDriver", errCloseDriver{}) }
 
-// ---------- run() 失败分支 ----------
+// ---------- run() failure branches ----------
 
-// chdir 到只读目录后 MkdirAll("./data") 应失败并快速返回错误。
+// After chdir into a read-only directory, MkdirAll("./data") should fail and return quickly.
 func TestRunCreateDataDirFailure(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX directory permission bits are not enforced on Windows")
@@ -68,7 +68,7 @@ func TestRunCreateDataDirFailure(t *testing.T) {
 	}
 }
 
-// DBPath 指向目录时 gorm.Open 应失败。
+// gorm.Open should fail when DBPath points to a directory.
 func TestRunDBOpenFailure(t *testing.T) {
 	tmp := t.TempDir()
 	dbDir := filepath.Join(tmp, "db-as-dir")
@@ -99,7 +99,7 @@ func TestRunDBOpenFailure(t *testing.T) {
 	}
 }
 
-// 只读模式打开的既有库：连接成功但 AutoMigrate 写入失败。
+// Existing database opened in read-only mode: connection succeeds but AutoMigrate writes fail.
 func TestRunMigrateFailureOnReadOnlyDB(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("SQLite ?mode=ro does not prevent writes on Windows")
@@ -133,8 +133,8 @@ func TestRunMigrateFailureOnReadOnlyDB(t *testing.T) {
 	}
 }
 
-// agent listener 端口与 HTTP 端口同时被占：listener Start 失败仅记录日志，
-// run() 因 HTTP 绑定失败返回错误。
+// Agent listener port and HTTP port occupied at the same time: the listener Start failure
+// is only logged, while run() returns an error because the HTTP bind fails.
 func TestRunFrameListenerPortConflict(t *testing.T) {
 	tmp := t.TempDir()
 	oldWD, err := os.Getwd()
@@ -172,14 +172,15 @@ func TestRunFrameListenerPortConflict(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("run did not return on port conflict")
 	}
-	// 给 listener goroutine 时间执行并记录 Start 失败日志（覆盖该分支）
+	// Give the listener goroutine time to run and log the Start failure (covers that branch)
 	time.Sleep(300 * time.Millisecond)
 }
 
 // ---------- shutdownComponents ----------
 
-// errCloseDriver 的连接 Close 恒返回错误：使 database/sql 的 DB.Close
-// 汇总连接级错误并返回非 nil，覆盖 shutdownComponents 的错误日志分支。
+// errCloseDriver's connections always return an error from Close: this makes database/sql's
+// DB.Close aggregate connection-level errors and return non-nil, covering the error log
+// branch of shutdownComponents.
 type errCloseDriver struct{}
 
 type errCloseConn struct{}
@@ -206,11 +207,12 @@ func (r *errCloseRows) Next(dest []driver.Value) error {
 		return io.EOF
 	}
 	r.served = true
-	dest[0] = "3.40.0" // 喂给 sqlite dialector 的版本探测
+	dest[0] = "3.40.0" // version probe fed to the sqlite dialector
 	return nil
 }
 
-// 二次关闭同一 db：Close 返回错误并记录日志（覆盖错误分支），组件 Stop 幂等安全。
+// Closing the same db twice: Close returns an error and logs it (covers the error branch);
+// component Stop is idempotent and safe.
 func TestShutdownComponentsDBError(t *testing.T) {
 	hub := ws.NewHub()
 	go hub.Run()
@@ -223,11 +225,12 @@ func TestShutdownComponentsDBError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	shutdownComponents(listener, registry, db) // 正常路径
-	shutdownComponents(listener, registry, db) // database/sql Close 幂等返回 nil，不应 panic
+	shutdownComponents(listener, registry, db) // normal path
+	shutdownComponents(listener, registry, db) // database/sql Close is idempotent and returns nil; must not panic
 }
 
-// 连接池持有 Close 报错的连接时，DB.Close 汇总返回该错误 → 覆盖日志分支。
+// When the pool holds a connection whose Close errors, DB.Close aggregates and returns
+// that error → covers the log branch.
 func TestShutdownComponentsCloseError(t *testing.T) {
 	hub := ws.NewHub()
 	go hub.Run()
@@ -238,7 +241,7 @@ func TestShutdownComponentsCloseError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 建立一个真实连接并归还空闲池，使 Close 时需要关闭该连接
+	// Open a real connection and return it to the idle pool so Close has to close it
 	if err := sqlDB.Ping(); err != nil {
 		t.Fatalf("ping errCloseDriver: %v", err)
 	}
@@ -246,7 +249,8 @@ func TestShutdownComponentsCloseError(t *testing.T) {
 		t.Fatal("expected DB.Close to propagate connection close error")
 	}
 
-	// 用同一 driver 再建一个池（前一个已关闭），注入 gorm 供 shutdownComponents 使用
+	// Build another pool with the same driver (the previous one is closed) and inject it
+	// into gorm for shutdownComponents to use
 	sqlDB2, err := sql.Open("errCloseDriver", "dsn-2")
 	if err != nil {
 		t.Fatal(err)
@@ -258,10 +262,10 @@ func TestShutdownComponentsCloseError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open gorm with injected pool: %v", err)
 	}
-	shutdownComponents(listener, registry, db) // Close 返回 err → 覆盖日志分支
+	shutdownComponents(listener, registry, db) // Close returns an err → covers the log branch
 }
 
-// ---------- HTTP 端点与脚本输出回调 ----------
+// ---------- HTTP endpoints and script output callback ----------
 
 var frameEndian = func() binary.ByteOrder {
 	var x uint16 = 0x0102
@@ -271,7 +275,7 @@ var frameEndian = func() binary.ByteOrder {
 	return binary.BigEndian
 }()
 
-// writeAgentFrame 向 orchestrator 的 FrameListener 写一帧 Notify 消息。
+// writeAgentFrame writes one Notify message frame to the orchestrator's FrameListener.
 func writeAgentFrame(t *testing.T, conn net.Conn, payload map[string]any) {
 	t.Helper()
 	body, err := json.Marshal(payload)
@@ -289,12 +293,15 @@ func writeAgentFrame(t *testing.T, conn net.Conn, payload map[string]any) {
 	}
 }
 
-// waitTCPUp 等待 addr 可拨通并返回这条连接，超时窗口每次调用独立起算、到点
-// 直接 Fatal 收口。两个约束都是 TestRunHTTPEndpointsAndScriptOutput 在 2026-09-27
-// 负载下 SIGSEGV 换来的教训：就绪等待把共享 deadline 耗完后，后续拨号循环体
-// 一次都不执行，连 err 都不会赋值（留在循环外的还是旧值 nil），nil conn 一路
-// 漏到 writeAgentFrame 才炸，崩掉的栈完全看不出真根因；而就绪等待自身不收口的
-// 话，server 没起来时后续请求只产生 connection refused 的 Errorf 假信号。
+// waitTCPUp waits until addr is dialable and returns that connection. The timeout window
+// restarts on each call, and hitting it fails fast with Fatal. Both constraints are lessons
+// paid for by a SIGSEGV in TestRunHTTPEndpointsAndScriptOutput under load on 2026-09-27:
+// once the readiness wait drained a shared deadline, the dial loop body never ran even once,
+// err was never assigned (the stale value left outside the loop was still nil), and the nil
+// conn leaked all the way to writeAgentFrame before blowing up, with a crash stack that gave
+// no hint of the real root cause; and if the readiness wait itself did not fail fast, later
+// requests against a server that never came up only produced the false signal of a
+// "connection refused" Errorf.
 func waitTCPUp(t *testing.T, name, addr string, timeout time.Duration) net.Conn {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -305,15 +312,15 @@ func waitTCPUp(t *testing.T, name, addr string, timeout time.Duration) net.Conn 
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatalf("%s %s 在 %s 内未就绪", name, addr, timeout)
+	t.Fatalf("%s %s not ready within %s", name, addr, timeout)
 	return nil
 }
 
-// 完整启动 run() 后：
-//  1. GET / 与 GET /ws（无升级头）覆盖静态路由与 WS 路由 handler；
-//  2. 模拟 runtime 连接并推送 script_output 事件（缺省 level 与显式 level 两个分支），
-//     验证回调把 ExecutionLog 落库；
-//  3. SIGINT 优雅关闭。
+// After a full run() startup:
+//  1. GET / and GET /ws (no upgrade header) cover the static route and the WS route handler;
+//  2. simulate a runtime connecting and push script_output events (default level and explicit
+//     level branches), verifying the callback persists ExecutionLog rows;
+//  3. SIGINT graceful shutdown.
 func TestRunHTTPEndpointsAndScriptOutput(t *testing.T) {
 	skipOnWindows(t)
 	tmp := t.TempDir()
@@ -351,21 +358,23 @@ func TestRunHTTPEndpointsAndScriptOutput(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run() }()
 
-	// 等待 HTTP server 就绪：超时 Fatal 收口，不能带着「可能没起来」的状态往下
-	// 走产生假信号。窗口 60s 只在失败时才耗满——race 构建在 load 60+ 的共享机
-	// 上实测启动要 30s 上下（gin 路由注册到 seed 完成之间被调度饿死），15s 挡不
-	// 住；就绪即返回，绿路径零成本。
+	// Wait for the HTTP server to become ready: on timeout, fail fast with Fatal instead of
+	// pressing on in a "maybe it never started" state that produces false signals. The 60s
+	// window is only fully consumed on failure — race builds on a shared machine at load 60+
+	// were measured to take around 30s to start (scheduling starvation between gin route
+	// registration and seed completion), which 15s cannot cover; it returns as soon as ready,
+	// zero cost on the green path.
 	base := fmt.Sprintf("http://127.0.0.1:%d", httpPort)
 	waitTCPUp(t, "http server", "127.0.0.1:"+strconv.Itoa(httpPort), 60*time.Second).Close()
 
-	// GET / → c.File handler（index.html 缺失返回 404，handler 已执行）
+	// GET / → c.File handler (404 when index.html is missing; the handler has run)
 	if resp, err := http.Get(base + "/"); err != nil {
 		t.Errorf("GET /: %v", err)
 	} else {
 		io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
 	}
-	// GET /ws（无升级头）→ upgrader 拒绝，handler 已执行
+	// GET /ws (no upgrade header) → rejected by the upgrader; the handler has run
 	if resp, err := http.Get(base + "/ws"); err != nil {
 		t.Errorf("GET /ws: %v", err)
 	} else {
@@ -373,7 +382,8 @@ func TestRunHTTPEndpointsAndScriptOutput(t *testing.T) {
 		resp.Body.Close()
 	}
 
-	// 模拟 runtime：连接 FrameListener，注册并推送两条 script_output（覆盖默认/显式 level）
+	// Simulate a runtime: connect to the FrameListener, register, and push two script_output
+	// events (covers default/explicit level)
 	agentAddr := "127.0.0.1:" + strconv.Itoa(agentPort)
 	agentConn := waitTCPUp(t, "frame listener", agentAddr, 15*time.Second)
 	defer agentConn.Close()
@@ -388,15 +398,16 @@ func TestRunHTTPEndpointsAndScriptOutput(t *testing.T) {
 		"data": map[string]any{"scriptId": "cov2", "message": "explicit level", "level": "warn"},
 	})
 
-	// 轮询验证回调已把 ExecutionLog 落库
+	// Poll to verify the callback persisted the ExecutionLog rows
 	reader, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open db for verification: %v", err)
 	}
 	ok := false
-	// 窗口必须是先算好的 deadline：写成 time.Now().Before(time.Now().Add(...))
-	// 恒真，事件一旦不落库就挂到测试全局超时，而不是给出干净的失败信息。
-	// 15s 同样是失败上界：负载峰值下回调落库也排队，5s 挡不住。
+	// The window must be a deadline computed up front: writing time.Now().Before(time.Now().Add(...))
+	// is always true, so an unpersisted event would hang until the test-global timeout instead
+	// of producing a clean failure message. 15s is likewise an upper bound for failure: under
+	// load peaks the callback's DB writes queue too, which 5s cannot cover.
 	dbDeadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(dbDeadline) {
 		var logs []models.ExecutionLog
@@ -411,7 +422,8 @@ func TestRunHTTPEndpointsAndScriptOutput(t *testing.T) {
 		t.Error("script_output events were not persisted with expected levels")
 	}
 
-	// SIGINT 优雅关闭（Windows 上此处 Skip：前述 HTTP/落库断言已执行完毕）
+	// SIGINT graceful shutdown (Skipped on Windows: the HTTP/persistence assertions above
+	// have already run)
 	signalSelfForShutdown(t)
 	select {
 	case err := <-done:

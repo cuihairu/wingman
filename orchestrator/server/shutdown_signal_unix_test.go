@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// signalSelfForShutdown 向本进程发送 SIGINT 触发优雅关闭。
-// 仅 Unix 平台：Windows 不支持向进程投递 os.Interrupt 信号。
+// signalSelfForShutdown sends SIGINT to this process to trigger graceful shutdown.
+// Unix only: Windows does not support delivering an os.Interrupt signal to a process.
 func signalSelfForShutdown(t *testing.T) {
 	t.Helper()
 	proc, err := os.FindProcess(os.Getpid())

@@ -10,9 +10,10 @@ import (
 	"github.com/cuihaitao/wingman/orchestrator/server/internal/models"
 )
 
-// LocalProvider 全生命周期行为面：主口令状态机（setup/unlock/change/lock）、
-// 凭据条目 CRUD、导出与连接取用。哨兵错误逐个钉住——HTTP 层按它们映射
-// 状态码，语义漂移即测试红。
+// LocalProvider full-lifecycle behavior surface: master password state machine
+// (setup/unlock/change/lock), credential entry CRUD, export, and connection
+// lookup. Sentinel errors are pinned one by one — the HTTP layer maps them to
+// status codes, so any semantic drift turns the tests red.
 
 func newLocalProv(t *testing.T) *LocalProvider {
 	t.Helper()
@@ -31,7 +32,7 @@ func TestLocalMasterLifecycle(t *testing.T) {
 	const uid uint = 11
 	const pass = "master-pass-1"
 
-	// 未配置阶段：Unlock / ChangePassword 都按「未配置」拒绝
+	// Pre-setup: Unlock / ChangePassword are both rejected as not-configured
 	if _, err := p.Unlock(uid, pass); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("unlock before setup = %v, want ErrNotConfigured", err)
 	}
@@ -39,7 +40,7 @@ func TestLocalMasterLifecycle(t *testing.T) {
 		t.Fatalf("change before setup = %v, want ErrNotConfigured", err)
 	}
 
-	// 弱口令在配置与换口令两条路上都拦
+	// Weak passwords are blocked on both the setup and change paths
 	if _, err := p.Setup(uid, "short"); !errors.Is(err, ErrWeakMaster) {
 		t.Fatalf("weak setup = %v, want ErrWeakMaster", err)
 	}
@@ -62,7 +63,8 @@ func TestLocalMasterLifecycle(t *testing.T) {
 		t.Fatalf("unlockedUntil should be RFC3339: %q %v", st.UnlockedUntil, err)
 	}
 
-	// 错口令解锁与错当前口令换口令：各自哨兵错误（GCM 认证失败统一折叠）
+	// Wrong password on unlock vs wrong current password on change: each maps to its
+	// own sentinel error (GCM auth failure folds into them)
 	if _, err := p.Unlock(uid, "wrong-pass-x"); !errors.Is(err, ErrWrongMaster) {
 		t.Fatalf("wrong unlock = %v, want ErrWrongMaster", err)
 	}
@@ -73,7 +75,7 @@ func TestLocalMasterLifecycle(t *testing.T) {
 		t.Fatalf("weak new = %v, want ErrWeakMaster", err)
 	}
 
-	// 换口令成功：旧口令立即失效、新口令解锁
+	// Successful change: the old password dies immediately, the new one unlocks
 	if err := p.ChangePassword(uid, pass, "new-pass-99"); err != nil {
 		t.Fatalf("change password: %v", err)
 	}
@@ -84,7 +86,7 @@ func TestLocalMasterLifecycle(t *testing.T) {
 		t.Fatalf("unlock with new pass: %v", err)
 	}
 
-	// Lock 幂等：解锁态删一次 true，再删 false
+	// Lock idempotence: first call on unlocked state returns true, next returns false
 	if !p.Lock(uid) {
 		t.Fatal("lock on unlocked should report was-unlocked")
 	}
@@ -106,7 +108,7 @@ func TestLocalChangePasswordKeepsCredentialsDecryptable(t *testing.T) {
 	if _, _, err := p.Upsert(uid, Entry{AgentID: "a1", Protocol: "ssh", Port: 22, Password: "sekret-pass"}); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
-	// 换口令只重包裹 DEK：已存密文对新口令继续有效
+	// Change only rewraps the DEK: stored ciphertext keeps working under the new password
 	if err := p.ChangePassword(uid, "master-pass-1", "new-pass-99"); err != nil {
 		t.Fatalf("change: %v", err)
 	}
@@ -139,7 +141,7 @@ func TestLocalUpsertSemantics(t *testing.T) {
 		t.Fatalf("setup: %v", err)
 	}
 
-	// 新建条目不给任何秘密字段 → 拒绝
+	// A new entry without any secret field is rejected
 	if _, _, err := p.Upsert(uid, Entry{AgentID: "a1", Protocol: "rdp", Port: 3389, Label: "L"}); !errors.Is(err, ErrNeedSecret) {
 		t.Fatalf("new entry without secret = %v, want ErrNeedSecret", err)
 	}
@@ -157,7 +159,8 @@ func TestLocalUpsertSemantics(t *testing.T) {
 		t.Fatalf("meta round-trip: %+v", meta)
 	}
 
-	// 同元组再存 = 更新；秘密留空保留旧值（「改标签不重输密码」路径）
+	// Storing the same tuple again = update; an empty secret keeps the old value
+	// (the "rename the label without retyping the password" path)
 	meta2, created2, err := p.Upsert(uid, Entry{
 		AgentID: "a1", Protocol: "rdp", Port: 3389, Label: "renamed", Username: "admin2",
 	})
@@ -171,7 +174,7 @@ func TestLocalUpsertSemantics(t *testing.T) {
 		t.Fatalf("empty-secret update must keep old password, got %q %v", pw, err)
 	}
 
-	// 显式给新密码 = 替换
+	// Explicitly providing a password = replace
 	if _, _, err := p.Upsert(uid, Entry{AgentID: "a1", Protocol: "rdp", Port: 3389, Password: "pw-two"}); err != nil {
 		t.Fatalf("replace password: %v", err)
 	}
@@ -179,7 +182,8 @@ func TestLocalUpsertSemantics(t *testing.T) {
 		t.Fatalf("explicit password must replace, got %q %v", pw, err)
 	}
 
-	// 只带私钥的新条目：HasPassword false、HasSecret true，密码位为空
+	// A new entry carrying only a private key: HasPassword false, HasSecret true,
+	// password slot empty
 	meta3, created3, err := p.Upsert(uid, Entry{AgentID: "a2", Protocol: "ssh", Port: 22, PrivateKey: "key-material"})
 	if err != nil || !created3 || meta3.HasPassword || !meta3.HasSecret {
 		t.Fatalf("key-only entry: created=%v meta=%+v err=%v", created3, meta3, err)
@@ -207,7 +211,8 @@ func TestLocalDeleteOwnershipAndMissing(t *testing.T) {
 	if err := p.Delete(21, meta.ID+999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete missing = %v, want ErrNotFound", err)
 	}
-	// 未配置用户的会话本来就不存在 → ErrLocked；非本人条目按不存在处理
+	// An unconfigured user has no session at all -> ErrLocked; entries owned by
+	// another user are treated as missing
 	if _, err := p.Setup(22, "master-pass-1"); err != nil {
 		t.Fatalf("setup user22: %v", err)
 	}
@@ -230,7 +235,8 @@ func TestLocalExportShape(t *testing.T) {
 	const uid uint = 31
 	const pass = "master-pass-1"
 
-	// 无会话 → 先按锁定拒绝；有会话无主记录（白盒构造）→ 未配置
+	// No session -> rejected as locked first; session without a master record
+	// (white-box constructed) -> not configured
 	if _, err := p.Export(uid); !errors.Is(err, ErrLocked) {
 		t.Fatalf("locked export = %v, want ErrLocked", err)
 	}
@@ -263,7 +269,8 @@ func TestLocalExportShape(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339, blob["exportedAt"].(string)); err != nil {
 		t.Fatalf("exportedAt should be RFC3339: %v", err)
 	}
-	// 隐私默认：导出束整体序列化后不得含明文（口令也不得出现在错误里）
+	// Privacy default: the serialized export bundle must not contain plaintext
+	// (the password must not leak into errors either)
 	raw, err := json.Marshal(blob)
 	if err != nil {
 		t.Fatalf("marshal export: %v", err)
@@ -283,11 +290,12 @@ func TestLocalLookupFallbackAndTamper(t *testing.T) {
 		t.Fatalf("upsert: %v", err)
 	}
 
-	// port 0 归一到协议默认；显式同值端口精确命中
+	// port 0 normalizes to the protocol default; an explicit equal-valued port hits exactly
 	if user, pw, _, err := p.Lookup(uid, "a1", "ssh", 0); err != nil || user != "root" || pw != "pw-ssh" {
 		t.Fatalf("normalized lookup: %q %q %v", user, pw, err)
 	}
-	// 非默认端口无条目 → 回退默认端口条目（存取形态差兜底）
+	// No entry for the non-default port -> falls back to the default-port entry
+	// (bridges stored/lookup form differences)
 	if _, pw, _, err := p.Lookup(uid, "a1", "ssh", 2222); err != nil || pw != "pw-ssh" {
 		t.Fatalf("fallback lookup: %q %v", pw, err)
 	}
@@ -298,7 +306,8 @@ func TestLocalLookupFallbackAndTamper(t *testing.T) {
 		t.Fatalf("missing protocol = %v, want ErrNotFound", err)
 	}
 
-	// 库中密文被手改：GCM 认证失败 → ErrDecrypt（口令错误同通道，这里直改库只可能是损坏）
+	// Ciphertext tampered in the DB: GCM auth fails -> ErrDecrypt (wrong passwords
+	// share this channel; a direct DB write here can only mean corruption)
 	var cred models.RemoteCredential
 	if err := p.db.Where("user_id = ?", uid).First(&cred).Error; err != nil {
 		t.Fatalf("load cred: %v", err)

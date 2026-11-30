@@ -10,15 +10,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// newTestDB 构建一个已迁移并完成 RBAC 种子的内存数据库。
-// 接收 testing.TB 以便 Test 与 Benchmark 复用。
+// newTestDB builds an in-memory database with migrations and RBAC seed applied.
+// Accepts testing.TB so both Test and Benchmark can reuse it.
 func newTestDB(tb testing.TB) *gorm.DB {
 	tb.Helper()
 	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s_%d?mode=memory&cache=shared", tb.Name(), rand.Int())), &gorm.Config{})
 	if err != nil {
 		tb.Fatalf("open db: %v", err)
 	}
-	// 单连接串行化，规避 cache=shared 多连接并发的 SQLITE_LOCKED
+	// Single connection for serialization; avoids SQLITE_LOCKED under concurrent
+	// multi-connection use of cache=shared
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
 	}
@@ -33,7 +34,7 @@ func newTestDB(tb testing.TB) *gorm.DB {
 
 func TestSeedIsIdempotent(t *testing.T) {
 	db := newTestDB(t)
-	// 第二次 Seed 不应报错，且不应重复创建角色/权限
+	// A second Seed must not error and must not duplicate roles/permissions
 	if err := Seed(db); err != nil {
 		t.Fatalf("second seed: %v", err)
 	}
@@ -84,7 +85,7 @@ func TestAdminBypass(t *testing.T) {
 		t.Errorf("admin should resolve to wildcard, got %v", codes)
 	}
 
-	// admin 用户对任意权限都放行
+	// Admin users pass any permission check
 	user := models.User{Username: "root", Password: "x", Role: AdminRole, Active: true}
 	if err := db.Create(&user).Error; err != nil {
 		t.Fatalf("create user: %v", err)

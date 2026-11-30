@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// ConnectionCount 应反映 hub 当前活跃连接数（供指标端点采样）。
+// ConnectionCount should reflect the hub's current active connection count (sampled by the metrics endpoint).
 func TestConnectionCountTracksRegistrations(t *testing.T) {
 	hub := NewHub()
 	go hub.Run()

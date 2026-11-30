@@ -22,12 +22,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// envMainChild 标记测试二进制作为 main() 子进程被重执行（见 TestMain）。
+// envMainChild marks the test binary to be re-executed as a main() child process (see TestMain).
 const envMainChild = "WINGMAN_TEST_MAIN_CHILD"
 
-// TestMain 支持子进程模式：设置 envMainChild=1 时直接运行 main() 本体，
-// 用于覆盖 main() 的 log.Fatalf 分支（main 无法在同一进程内测试——
-// Fatalf 会终止测试进程）。普通模式下照常运行测试集。
+// TestMain supports a child-process mode: with envMainChild=1 set, it runs main() itself,
+// used to cover main()'s log.Fatalf branch (main cannot be tested in-process —
+// Fatalf would terminate the test process). Normal mode runs the test suite as usual.
 func TestMain(m *testing.M) {
 	if os.Getenv(envMainChild) == "1" {
 		main()
@@ -36,8 +36,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// findGoCoverDir 从本测试进程的参数中提取 -test.gocoverdir= 指定的覆盖率
-// 输出目录（go test -cover 运行时才有）。子进程写同一目录，覆盖率可合并。
+// findGoCoverDir extracts the coverage output directory given by -test.gocoverdir= from
+// this test process's args (present only under go test -cover). The child process writes
+// to the same directory so coverage can be merged.
 func findGoCoverDir() string {
 	for _, arg := range os.Args {
 		if strings.HasPrefix(arg, "-test.gocoverdir=") {
@@ -47,9 +48,9 @@ func findGoCoverDir() string {
 	return ""
 }
 
-// TestMainFatalsOnRunError 重执行测试二进制直接跑 main()：
-// 无效 JWT secret 使 run() 快速返回配置错误，main() 应 log.Fatalf 以
-// exit code 1 退出且 stderr 含错误前缀（覆盖 main() 的 Fatalf 分支）。
+// TestMainFatalsOnRunError re-executes the test binary to run main() directly:
+// an invalid JWT secret makes run() return a config error quickly, and main() should
+// log.Fatalf with exit code 1 and an error prefix on stderr (covers main()'s Fatalf branch).
 func TestMainFatalsOnRunError(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -58,13 +59,13 @@ func TestMainFatalsOnRunError(t *testing.T) {
 
 	gocoverdir := findGoCoverDir()
 	if gocoverdir == "" {
-		gocoverdir = t.TempDir() // 无 -cover 运行时也安全（hooks 需要非空目录）
+		gocoverdir = t.TempDir() // safe even without -cover (hooks need a non-empty dir)
 	}
 
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(),
 		envMainChild+"=1",
-		"WINGMAN_JWT_SECRET=short", // < 32 字符 → run() 返回 invalid configuration
+		"WINGMAN_JWT_SECRET=short", // < 32 chars → run() returns invalid configuration
 		"GOCOVERDIR="+gocoverdir,
 	)
 	var stderr bytes.Buffer
@@ -86,9 +87,9 @@ func TestMainFatalsOnRunError(t *testing.T) {
 	}
 }
 
-// ---------- waitHTTPServer 各分支 ----------
+// ---------- waitHTTPServer branches ----------
 
-// waitTestComponents 构造 waitHTTPServer 所需的真实组件（listener/registry/db）。
+// waitTestComponents builds the real components waitHTTPServer needs (listener/registry/db).
 func waitTestComponents(t *testing.T) (*agent.FrameListener, *agent.Registry, *gorm.DB) {
 	t.Helper()
 	hub := ws.NewHub()
@@ -103,7 +104,8 @@ func waitTestComponents(t *testing.T) (*agent.FrameListener, *agent.Registry, *g
 	return listener, registry, db
 }
 
-// HTTP 启动失败（errCh 返回错误）：应包装为 "failed to start server" 并清理组件。
+// HTTP startup failure (errCh returns an error): should be wrapped as "failed to start
+// server" with components cleaned up.
 func TestWaitHTTPServerStartError(t *testing.T) {
 	listener, registry, db := waitTestComponents(t)
 
@@ -116,8 +118,8 @@ func TestWaitHTTPServerStartError(t *testing.T) {
 	}
 }
 
-// errCh 返回 nil（对应 srv 返回 ErrServerClosed 被 run() 归一化的语义）：
-// waitHTTPServer 应返回 nil。
+// errCh returns nil (matching the semantics of run() normalizing srv's ErrServerClosed):
+// waitHTTPServer should return nil.
 func TestWaitHTTPServerReturnsNilAfterServerClosed(t *testing.T) {
 	listener, registry, db := waitTestComponents(t)
 
@@ -129,14 +131,14 @@ func TestWaitHTTPServerReturnsNilAfterServerClosed(t *testing.T) {
 	}
 }
 
-// blockingListener 的 Accept 在首个连接前阻塞，Close 解除该阻塞并强制返回
-// 错误：srv.Shutdown 会先关闭 listener 再等待所有 Accept 循环退出
-// （listenerGroup.Wait），因此 Close 必须让 Accept 返回，否则 Shutdown 死锁。
-// Close 的错误会被 Shutdown 收集返回，覆盖 waitHTTPServer 的错误日志分支
-// （错误仅记录，不影响最终返回 nil）。
+// blockingListener's Accept blocks before the first connection; Close unblocks it and
+// forcibly returns an error: srv.Shutdown closes the listener first, then waits for all
+// Accept loops to exit (listenerGroup.Wait), so Close must make Accept return or Shutdown
+// deadlocks. Close's error is collected and returned by Shutdown, covering waitHTTPServer's
+// error log branch (the error is only logged and does not affect the final nil return).
 type blockingListener struct {
-	accepted   chan struct{} // 首次 Accept 调用时关闭
-	closed     chan struct{} // Close 时关闭，解除 Accept 阻塞
+	accepted   chan struct{} // closed on the first Accept call
+	closed     chan struct{} // closed by Close, unblocking Accept
 	acceptOnce sync.Once
 	closeOnce  sync.Once
 }
@@ -160,14 +162,14 @@ func TestWaitHTTPServerShutdownError(t *testing.T) {
 	bl := &blockingListener{accepted: make(chan struct{}), closed: make(chan struct{})}
 	srv := &http.Server{Handler: http.NewServeMux()}
 	go func() { _ = srv.Serve(bl) }()
-	<-bl.accepted // Serve 已注册 listener，Shutdown 才会关闭它
+	<-bl.accepted // Serve has registered the listener, so Shutdown will close it
 
 	ctx, cancel := context.WithCancel(context.Background())
-	errCh := make(chan error, 1) // 不写入：确保 select 只走 ctx.Done 分支
+	errCh := make(chan error, 1) // never written: ensures the select only takes the ctx.Done branch
 
 	done := make(chan error, 1)
 	go func() { done <- waitHTTPServer(ctx, srv, errCh, listener, registry, db) }()
-	time.Sleep(100 * time.Millisecond) // 让 waitHTTPServer 阻塞在 select
+	time.Sleep(100 * time.Millisecond) // let waitHTTPServer block on the select
 	cancel()
 
 	select {
@@ -180,10 +182,11 @@ func TestWaitHTTPServerShutdownError(t *testing.T) {
 	}
 }
 
-// ---------- seedRBAC 失败不阻断启动 ----------
+// ---------- seedRBAC failure does not block startup ----------
 
-// Seed 失败仅记录日志：端口占用场景下 run() 仍应走到 HTTP 绑定并返回
-// "failed to start server"（证明种子失败没有中断装配，覆盖其日志分支）。
+// Seed failure is only logged: in the port-occupied scenario run() should still reach the
+// HTTP bind and return "failed to start server" (proving the seed failure did not interrupt
+// assembly; covers its log branch).
 func TestRunContinuesWhenRBACSeedFails(t *testing.T) {
 	tmp := t.TempDir()
 	oldWD, err := os.Getwd()
