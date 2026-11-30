@@ -34,7 +34,7 @@ protected:
 
 } // namespace
 
-// ========== toLuaObject：ScriptValue → Lua ==========
+// ========== toLuaObject: ScriptValue -> Lua ==========
 
 TEST_F(LuaMarshalTest, NullBecomesNil) {
 	auto obj = toLuaObject(lua_, ScriptValue::null());
@@ -137,7 +137,7 @@ TEST_F(LuaMarshalTest, CxxCallableReturningStringRoundTrips) {
 	EXPECT_EQ(lua_["s"].get<std::string>(), "done");
 }
 
-// ========== toScriptValue：sol::object → ScriptValue ==========
+// ========== toScriptValue: sol::object -> ScriptValue ==========
 
 TEST_F(LuaMarshalTest, InvalidObjectBecomesNull) {
 	sol::object invalid{};  // default-constructed = invalid

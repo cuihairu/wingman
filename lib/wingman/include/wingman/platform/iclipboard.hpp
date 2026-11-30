@@ -67,7 +67,7 @@ public:
 
     /**
      * @brief Get clipboard text
-     * @return Text content，Returns empty string on failure
+     * @return Text content; returns empty string on failure
      */
     virtual std::string getText() = 0;
 
@@ -113,7 +113,7 @@ public:
      * @brief Get clipboard image
      * @param outWidth Output image width
      * @param outHeight Output image height
-     * @return Image data (BGRA format, 32-bit)，Returns empty vector on failure
+     * @return Image data (BGRA format, 32-bit); returns empty vector on failure
      */
     virtual std::vector<uint8_t> getImage(int* outWidth, int* outHeight) = 0;
 
@@ -134,7 +134,7 @@ public:
 
     /**
      * @brief Get clipboard file list
-     * @return File path list，Returns empty vector on failure
+     * @return File path list; returns empty vector on failure
      */
     virtual std::vector<std::string> getFiles() = 0;
 

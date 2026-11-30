@@ -33,7 +33,7 @@ enum class IpcMessageType : uint8_t {
  */
 struct IpcMessage {
     IpcMessageType type;
-    std::string method;       // Method name (e.g. "script.start"）
+    std::string method;       // Method name (e.g. "script.start")
     std::string payload;      // JSON payload
     uint64_t id;             // Message ID (request/response matching)
     uint64_t timestamp;      // Timestamp

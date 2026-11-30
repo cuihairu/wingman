@@ -271,7 +271,7 @@ TEST_F(InboxDownlinkCoverageTest, ConsumeNullAndFloatPayloadVariants) {
     EXPECT_TRUE(call(inbox_, "report", {ScriptValue::fromInt(handle),
                                         ScriptValue::fromString("n1")}).asBool());
 
-    // payload:1.5 → fromFloat（487）
+    // payload:1.5 -> fromFloat (line 487)
     ASSERT_TRUE(push(R"({"type":"inbox.message","msgId":"f1","payload":1.5})"));
     ScriptValue f1;
     ASSERT_TRUE(waitUntil([&] {

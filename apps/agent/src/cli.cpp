@@ -7,7 +7,7 @@
 #include "wingman/runtime/commands/mcp_command.hpp"
 #include "wingman/version.hpp"
 
-#include <cstdlib>  // std::getenv（WINGMAN_PACK_PASSWORD）
+#include <cstdlib>  // std::getenv(WINGMAN_PACK_PASSWORD)
 #include <iostream>
 #include <string_view>
 

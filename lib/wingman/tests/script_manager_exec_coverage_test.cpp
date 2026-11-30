@@ -273,7 +273,7 @@ TEST_F(ScriptManagerExecTest, PauseResumeStopFullChainIsReachable) {
     // callFunction requires running: rejected outright while paused (engine untouched)
     EXPECT_FALSE(mgr_.callFunction("cov_chain", "nosuch"));
 
-    // resume：paused → running
+    // resume: paused -> running
     EXPECT_TRUE(mgr_.resumeScript("cov_chain"));
     EXPECT_EQ(mgr_.getScriptInfo("cov_chain")->state, ScriptState::running);
     EXPECT_FALSE(mgr_.resumeScript("cov_chain")); // duplicate resume rejected
