@@ -1,6 +1,6 @@
 package agent
 
-// AgentStatus Agent 状态
+// AgentStatus is the agent status
 type AgentStatus string
 
 const (
@@ -11,7 +11,7 @@ const (
 	StatusError   AgentStatus = "error"
 )
 
-// ResourceStats 资源统计
+// ResourceStats holds resource statistics
 type ResourceStats struct {
 	CPU     CPUStats     `json:"cpu"`
 	Memory  MemoryStats  `json:"memory"`
@@ -20,28 +20,28 @@ type ResourceStats struct {
 	System  SystemStats  `json:"system"`
 }
 
-// CPUStats CPU 统计
+// CPUStats holds CPU statistics
 type CPUStats struct {
 	Usage float64 `json:"usage"`
 	Cores int     `json:"cores"`
 	Model string  `json:"model"`
 }
 
-// MemoryStats 内存统计
+// MemoryStats holds memory statistics
 type MemoryStats struct {
 	Total     uint64  `json:"total"`
 	Available uint64  `json:"available"`
 	Usage     float64 `json:"usage"`
 }
 
-// DiskStats 磁盘统计
+// DiskStats holds disk statistics
 type DiskStats struct {
 	Total     uint64  `json:"total"`
 	Available uint64  `json:"available"`
 	Usage     float64 `json:"usage"`
 }
 
-// NetworkStats 网络统计
+// NetworkStats holds network statistics
 type NetworkStats struct {
 	Up       uint64 `json:"up"`
 	Down     uint64 `json:"down"`
@@ -49,7 +49,7 @@ type NetworkStats struct {
 	PublicIP string `json:"publicIp"`
 }
 
-// SystemStats 系统信息
+// SystemStats holds system information
 type SystemStats struct {
 	Temperature float64 `json:"temperature"`
 	OS          string  `json:"os"`

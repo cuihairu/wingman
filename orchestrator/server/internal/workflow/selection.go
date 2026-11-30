@@ -8,14 +8,14 @@ import (
 	"github.com/cuihaitao/wingman/orchestrator/server/internal/models"
 )
 
-// reserveAgent 增加 agent 在执行步骤计数
+// reserveAgent increments the agent's in-flight step count
 func (e *Engine) reserveAgent(id string) {
 	e.mu.Lock()
 	e.inflight[id]++
 	e.mu.Unlock()
 }
 
-// releaseAgent 减少 agent 在执行步骤计数
+// releaseAgent decrements the agent's in-flight step count
 func (e *Engine) releaseAgent(id string) {
 	e.mu.Lock()
 	if e.inflight[id] > 0 {
@@ -30,12 +30,17 @@ func (e *Engine) inflightFor(id string) int {
 	return e.inflight[id]
 }
 
-// selectAgent 选择执行步骤的 agent。
-// 显式指定 workers 时，在可用 worker 中选负载最低的；否则在所有在线 agent 中选负载最低的。
-// requires 非空时先按声明要求过滤候选（ADR: Capability System）：platform
-// 归一化（空按 desktop，与 registry.ToJSON 一致）匹配、capabilities 全部命中；
-// 无候选时错误信息列出在线节点与各自缺失项，便于排查。
-// 返回 (conn, agentID)。无可用 agent 时返回错误。
+// selectAgent picks an agent to execute a step.
+// When workers are explicitly specified, it picks the least-loaded one among
+// the available workers; otherwise it picks the least-loaded one among all
+// online agents.
+// When requires is non-empty, candidates are first filtered by the declared
+// requirements (ADR: Capability System): platform normalization (empty means
+// desktop, consistent with registry.ToJSON) must match and all capabilities
+// must hit.
+// When no candidate remains, the error lists the online nodes and what each
+// one is missing, to ease troubleshooting.
+// Returns (conn, agentID). Returns an error when no agent is available.
 func (e *Engine) selectAgent(preferred []string, requires *models.StepRequirements) (agent.AgentConn, string, error) {
 	agents := e.registry.List()
 
@@ -61,7 +66,7 @@ func (e *Engine) selectAgent(preferred []string, requires *models.StepRequiremen
 		return nil, "", e.noCandidateError(preferred, requires, online)
 	}
 
-	// 选负载最低的；并列时取列表顺序靠前的（稳定）
+	// Pick the least-loaded agent; on ties prefer the earlier one in list order (stable)
 	best := candidates[0]
 	bestLoad := e.inflightFor(best.AgentID)
 	for _, a := range candidates[1:] {
@@ -74,9 +79,12 @@ func (e *Engine) selectAgent(preferred []string, requires *models.StepRequiremen
 	return best.Client, best.AgentID, nil
 }
 
-// missingRequirement 描述节点未满足步骤要求的部分（空串 = 满足）。
-// platform 空值视为 desktop（旧版桌面 agent 不上报，见 docs/android-agent-design.md §3.3）；
-// Capabilities 需全部命中（要求自身须来自词汇表，见 capabilities.go 注释）。
+// missingRequirement describes the part of the step requirements the node
+// fails to satisfy (empty string = satisfied).
+// An empty platform is treated as desktop (legacy desktop agents do not report
+// it, see docs/android-agent-design.md §3.3);
+// Capabilities must all hit (the requirements themselves must come from the
+// vocabulary, see the capabilities.go comments).
 func missingRequirement(a *agent.AgentInfo, req *models.StepRequirements) string {
 	missing := make([]string, 0, len(req.Capabilities)+1)
 	if req.Platform != "" {
@@ -102,8 +110,10 @@ func missingRequirement(a *agent.AgentInfo, req *models.StepRequirements) string
 	return strings.Join(missing, ", ")
 }
 
-// noCandidateError 无可用候选时的诊断错误：requires 无要求时保持既有文案
-// （对应测试有断言），有要求时列出在线节点与各自缺失项。
+// noCandidateError builds the diagnostic error for when no candidate is
+// available: when requires has no requirements it keeps the existing message
+// text (asserted by tests), otherwise it lists the online nodes and what each
+// one is missing.
 func (e *Engine) noCandidateError(preferred []string, requires *models.StepRequirements, online []*agent.AgentInfo) error {
 	if requires == nil {
 		if len(preferred) > 0 {

@@ -11,18 +11,18 @@ import (
 	"fmt"
 )
 
-// 保险箱加密原语（models/vault.go 头注释里的结构在此落地）。
-// 纯函数、零状态：解锁驻留与空闲锁回在 handlers/vault.go。
+// Vault encryption primitives (the structure described in models/vault.go's header comment is implemented here).
+// Pure functions, zero state: unlock residency and idle re-locking live in handlers/vault.go.
 
-// VaultKDFIterations PBKDF2-HMAC-SHA256 轮数（OWASP 2023 对该组合的
-// 建议值 600k）。只在解锁时执行一次，解锁延迟可接受。
+// VaultKDFIterations PBKDF2-HMAC-SHA256 iteration count (OWASP 2023
+// recommends 600k for this combination). Run only once at unlock, so the unlock delay is acceptable.
 const VaultKDFIterations = 600_000
 
-// ErrVaultWrongPassword 主口令错误 / 密文被篡改（GCM 认证失败，两者
-// 在 AEAD 下不可区分——这也是刻意的：不给攻击者分辨「盐对不对」的通道）
+// ErrVaultWrongPassword wrong master password / ciphertext tampering (GCM authentication failure; the two
+// are indistinguishable under AEAD — deliberately so: no channel for an attacker to tell whether the salt was right)
 var ErrVaultWrongPassword = errors.New("vault: wrong master password or corrupted data")
 
-// VaultDeriveKey 主口令派生 KEK（PBKDF2-HMAC-SHA256）。
+// VaultDeriveKey derives a KEK from the master password (PBKDF2-HMAC-SHA256).
 func VaultDeriveKey(masterPassword, saltHex string, iterations int) ([]byte, error) {
 	salt, err := hex.DecodeString(saltHex)
 	if err != nil || len(salt) < 16 {
@@ -34,7 +34,7 @@ func VaultDeriveKey(masterPassword, saltHex string, iterations int) ([]byte, err
 	return pbkdf2.Key(sha256.New, masterPassword, salt, iterations, 32)
 }
 
-// VaultGenerateSalt 新 KDF 盐（16 字节 hex）。
+// VaultGenerateSalt generates a new KDF salt (16 bytes, hex).
 func VaultGenerateSalt() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
@@ -43,7 +43,7 @@ func VaultGenerateSalt() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// VaultGenerateDEK 随机 32 字节数据密钥。
+// VaultGenerateDEK generates a random 32-byte data encryption key.
 func VaultGenerateDEK() ([]byte, error) {
 	dek := make([]byte, 32)
 	if _, err := rand.Read(dek); err != nil {
@@ -52,7 +52,7 @@ func VaultGenerateDEK() ([]byte, error) {
 	return dek, nil
 }
 
-// vaultSeal AES-256-GCM 加密 → hex(nonce‖ciphertext)。
+// vaultSeal AES-256-GCM encryption → hex(nonce‖ciphertext).
 func vaultSeal(key []byte, plaintext []byte) (string, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -70,8 +70,8 @@ func vaultSeal(key []byte, plaintext []byte) (string, error) {
 	return hex.EncodeToString(out), nil
 }
 
-// vaultOpen AES-256-GCM 解密 hex(nonce‖ciphertext)。认证失败统一折算为
-// ErrVaultWrongPassword（见该错误注释）。
+// vaultOpen AES-256-GCM decryption of hex(nonce‖ciphertext). Authentication failures are uniformly mapped to
+// ErrVaultWrongPassword (see that error's comment).
 func vaultOpen(key []byte, sealedHex string) ([]byte, error) {
 	raw, err := hex.DecodeString(sealedHex)
 	if err != nil {
@@ -96,22 +96,22 @@ func vaultOpen(key []byte, sealedHex string) ([]byte, error) {
 	return out, nil
 }
 
-// VaultWrapKey 用 KEK 包裹 DEK（落库形态）。
+// VaultWrapKey wraps a DEK with the KEK (the stored form).
 func VaultWrapKey(kek []byte, dek []byte) (string, error) {
 	return vaultSeal(kek, dek)
 }
 
-// VaultUnwrapKey 解开 DEK；主口令错误 → ErrVaultWrongPassword。
+// VaultUnwrapKey unwraps a DEK; wrong master password → ErrVaultWrongPassword.
 func VaultUnwrapKey(kek []byte, wrappedHex string) ([]byte, error) {
 	return vaultOpen(kek, wrappedHex)
 }
 
-// VaultEncryptString 用 DEK 加密一条凭据字符串（落库形态）。
+// VaultEncryptString encrypts a credential string with the DEK (the stored form).
 func VaultEncryptString(dek []byte, plaintext string) (string, error) {
 	return vaultSeal(dek, []byte(plaintext))
 }
 
-// VaultDecryptString 解密一条凭据；失败统一 ErrVaultWrongPassword。
+// VaultDecryptString decrypts a credential; any failure maps to ErrVaultWrongPassword.
 func VaultDecryptString(dek []byte, sealedHex string) (string, error) {
 	out, err := vaultOpen(dek, sealedHex)
 	if err != nil {

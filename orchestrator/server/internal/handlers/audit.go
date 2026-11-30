@@ -30,18 +30,18 @@ func NewAuditHandler(db *gorm.DB) *AuditHandler {
 	return &AuditHandler{db: db}
 }
 
-// HandleList 审计事件列表
-// @Summary      审计事件列表
-// @Description  分页查询审计日志，支持按操作者/事件类型/时间范围过滤
+// HandleList lists audit events
+// @Summary      List audit events
+// @Description  Paginated audit log query with actor/event-kind/time-range filters
 // @Tags         audit
 // @Produce      json
 // @Security     BearerAuth
-// @Param        page   query  int     false  "页码"                 default(1)
-// @Param        size   query  int     false  "每页条数（最大 200）"  default(20)
-// @Param        actor  query  string  false  "操作者过滤"
-// @Param        kinds  query  string  false  "事件类型（CSV，如 user.create,login）"
-// @Param        start  query  string  false  "起始时间（RFC3339）"
-// @Param        end    query  string  false  "结束时间（RFC3339）"
+// @Param        page   query  int     false  "Page number"          default(1)
+// @Param        size   query  int     false  "Page size (max 200)"  default(20)
+// @Param        actor  query  string  false  "Actor filter"
+// @Param        kinds  query  string  false  "Event kinds (CSV, e.g. user.create,login)"
+// @Param        start  query  string  false  "Start time (RFC3339)"
+// @Param        end    query  string  false  "End time (RFC3339)"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      401  {object}  ErrorResponse
 // @Failure      500  {object}  ErrorResponse

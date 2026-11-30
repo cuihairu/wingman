@@ -11,10 +11,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// AgentTokenHandler per-agent 注册 token 管理面（A3-P2，
-// docs/agent-token-auth-design.md §6.2）：签发/吊销/列表 + 审计落库。
-// 校验点在 agent.FrameListener（双源并存，env 白名单兜底），本 handler
-// 只管 token 生命周期。
+// AgentTokenHandler per-agent registration token management (A3-P2,
+// docs/agent-token-auth-design.md §6.2): issue/revoke/list plus audit logging.
+// Verification point is agent.FrameListener (dual-source coexistence, env
+// whitelist fallback); this handler only manages the token lifecycle.
 type AgentTokenHandler struct {
 	store *agent.TokenStore
 	db    *gorm.DB
@@ -24,9 +24,9 @@ func NewAgentTokenHandler(store *agent.TokenStore, db *gorm.DB) *AgentTokenHandl
 	return &AgentTokenHandler{store: store, db: db}
 }
 
-// HandleList 注册 token 列表
-// @Summary      注册 token 列表
-// @Description  返回全部 agent 注册 token（只含前缀，不含哈希与明文）
+// HandleList registration token list
+// @Summary      Registration token list
+// @Description  Returns all agent registration tokens (prefix only, no hashes or plaintext)
 // @Tags         agent-tokens
 // @Produce      json
 // @Security     BearerAuth
@@ -48,9 +48,9 @@ func (h *AgentTokenHandler) HandleList(c *gin.Context) {
 	})
 }
 
-// HandleCreate 签发注册 token
-// @Summary      签发注册 token
-// @Description  生成新 token；明文只在本次响应返回一次，库内仅存哈希。agentId 非空时与该 agent 绑定
+// HandleCreate issue a registration token
+// @Summary      Issue a registration token
+// @Description  Generates a new token; the plaintext is returned only once in this response, only the hash is stored. When agentId is non-empty the token is bound to that agent
 // @Tags         agent-tokens
 // @Accept       json
 // @Produce      json
@@ -98,7 +98,7 @@ func (h *AgentTokenHandler) HandleCreate(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		// 明文只出现这一次；关掉页面即不可再取（轮换=重新签发）
+		// The plaintext appears only this once; closing the page makes it unrecoverable (rotation means reissuing)
 		"data": gin.H{
 			"token":  plain,
 			"record": rec,
@@ -106,9 +106,9 @@ func (h *AgentTokenHandler) HandleCreate(c *gin.Context) {
 	})
 }
 
-// HandleRevoke 吊销注册 token
-// @Summary      吊销注册 token
-// @Description  吊销后该 token 立即失效（已吊销返回 success:true 幂等）
+// HandleRevoke revoke a registration token
+// @Summary      Revoke a registration token
+// @Description  The token becomes invalid immediately after revocation (already-revoked tokens return success:true, idempotent)
 // @Tags         agent-tokens
 // @Produce      json
 // @Security     BearerAuth

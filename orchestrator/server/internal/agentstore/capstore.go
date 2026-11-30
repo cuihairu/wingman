@@ -9,27 +9,30 @@ import (
 	"gorm.io/gorm"
 )
 
-// agentCapabilityStore models.Agent.Capabilities 列（JSON 文本）的读写实现。
-// Registry 经 agent.CapabilityStore 接口使用，避免 Registry 直接依赖 gorm
-// （与 tagstore.go 的 TagStore 同构，DB IO 一律在锁外）。
+// agentCapabilityStore implements read/write access to the
+// models.Agent.Capabilities column (JSON text). The Registry uses it via the
+// agent.CapabilityStore interface to avoid depending on gorm directly
+// (isomorphic with the TagStore in tagstore.go; all DB IO runs outside
+// locks).
 type agentCapabilityStore struct {
 	db *gorm.DB
 }
 
-// NewAgentCapabilityStore 构造基于 models.Agent 表的能力集持久化后端。
-// CapabilityStore 接口不含 hostname/ip，建行时留空（注册流程由 TagStore
-// 顺带补全元数据）。
+// NewAgentCapabilityStore builds a capability-set persistence backend on top
+// of the models.Agent table. The CapabilityStore interface has no hostname/ip,
+// so rows are created with them empty (the registration flow fills in the
+// metadata along the way via TagStore).
 func NewAgentCapabilityStore(db *gorm.DB) agent.CapabilityStore {
 	return agentCapabilityStore{db: db}
 }
 
-// LoadCapabilities 读取持久化能力集；无记录或解析失败返回 (nil, false)。
+// LoadCapabilities reads the persisted capability set; returns (nil, false) when there is no record or parsing fails.
 func (s agentCapabilityStore) LoadCapabilities(agentID string) ([]string, bool) {
 	if s.db == nil {
 		return nil, false
 	}
 	var rec models.Agent
-	// Find 不产生 ErrRecordNotFound，以主键是否为零判断命中
+	// Find does not produce ErrRecordNotFound; a hit is decided by whether the primary key is zero
 	s.db.Select("id", "capabilities").Where("agent_id = ?", agentID).Limit(1).Find(&rec)
 	if rec.ID == 0 || rec.Capabilities == "" {
 		return nil, false
@@ -42,8 +45,9 @@ func (s agentCapabilityStore) LoadCapabilities(agentID string) ([]string, bool) 
 	return caps, true
 }
 
-// SaveCapabilities 持久化能力集：无记录则建行，有则更新。
-// 空集持久化为 "[]"，保证清除语义可 roundtrip。
+// SaveCapabilities persists the capability set: creates a row when absent,
+// updates when present.
+// An empty set is persisted as "[]" so the clear semantics round-trips.
 func (s agentCapabilityStore) SaveCapabilities(agentID string, caps []string) error {
 	if s.db == nil {
 		return nil
@@ -51,7 +55,7 @@ func (s agentCapabilityStore) SaveCapabilities(agentID string, caps []string) er
 	if caps == nil {
 		caps = []string{}
 	}
-	// []string 的 MarshalJSON 恒成功
+	// MarshalJSON on []string always succeeds
 	payload, _ := json.Marshal(caps)
 
 	var rec models.Agent

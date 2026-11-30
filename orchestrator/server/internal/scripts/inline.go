@@ -10,16 +10,21 @@ import (
 	"strings"
 )
 
-// MaxInlineScriptSize run_script 内联下发脚本内容的大小上限。
-// 帧协议上限 16MB，这里留足余量；超大脚本应拆分或走 asset 分发（A4）。
+// MaxInlineScriptSize is the size cap for script content delivered inline
+// via run_script. The frame protocol caps at 16MB, so this leaves ample
+// headroom; oversized scripts should be split or delivered via asset
+// distribution (A4).
 const MaxInlineScriptSize = 1 << 20
 
-// ErrScriptTooLarge 脚本内容超过 MaxInlineScriptSize。
+// ErrScriptTooLarge means the script content exceeds MaxInlineScriptSize.
 var ErrScriptTooLarge = errors.New("script too large")
 
-// ReadInline 读取脚本内容供内联下发（Android 等无服务器文件系统的 agent
-// 依赖 content 字段；桌面 runtime 忽略 content 继续用 path，向后兼容）。
-// 见 docs/android-agent-design.md §3.2。超过上限返回 ErrScriptTooLarge。
+// ReadInline reads script content for inline delivery (agents without a
+// server-side filesystem, such as Android, depend on the content field;
+// desktop runtimes ignore content and keep using path, for backward
+// compatibility).
+// See docs/android-agent-design.md §3.2. Returns ErrScriptTooLarge when over
+// the cap.
 func ReadInline(path string) ([]byte, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -32,16 +37,19 @@ func ReadInline(path string) ([]byte, error) {
 	return content, nil
 }
 
-// Sha256Of 脚本内容版本指纹（十六进制小写）。run_script 下发 payload 携带
-// contentSha256，Execution 记录落 scriptSha256——内容即版本：内容变化即
-// 版本变化，两侧可对账（脚本版本管理，development-todo 146）。
+// Sha256Of is the version fingerprint of script content (lowercase hex).
+// The run_script delivery payload carries contentSha256 and the Execution
+// record stores scriptSha256 — content is the version: a content change is a
+// version change, and both sides can be reconciled (script version
+// management, development-todo 146).
 func Sha256Of(content []byte) string {
 	sum := sha256.Sum256(content)
 	return hex.EncodeToString(sum[:])
 }
 
-// LanguageOf 按扩展名推断脚本语言（Android 端 A1 仅执行 lua；
-// 未知扩展名返回空串，由 agent 侧自行判定）。
+// LanguageOf infers the script language from the file extension (Android A1
+// only executes lua; an unknown extension returns an empty string and the
+// agent side decides on its own).
 func LanguageOf(path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".lua":

@@ -6,7 +6,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// User 用户模型
+// User user model
 type User struct {
 	gorm.Model
 	Username    string     `gorm:"uniqueIndex;not null" json:"username"`
@@ -20,7 +20,7 @@ type User struct {
 	LastLoginAt *time.Time `json:"lastLoginAt"`
 }
 
-// SafeUser 脱敏后的用户视图（不含密码）
+// SafeUser redacted user view (excludes the password)
 type SafeUser struct {
 	ID          uint   `json:"id"`
 	Username    string `json:"username"`
@@ -36,7 +36,7 @@ type SafeUser struct {
 	LastLoginAt string `json:"lastLoginAt"`
 }
 
-// ToSafe 返回脱敏视图
+// ToSafe returns the redacted view
 func (u User) ToSafe() SafeUser {
 	created := ""
 	if !u.CreatedAt.IsZero() {
@@ -70,7 +70,7 @@ func (u User) ToSafe() SafeUser {
 	}
 }
 
-// Script 脚本模型
+// Script script model
 type Script struct {
 	gorm.Model
 	Name        string `gorm:"not null" json:"name"`
@@ -78,18 +78,18 @@ type Script struct {
 	Description string `json:"description"`
 	IsRunning   bool   `gorm:"default:false" json:"is_running"`
 	Status      string `gorm:"default:stopped" json:"status"`
-	// Sha256 当前内容的版本指纹（Sha256Of；创建/保存时更新，列表懒回填）
+	// Sha256 version fingerprint of the current content (Sha256Of; updated on create/save, lazily backfilled in lists)
 	Sha256 string `gorm:"size:64" json:"sha256"`
 }
 
-// Settings 配置模型
+// Settings settings model
 type Settings struct {
 	gorm.Model
 	Key   string `gorm:"uniqueIndex;not null" json:"key"`
 	Value string `gorm:"type:text" json:"value"`
 }
 
-// ExecutionLog 执行日志
+// ExecutionLog execution log
 type ExecutionLog struct {
 	gorm.Model
 	ScriptID string `gorm:"index" json:"script_id"`
@@ -117,9 +117,9 @@ type Message struct {
 	Source    string `json:"source"`
 }
 
-// MessageRead 记录某用户已读某条消息，用于实现 per-user 已读状态。
-// 这样广播消息（recipient='*'）的单行被多个用户共享时，
-// 每个用户的已读状态相互独立，避免污染。
+// MessageRead records that a user has read a message, used to implement per-user read state.
+// This way, when a single broadcast message row (recipient='*') is shared by multiple users,
+// each user's read state remains independent and is not contaminated.
 type MessageRead struct {
 	ID        uint      `gorm:"primaryKey" json:"id"`
 	UserID    uint      `gorm:"index:idx_msgread_user,unique" json:"userId"`
@@ -140,7 +140,7 @@ type Feedback struct {
 	Status   string `gorm:"index;default:open" json:"status"`
 }
 
-// AutoMigrate 自动迁移
+// AutoMigrate runs automatic migrations
 func AutoMigrate(db *gorm.DB) error {
 	return db.AutoMigrate(
 		&User{},

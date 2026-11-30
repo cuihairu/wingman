@@ -1,13 +1,17 @@
 package agent
 
-// Capability System（ADR: Capability System）：
-// - 服务端持有统一能力词汇表；agent.register 上报的能力集经 Registry
-//   内存持有并经 CapabilityStore 持久化（与 Tags 同构，Registry 不依赖 gorm）。
-// - 上报的未知能力仍然存储与展示（registry UI 可标记 unverified），
-//   仅当 workflow 步骤声明 requires 时才做词汇内的匹配判断。
-// - 新增能力词汇需在本表登记后再被 requires 使用。
+// Capability System (ADR: Capability System):
+// - The server holds a unified capability vocabulary; the capability set
+//   reported via agent.register is held in memory by the Registry and
+//   persisted via CapabilityStore (isomorphic with Tags; the Registry does
+//   not depend on gorm).
+// - Reported unknown capabilities are still stored and displayed (the
+//   registry UI can mark them unverified); in-vocabulary matching is only
+//   enforced when a workflow step declares requires.
+// - New capability vocabulary must be registered in this table before it can
+//   be used in requires.
 
-// KnownCapabilities 服务端认可的能力词汇表。
+// KnownCapabilities is the capability vocabulary recognized by the server.
 var KnownCapabilities = map[string]bool{
 	"screen.capture":      true,
 	"screen.stream":       true,
@@ -24,11 +28,13 @@ var KnownCapabilities = map[string]bool{
 	"ml.onnx":             true,
 }
 
-// CapabilityStore 能力集持久化接口（由 DB 层实现，见 agentstore.NewAgentCapabilityStore）。
-// 与 TagStore 同构：Registry 只依赖接口，DB IO 全部在锁外执行。
+// CapabilityStore is the capability-set persistence interface (implemented by
+// the DB layer, see agentstore.NewAgentCapabilityStore).
+// Isomorphic with TagStore: the Registry only depends on the interface, and
+// all DB IO runs outside locks.
 type CapabilityStore interface {
-	// LoadCapabilities 返回持久化的能力集；(nil, false) 表示无记录或解析失败。
+	// LoadCapabilities returns the persisted capability set; (nil, false) means no record or parse failure.
 	LoadCapabilities(agentID string) ([]string, bool)
-	// SaveCapabilities 持久化能力集（无记录则建行，有则更新）。
+	// SaveCapabilities persists the capability set (creates a row when absent, updates when present).
 	SaveCapabilities(agentID string, caps []string) error
 }

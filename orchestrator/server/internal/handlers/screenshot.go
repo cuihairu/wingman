@@ -6,21 +6,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// ScreenshotHandler 截图处理器
+// ScreenshotHandler screenshot handler
 type ScreenshotHandler struct {
 	hub interface {
 		BroadcastEvent(eventType string, data interface{})
 	}
 }
 
-// NewScreenshotHandler 创建截图处理器
+// NewScreenshotHandler creates the screenshot handler
 func NewScreenshotHandler(hub interface {
 	BroadcastEvent(eventType string, data interface{})
 }) *ScreenshotHandler {
 	return &ScreenshotHandler{hub: hub}
 }
 
-// ScreenshotRequest 截图请求
+// ScreenshotRequest screenshot request
 type ScreenshotRequest struct {
 	Image     string `json:"image"`
 	Width     int    `json:"width"`
@@ -28,17 +28,17 @@ type ScreenshotRequest struct {
 	Timestamp int64  `json:"timestamp"`
 }
 
-// 最大截图 base64 大小 (10MiB)
+// Maximum screenshot base64 size (10MiB)
 const maxScreenshotSize = 10 * 1024 * 1024
 
-// HandleScreenshot 处理截图上报
-// @Summary      截图上报并广播
-// @Description  校验 base64 大小（≤ 10MiB）后经 WebSocket 广播给所有 dashboard 客户端
+// HandleScreenshot handles screenshot reporting
+// @Summary      Report a screenshot and broadcast it
+// @Description  Validates the base64 size (<= 10MiB), then broadcasts it over WebSocket to all dashboard clients
 // @Tags         screenshot
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  ScreenshotRequest  true  "截图数据"
+// @Param        request  body  ScreenshotRequest  true  "Screenshot data"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -53,7 +53,7 @@ func (h *ScreenshotHandler) HandleScreenshot(c *gin.Context) {
 		return
 	}
 
-	// 验证必填字段
+	// Validate required fields
 	if req.Image == "" {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
@@ -62,7 +62,7 @@ func (h *ScreenshotHandler) HandleScreenshot(c *gin.Context) {
 		return
 	}
 
-	// 验证图片大小，防止内存压力和 WebSocket 广播风暴
+	// Validate image size to guard against memory pressure and WebSocket broadcast storms
 	if len(req.Image) > maxScreenshotSize {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
@@ -71,7 +71,7 @@ func (h *ScreenshotHandler) HandleScreenshot(c *gin.Context) {
 		return
 	}
 
-	// 通过 WebSocket 广播截图到所有连接的客户端
+	// Broadcast the screenshot over WebSocket to all connected clients
 	h.hub.BroadcastEvent("screenshot", gin.H{
 		"image":     req.Image,
 		"width":     req.Width,

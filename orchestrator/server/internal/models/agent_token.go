@@ -6,26 +6,26 @@ import (
 	"gorm.io/gorm"
 )
 
-// AgentToken per-agent 注册 token（A3-P2 安全演进：token 入 DB，Dashboard
-// 创建/吊销，register 校验 + 审计落库；docs/agent-token-auth-design.md §6.2）。
+// AgentToken per-agent registration token (A3-P2 security evolution: the token moves into the DB,
+// the Dashboard creates/revokes, register validates + audits it to the DB; docs/agent-token-auth-design.md §6.2).
 //
-// 与 P1 环境变量白名单（WINGMAN_AGENT_TOKENS）双源并存：任一命中即放行，
-// 迁移期 env 兜底、清空 env 后即纯 DB 管理面模式（演进只加不改）。
-// 明文 token 只在创建时返回一次，库内仅存 sha256 哈希。
+// It coexists as a second source with the P1 environment-variable whitelist (WINGMAN_AGENT_TOKENS): a hit on either grants access;
+// during migration the env acts as a fallback, and once env is cleared this becomes a pure DB management plane (evolution only adds, never changes).
+// The plaintext token is returned only once at creation; only the sha256 hash is stored in the DB.
 type AgentToken struct {
 	gorm.Model
-	// Label 管理面展示名（如 "pixel-8 真机"），仅人可读，不参与校验。
+	// Label management-plane display name (e.g. "pixel-8 real device"), human-readable only, not used in validation.
 	Label string `gorm:"size:128;not null" json:"label"`
-	// TokenHash sha256 hex（64 字符），uniqueIndex 防重复签发。
+	// TokenHash sha256 hex (64 characters); uniqueIndex prevents duplicate issuance.
 	TokenHash string `gorm:"size:64;uniqueIndex;not null" json:"-"`
-	// Prefix 明文前缀（wt_ + 前 6 字符），列表展示用，不泄露完整 token。
+	// Prefix plaintext prefix (wt_ + first 6 characters), used for list display, does not leak the full token.
 	Prefix string `gorm:"size:12;not null" json:"prefix"`
-	// AgentID 绑定 agentId；空串 = 不限 agent（共享 token）。
+	// AgentID binds an agentId; empty string = any agent (shared token).
 	AgentID string `gorm:"size:128;index;default:''" json:"agentId"`
-	// CreatedBy 创建者（Dashboard 用户名），审计用。
+	// CreatedBy creator (Dashboard username), for auditing.
 	CreatedBy string `gorm:"size:128;not null;default:''" json:"createdBy"`
-	// RevokedAt 吊销时间；nil = 有效。
+	// RevokedAt revocation time; nil = valid.
 	RevokedAt *time.Time `json:"revokedAt,omitempty"`
-	// LastSeenAt 最近一次校验通过时间（register 成功时更新）。
+	// LastSeenAt the time of the most recent successful validation (updated on register success).
 	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
 }

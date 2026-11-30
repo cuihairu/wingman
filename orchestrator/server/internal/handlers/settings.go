@@ -8,19 +8,19 @@ import (
 	"gorm.io/gorm"
 )
 
-// SettingsHandler 配置 handler
+// SettingsHandler settings handler
 type SettingsHandler struct {
 	db *gorm.DB
 }
 
-// NewSettingsHandler 创建配置 handler
+// NewSettingsHandler creates the settings handler
 func NewSettingsHandler(db *gorm.DB) *SettingsHandler {
 	return &SettingsHandler{db: db}
 }
 
-// HandleGetSettings 获取配置
-// @Summary      获取系统配置
-// @Description  返回 DB 配置并填充默认值；需要 settings:view 权限（dashboard 兼容路径 /settings 等价）
+// HandleGetSettings get settings
+// @Summary      Get system settings
+// @Description  Returns DB settings with defaults filled in; requires settings:view permission (the dashboard compatibility path /settings is equivalent)
 // @Tags         settings
 // @Produce      json
 // @Security     BearerAuth
@@ -38,7 +38,7 @@ func (h *SettingsHandler) HandleGetSettings(c *gin.Context) {
 		data[s.Key] = s.Value
 	}
 
-	// 填充默认值
+	// Fill in default values
 	defaults := gin.H{
 		"serverPort": "9527",
 		"logLevel":   "info",
@@ -56,14 +56,14 @@ func (h *SettingsHandler) HandleGetSettings(c *gin.Context) {
 	})
 }
 
-// HandleUpdateSettings 更新配置
-// @Summary      更新系统配置
-// @Description  按 key-value 逐项 upsert；需要 settings:edit 权限（dashboard 兼容路径 /settings 等价）
+// HandleUpdateSettings update settings
+// @Summary      Update system settings
+// @Description  Upserts entries one by one by key-value; requires settings:edit permission (the dashboard compatibility path /settings is equivalent)
 // @Tags         settings
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  object  true  "配置键值对"  example({"logLevel":"debug"})
+// @Param        request  body  object  true  "Settings key-value pairs"  example({"logLevel":"debug"})
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -91,7 +91,7 @@ func (h *SettingsHandler) HandleUpdateSettings(c *gin.Context) {
 }
 
 // Keep legacy functions for backward compatibility
-// HandleGetSettingsLegacy 兼容 v1 路由的静态配置（无 DB）
+// HandleGetSettingsLegacy static settings for the legacy v1 route (no DB)
 func HandleGetSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -104,7 +104,7 @@ func HandleGetSettings(c *gin.Context) {
 	})
 }
 
-// HandleUpdateSettings 兼容 v1 路由的静态更新
+// HandleUpdateSettings static update for the legacy v1 route
 func HandleUpdateSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

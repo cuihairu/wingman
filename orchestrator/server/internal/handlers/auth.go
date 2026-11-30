@@ -13,23 +13,23 @@ import (
 	"gorm.io/gorm"
 )
 
-// AuthHandler 认证处理器
+// AuthHandler authentication handler
 type AuthHandler struct {
 	db *gorm.DB
 }
 
-// NewAuthHandler 创建认证处理器
+// NewAuthHandler creates the authentication handler
 func NewAuthHandler(db *gorm.DB) *AuthHandler {
 	return &AuthHandler{db: db}
 }
 
-// HandleLogin 登录
-// @Summary      用户登录
-// @Description  验证用户名密码，返回 JWT；登录失败按 IP 限流
+// HandleLogin login
+// @Summary      User login
+// @Description  Verifies username and password, returns a JWT; failed logins are rate-limited by IP
 // @Tags         auth
 // @Accept       json
 // @Produce      json
-// @Param        request  body      object  true  "登录凭证"  example({"username":"admin","password":"secret"})
+// @Param        request  body      object  true  "Login credentials"  example({"username":"admin","password":"secret"})
 // @Success      200      {object}  map[string]interface{}
 // @Failure      400      {object}  ErrorResponse
 // @Failure      401      {object}  ErrorResponse
@@ -85,8 +85,8 @@ func (h *AuthHandler) HandleLogin(c *gin.Context) {
 	}
 
 	// Record successful login to reset the rate limit counter.
-	// 中间件按纯 clientIP 计数（封禁的唯一依据），这里必须复位同一个键——
-	// 早先传 ip:username 组合键导致成功登录后封禁计数不清零
+	// The middleware counts by bare clientIP (the sole basis for bans), so the same key must be reset here —
+	// previously passing the ip:username composite key left the ban counter uncleared after a successful login
 	rl.RecordSuccess(clientIP)
 	WriteAuditLog(h.db, user.Username, "login", "auth.login", loginAuditMeta(clientIP, c.GetHeader("User-Agent"), "success"))
 
@@ -124,9 +124,9 @@ func loginAuditMeta(clientIP, userAgent, result string) map[string]any {
 	}
 }
 
-// HandleLogout 登出
-// @Summary      用户登出
-// @Description  无状态 JWT，客户端丢弃令牌即可；需携带有效 Bearer token
+// HandleLogout logout
+// @Summary      User logout
+// @Description  Stateless JWT; the client just discards the token; requires a valid Bearer token
 // @Tags         auth
 // @Produce      json
 // @Security     BearerAuth
@@ -140,7 +140,7 @@ func (h *AuthHandler) HandleLogout(c *gin.Context) {
 	})
 }
 
-// InitAdmin 初始化管理员账户
+// InitAdmin initializes the admin account
 func (h *AuthHandler) InitAdmin() {
 	var count int64
 	h.db.Model(&models.User{}).Count(&count)

@@ -9,24 +9,25 @@ import (
 	"gorm.io/gorm"
 )
 
-// agentTagStore agent.Tags 列（JSON 文本）的读写实现。
-// Registry 经 agent.TagStore 接口使用，避免 Registry 直接依赖 gorm。
+// agentTagStore implements read/write access to the agent.Tags column (JSON
+// text). The Registry uses it via the agent.TagStore interface to avoid
+// depending on gorm directly.
 type agentTagStore struct {
 	db *gorm.DB
 }
 
-// NewAgentTagStore 构造基于 models.Agent 表的标签持久化后端。
+// NewAgentTagStore builds a tag persistence backend on top of the models.Agent table.
 func NewAgentTagStore(db *gorm.DB) agent.TagStore {
 	return agentTagStore{db: db}
 }
 
-// LoadTags 读取持久化标签；无记录或解析失败返回 (nil, false)。
+// LoadTags reads the persisted tags; returns (nil, false) when there is no record or parsing fails.
 func (s agentTagStore) LoadTags(agentID string) ([]string, bool) {
 	if s.db == nil {
 		return nil, false
 	}
 	var rec models.Agent
-	// Find 不产生 ErrRecordNotFound，以主键是否为零判断命中
+	// Find does not produce ErrRecordNotFound; a hit is decided by whether the primary key is zero
 	s.db.Select("id", "tags").Where("agent_id = ?", agentID).Limit(1).Find(&rec)
 	if rec.ID == 0 || rec.Tags == "" {
 		return nil, false
@@ -39,8 +40,9 @@ func (s agentTagStore) LoadTags(agentID string) ([]string, bool) {
 	return tags, true
 }
 
-// SaveTags 持久化标签：无记录则建行（顺带补 hostname/ip 元数据），有则更新。
-// 空标签持久化为 "[]"，保证清除语义可 roundtrip。
+// SaveTags persists tags: creates a row when absent (also filling in the
+// hostname/ip metadata along the way), updates when present.
+// Empty tags are persisted as "[]" so the clear semantics round-trips.
 func (s agentTagStore) SaveTags(agentID, hostname, ip string, tags []string) error {
 	if s.db == nil {
 		return nil
@@ -48,7 +50,7 @@ func (s agentTagStore) SaveTags(agentID, hostname, ip string, tags []string) err
 	if tags == nil {
 		tags = []string{}
 	}
-	// []string 的 MarshalJSON 恒成功，err 不可能非 nil（无自定义类型介入）
+	// MarshalJSON on []string always succeeds; err can never be non-nil (no custom type is involved)
 	payload, _ := json.Marshal(tags)
 
 	var rec models.Agent

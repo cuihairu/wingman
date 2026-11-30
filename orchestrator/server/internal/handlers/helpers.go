@@ -1,7 +1,9 @@
 package handlers
 
-// 跨 handler 文件共享的通用辅助函数。仅收纳被多个域文件使用的函数；
-// 单文件私有的辅助留在各自文件，横切领域函数（如 WriteAuditLog）留在所属域。
+// Common helpers shared across handler files. Only helpers used by multiple
+// domain files are collected here; file-private helpers stay in their own
+// file, and cross-cutting domain functions (e.g. WriteAuditLog) stay in
+// their owning domain.
 
 import (
 	"fmt"
@@ -11,8 +13,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// parsePositiveInt 解析正整数查询参数，空值或非法值回退 fallback。
-// 分页类端点（audit/messages/users 分页）共用。
+// parsePositiveInt parses a positive-integer query parameter; empty or
+// invalid values fall back to fallback. Shared by paginated endpoints
+// (audit/messages/users pagination).
 func parsePositiveInt(value string, fallback int) int {
 	if strings.TrimSpace(value) == "" {
 		return fallback
@@ -25,7 +28,8 @@ func parsePositiveInt(value string, fallback int) int {
 	return result
 }
 
-// actorName 从请求上下文取当前操作者（用户名 + ID），用于审计/操作日志。
+// actorName returns the current actor (username + ID) from the request
+// context, for use in audit/operation logs.
 func actorName(c *gin.Context) (string, uint) {
 	_, username, _ := middleware.GetCurrentUser(c)
 	userID, _ := c.Get("user_id")
@@ -33,7 +37,8 @@ func actorName(c *gin.Context) (string, uint) {
 	return username, id
 }
 
-// isUniqueConstraint 判断数据库错误是否为唯一约束冲突（SQLite / MySQL 两种表述）。
+// isUniqueConstraint reports whether the database error is a unique-constraint
+// violation (covering both the SQLite and MySQL wording).
 func isUniqueConstraint(err error) bool {
 	if err == nil {
 		return false

@@ -90,9 +90,10 @@ func (ac *agentConn) handleTeamJoin(msg map[string]any) {
 
 // handleTeamLeave handles team leave request.
 func (ac *agentConn) handleTeamLeave(msg map[string]any) {
-	// 快照一次并先做 nil 检查：SetTeamManager(nil)（测试/降级场景）下
-	// 下方的 FindMemberByAgent 会空指针；且 readLoop 与 SetTeamManager
-	// 并发，裸读 teamMgr 字段构成数据竞争（race detector 报警）。
+	// Snapshot once and check for nil first: under SetTeamManager(nil)
+	// (tests/degraded scenarios) FindMemberByAgent below would nil-pointer;
+	// and readLoop runs concurrently with SetTeamManager, so a bare read of
+	// the teamMgr field is a data race (the race detector flags it).
 	tm := ac.listener.GetTeamManager()
 	if tm == nil {
 		return
@@ -159,10 +160,12 @@ func (ac *agentConn) handleTeamVoteCast(msg map[string]any) {
 	}
 }
 
-// handleTeamStatusReport 处理成员状态上报，并把状态转发给团队其他成员。
-// 转发以收件箱消息承载（type=team.status_report，payload 保留 teamId/memberId/status
-// 原始字段）：runtime team 模块（team_module.cpp handleServerMessage）未定义独立的
-// status 推送类型，收件箱通道按 messageType 分发给脚本。
+// handleTeamStatusReport handles member status reports and forwards the
+// status to the other team members.
+// Forwarding is carried over an inbox message (type=team.status_report, the
+// payload keeps the original teamId/memberId/status fields): the runtime team
+// module (team_module.cpp handleServerMessage) defines no dedicated status
+// push type, and the inbox channel dispatches to scripts by messageType.
 func (ac *agentConn) handleTeamStatusReport(msg map[string]any) {
 	teamID, _ := msg["teamId"].(string)
 	memberID, _ := msg["memberId"].(string)
@@ -175,14 +178,14 @@ func (ac *agentConn) handleTeamStatusReport(msg map[string]any) {
 		return
 	}
 
-	// 经 memberID -> agentID 映射转发给除上报者外的全部在线/离线成员
+	// Forward via the memberID -> agentID mapping to all online/offline members except the reporter
 	memberAgents, err := tm.GetMemberAgents(teamID)
 	if err != nil {
 		return
 	}
 	for mid, agentID := range memberAgents {
 		if mid == memberID {
-			continue // 跳过上报者自己
+			continue // skip the reporter itself
 		}
 		tm.SendMessageToAgent(agentID, "team.status_report", map[string]any{
 			"type":     "team.status_report",

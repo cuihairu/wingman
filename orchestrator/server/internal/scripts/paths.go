@@ -10,7 +10,7 @@ type Store struct {
 	root string
 }
 
-// filepathRel 以变量形式间接引用 filepath.Rel，便于测试注入失败场景。
+// filepathRel indirection over filepath.Rel as a variable, so tests can inject failure scenarios.
 var filepathRel = filepath.Rel
 
 func NewStore(root string) Store {

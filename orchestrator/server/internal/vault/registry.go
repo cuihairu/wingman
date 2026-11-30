@@ -8,14 +8,17 @@ import (
 	"gorm.io/gorm"
 )
 
-// Factory provider 构造器（Activate 时以配置实例化）。
+// Factory constructs a provider (instantiated with its config on Activate).
 type Factory func(Options) (Provider, error)
 
-// Options provider 构造参数：
-//   - DB server 主库（local 实现落库用；外部 provider 可忽略）；
-//   - Config 该 provider 的配置节（WINGMAN_VAULT_<NAME>_* 环境变量去公共
-//     前缀后的大写键值，如 WINGMAN_VAULT_LOCAL_SESSION_TTL →
-//     LOCAL_SESSION_TTL=30m；解析与校验由实现负责，非法值启动即炸）。
+// Options are the provider construction parameters:
+//   - DB the server primary database (used by the local implementation for
+//     persistence; external providers may ignore it);
+//   - Config this provider's config section (the WINGMAN_VAULT_<NAME>_*
+//     environment variables with the common prefix stripped, as upper-case
+//     key/value pairs, e.g. WINGMAN_VAULT_LOCAL_SESSION_TTL →
+//     LOCAL_SESSION_TTL=30m; parsing and validation are the implementation's
+//     responsibility, and an invalid value fails hard at startup).
 type Options struct {
 	DB     *gorm.DB
 	Config map[string]string
@@ -30,8 +33,10 @@ var (
 	actName string
 )
 
-// Register 注册一个 provider 实现（同名覆盖，后注册者生效；init 期或测试
-// 装配用）。空名/空工厂直接 panic——注册面是编译期装配，不该有运行时分支。
+// Register registers a provider implementation (a same-name registration
+// overwrites it, the later one wins; used during init-time or test assembly).
+// An empty name/factory panics outright — the registration surface is
+// compile-time assembly and must not have runtime branching.
 func Register(name string, factory Factory) {
 	if name == "" || factory == nil {
 		panic("vault: bad provider registration")
@@ -41,8 +46,10 @@ func Register(name string, factory Factory) {
 	registry[name] = factory
 }
 
-// Activate 按配置名实例化并激活 provider（进程级单选）。未知名/构造失败
-// 返回错误（启动装配处应 fatal——配置错误不静默降级）。
+// Activate instantiates and activates a provider by config name (a single
+// process-wide selection). An unknown name / construction failure returns an
+// error (the startup assembly site should fatal — config errors must not
+// degrade silently).
 func Activate(name string, opts Options) error {
 	regMu.RLock()
 	factory := registry[name]
@@ -61,22 +68,24 @@ func Activate(name string, opts Options) error {
 	return nil
 }
 
-// Active 当前激活的 provider；未激活返回 nil（启动未装配或测试未接线）——
-// 调用方面向 nil 显式报错，不悄悄回退到任何默认实现。
+// Active returns the currently active provider; it returns nil when nothing
+// is activated (not assembled at startup, or not wired in tests) — callers
+// must report an explicit error on nil and never silently fall back to any
+// default implementation.
 func Active() Provider {
 	actMu.RLock()
 	defer actMu.RUnlock()
 	return active
 }
 
-// ActiveName 当前激活名（未激活为空串）。
+// ActiveName returns the currently active name (empty string when nothing is activated).
 func ActiveName() string {
 	actMu.RLock()
 	defer actMu.RUnlock()
 	return actName
 }
 
-// Names 已注册 provider 名（排序；启动报错与配置文档用）。
+// Names returns the registered provider names (sorted; used for startup errors and config docs).
 func Names() []string {
 	regMu.RLock()
 	defer regMu.RUnlock()

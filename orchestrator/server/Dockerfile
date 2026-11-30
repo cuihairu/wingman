@@ -3,8 +3,9 @@ FROM golang:1.26-alpine AS builder
 WORKDIR /build
 
 # Install build dependencies (gcc + musl-dev required for CGO / go-sqlite3)
-# 自建 runner 到外部源的 TLS 抖断会让 apk 部分包失败（2026-11-11 部署连败），
-# 重试 3 次 + apk info 校验兜底，照 screenshot Dockerfile 同法
+# TLS flakiness from the self-hosted runner to external sources makes apk fail
+# on some packages (2026-11-11 deploy losing streak); retry 3 times + apk info
+# verification as a fallback, same approach as the screenshot Dockerfile
 RUN for i in 1 2 3; do \
       apk add --no-cache git ca-certificates gcc musl-dev && break; \
       [ "$i" -lt 3 ] && sleep 10; \
@@ -28,9 +29,11 @@ RUN for i in 1 2 3; do \
       [ "$i" -lt 3 ] && sleep 10; \
     done && apk info -e ca-certificates tzdata sqlite-libs
 
-# 非 root 运行账号（uid/gid 10001）。数据卷 wingman-data / wingman-scripts 由
-# 部署腿迁移属主到该 uid（named volume 首次挂载会继承镜像目录属主，仅对
-# 全新卷生效；存量 root 属主卷必须显式 chown，见 deploy-server.yml）。
+# Non-root runtime account (uid/gid 10001). The data volumes wingman-data /
+# wingman-scripts have their ownership migrated to this uid by the deploy leg
+# (a named volume inherits the image directory ownership on first mount, which
+# only applies to brand-new volumes; existing root-owned volumes must be
+# chowned explicitly, see deploy-server.yml).
 RUN addgroup -S -g 10001 wingman \
  && adduser -S -u 10001 -G wingman -h /app -s /sbin/nologin wingman
 

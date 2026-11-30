@@ -791,14 +791,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回全部 agent 注册 token（只含前缀，不含哈希与明文）",
+                "description": "Returns all agent registration tokens (prefix only, no hashes or plaintext)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "agent-tokens"
                 ],
-                "summary": "注册 token 列表",
+                "summary": "Registration token list",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -821,7 +821,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "生成新 token；明文只在本次响应返回一次，库内仅存哈希。agentId 非空时与该 agent 绑定",
+                "description": "Generates a new token; the plaintext is returned only once in this response, only the hash is stored. When agentId is non-empty the token is bound to that agent",
                 "consumes": [
                     "application/json"
                 ],
@@ -831,7 +831,7 @@ const docTemplate = `{
                 "tags": [
                     "agent-tokens"
                 ],
-                "summary": "签发注册 token",
+                "summary": "Issue a registration token",
                 "parameters": [
                     {
                         "description": "{label, agentId?}",
@@ -867,14 +867,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "吊销后该 token 立即失效（已吊销返回 success:true 幂等）",
+                "description": "The token becomes invalid immediately after revocation (already-revoked tokens return success:true, idempotent)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "agent-tokens"
                 ],
-                "summary": "吊销注册 token",
+                "summary": "Revoke a registration token",
                 "parameters": [
                     {
                         "type": "integer",
@@ -908,14 +908,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回所有已注册 agent 的状态、标签与负载数据（不含已断开条目按 registry 当前视图）",
+                "description": "Returns status, tags and load data for all registered agents (excludes disconnected entries per the registry's current view)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "agents"
                 ],
-                "summary": "Agent 列表（状态/标签/负载）",
+                "summary": "Agent list (status/tags/load)",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1102,14 +1102,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回单个 agent 的状态/标签/负载信息",
+                "description": "Returns status/tags/load information for a single agent",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "agents"
                 ],
-                "summary": "Agent 详情",
+                "summary": "Agent details",
                 "parameters": [
                     {
                         "type": "string",
@@ -1149,14 +1149,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "下发 system.shutdown 并将 agent 标记为 offline；需要 agents:manage 权限",
+                "description": "Sends system.shutdown and marks the agent offline; requires agents:manage permission",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "agents"
                 ],
-                "summary": "关闭 Agent",
+                "summary": "Shut down an agent",
                 "parameters": [
                     {
                         "type": "string",
@@ -1208,7 +1208,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "覆盖式更新 agent 标签；需要 agents:manage 权限",
+                "description": "Replaces agent tags wholesale; requires agents:manage permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -1218,7 +1218,7 @@ const docTemplate = `{
                 "tags": [
                     "agents"
                 ],
-                "summary": "设置 Agent 标签",
+                "summary": "Set agent tags",
                 "parameters": [
                     {
                         "type": "string",
@@ -1228,7 +1228,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "标签列表",
+                        "description": "Tag list",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2076,50 +2076,50 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "分页查询审计日志，支持按操作者/事件类型/时间范围过滤",
+                "description": "Paginated audit log query with actor/event-kind/time-range filters",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "audit"
                 ],
-                "summary": "审计事件列表",
+                "summary": "List audit events",
                 "parameters": [
                     {
                         "type": "integer",
                         "default": 1,
-                        "description": "页码",
+                        "description": "Page number",
                         "name": "page",
                         "in": "query"
                     },
                     {
                         "type": "integer",
                         "default": 20,
-                        "description": "每页条数（最大 200）",
+                        "description": "Page size (max 200)",
                         "name": "size",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "操作者过滤",
+                        "description": "Actor filter",
                         "name": "actor",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "事件类型（CSV，如 user.create,login）",
+                        "description": "Event kinds (CSV, e.g. user.create,login)",
                         "name": "kinds",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "起始时间（RFC3339）",
+                        "description": "Start time (RFC3339)",
                         "name": "start",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "结束时间（RFC3339）",
+                        "description": "End time (RFC3339)",
                         "name": "end",
                         "in": "query"
                     }
@@ -2454,7 +2454,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "写入反馈记录，并向提交者与管理员（广播）生成站内消息",
+                "description": "Persists a feedback record and creates in-app messages for the submitter and administrators (broadcast)",
                 "consumes": [
                     "application/json"
                 ],
@@ -2464,10 +2464,10 @@ const docTemplate = `{
                 "tags": [
                     "feedback"
                 ],
-                "summary": "提交反馈/权限申请",
+                "summary": "Submit feedback / permission request",
                 "parameters": [
                     {
-                        "description": "反馈内容",
+                        "description": "Feedback content",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3986,14 +3986,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回 DB 配置并填充默认值；需要 settings:view 权限（dashboard 兼容路径 /settings 等价）",
+                "description": "Returns DB settings with defaults filled in; requires settings:view permission (the dashboard compatibility path /settings is equivalent)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "settings"
                 ],
-                "summary": "获取系统配置",
+                "summary": "Get system settings",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -4022,7 +4022,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按 key-value 逐项 upsert；需要 settings:edit 权限（dashboard 兼容路径 /settings 等价）",
+                "description": "Upserts entries one by one by key-value; requires settings:edit permission (the dashboard compatibility path /settings is equivalent)",
                 "consumes": [
                     "application/json"
                 ],
@@ -4032,10 +4032,10 @@ const docTemplate = `{
                 "tags": [
                     "settings"
                 ],
-                "summary": "更新系统配置",
+                "summary": "Update system settings",
                 "parameters": [
                     {
-                        "description": "配置键值对",
+                        "description": "Settings key-value pairs",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -4293,7 +4293,7 @@ const docTemplate = `{
         },
         "/v1/auth/login": {
             "post": {
-                "description": "验证用户名密码，返回 JWT；登录失败按 IP 限流",
+                "description": "Verifies username and password, returns a JWT; failed logins are rate-limited by IP",
                 "consumes": [
                     "application/json"
                 ],
@@ -4303,10 +4303,10 @@ const docTemplate = `{
                 "tags": [
                     "auth"
                 ],
-                "summary": "用户登录",
+                "summary": "User login",
                 "parameters": [
                     {
-                        "description": "登录凭证",
+                        "description": "Login credentials",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -4351,14 +4351,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "无状态 JWT，客户端丢弃令牌即可；需携带有效 Bearer token",
+                "description": "Stateless JWT; the client just discards the token; requires a valid Bearer token",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "auth"
                 ],
-                "summary": "用户登出",
+                "summary": "User logout",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -4383,14 +4383,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "存活探针，返回 {\"status\":\"ok\"}",
+                "description": "Liveness probe, returns {\"status\":\"ok\"}",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "status"
                 ],
-                "summary": "健康检查",
+                "summary": "Health check",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -4415,17 +4415,17 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "输出 Prometheus 文本格式：wingman_http_requests_total（总请求数，按 method/route/status 维度）、wingman_active_websocket_connections（活跃 dashboard WebSocket 连接数）、wingman_registered_agents（已注册 runtime agent 数）、wingman_uptime_seconds（服务运行时长），附带 Go runtime/process 默认指标",
+                "description": "Outputs Prometheus text format: wingman_http_requests_total (total requests, by method/route/status), wingman_active_websocket_connections (active dashboard WebSocket connections), wingman_registered_agents (registered runtime agents), wingman_uptime_seconds (server uptime), along with the default Go runtime/process metrics",
                 "produces": [
                     "text/plain"
                 ],
                 "tags": [
                     "metrics"
                 ],
-                "summary": "Prometheus 运行指标",
+                "summary": "Prometheus runtime metrics",
                 "responses": {
                     "200": {
-                        "description": "Prometheus 文本格式指标",
+                        "description": "Prometheus text format metrics",
                         "schema": {
                             "type": "string"
                         }
@@ -4662,7 +4662,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "校验 base64 大小（≤ 10MiB）后经 WebSocket 广播给所有 dashboard 客户端",
+                "description": "Validates the base64 size (\u003c= 10MiB), then broadcasts it over WebSocket to all dashboard clients",
                 "consumes": [
                     "application/json"
                 ],
@@ -4672,10 +4672,10 @@ const docTemplate = `{
                 "tags": [
                     "screenshot"
                 ],
-                "summary": "截图上报并广播",
+                "summary": "Report a screenshot and broadcast it",
                 "parameters": [
                     {
-                        "description": "截图数据",
+                        "description": "Screenshot data",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -5183,14 +5183,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回 DB 配置并填充默认值；需要 settings:view 权限（dashboard 兼容路径 /settings 等价）",
+                "description": "Returns DB settings with defaults filled in; requires settings:view permission (the dashboard compatibility path /settings is equivalent)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "settings"
                 ],
-                "summary": "获取系统配置",
+                "summary": "Get system settings",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -5219,7 +5219,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按 key-value 逐项 upsert；需要 settings:edit 权限（dashboard 兼容路径 /settings 等价）",
+                "description": "Upserts entries one by one by key-value; requires settings:edit permission (the dashboard compatibility path /settings is equivalent)",
                 "consumes": [
                     "application/json"
                 ],
@@ -5229,10 +5229,10 @@ const docTemplate = `{
                 "tags": [
                     "settings"
                 ],
-                "summary": "更新系统配置",
+                "summary": "Update system settings",
                 "parameters": [
                     {
-                        "description": "配置键值对",
+                        "description": "Settings key-value pairs",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -5277,18 +5277,18 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "汇总脚本/窗口数量与资源占用（可指定 agentId，缺省取首个在线 agent）",
+                "description": "Aggregates script/window counts and resource usage (agentId optional; defaults to the first online agent)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "status"
                 ],
-                "summary": "系统状态",
+                "summary": "System status",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Agent ID（缺省自动选择在线 agent）",
+                        "description": "Agent ID (defaults to auto-selecting an online agent)",
                         "name": "agentId",
                         "in": "query"
                     }
@@ -5317,18 +5317,18 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "经 agent 通道转发 list_windows；未指定 agentId 时自动选择首个在线 agent",
+                "description": "Forwards list_windows over the agent channel; when agentId is omitted, the first online agent is selected automatically",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "windows"
                 ],
-                "summary": "窗口列表",
+                "summary": "List windows",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Agent ID（缺省自动选择在线 agent）",
+                        "description": "Agent ID (defaults to auto-selecting an online agent)",
                         "name": "agentId",
                         "in": "query"
                     }
@@ -5890,7 +5890,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "data": {
-                    "description": "Data 批量结果汇总",
+                    "description": "Data holds the batch result summary",
                     "allOf": [
                         {
                             "$ref": "#/definitions/handlers.BatchSummary"
@@ -5898,7 +5898,7 @@ const docTemplate = `{
                     ]
                 },
                 "success": {
-                    "description": "Success 固定为 true（部分失败不算整体失败，逐台结果见 data.results）",
+                    "description": "Success is always true (partial failures do not count as an overall\nfailure; per-target results are in data.results)",
                     "type": "boolean",
                     "example": true
                 }
@@ -6118,12 +6118,12 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "error": {
-                    "description": "Error 人类可读的错误说明",
+                    "description": "Error is a human-readable error description",
                     "type": "string",
                     "example": "insufficient permissions"
                 },
                 "success": {
-                    "description": "Success 固定为 false",
+                    "description": "Success is always false",
                     "type": "boolean",
                     "example": false
                 }
@@ -6727,7 +6727,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "sha256": {
-                    "description": "Sha256 当前内容的版本指纹（Sha256Of；创建/保存时更新，列表懒回填）",
+                    "description": "Sha256 version fingerprint of the current content (Sha256Of; updated on create/save, lazily backfilled in lists)",
                     "type": "string"
                 },
                 "status": {
@@ -6742,14 +6742,14 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "capabilities": {
-                    "description": "Capabilities 要求节点具备的全部能力；空 = 不限。",
+                    "description": "Capabilities all capabilities the node must have; empty = unrestricted.",
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
                 "platform": {
-                    "description": "Platform 要求的平台标识（android/desktop/...）；空 = 不限。",
+                    "description": "Platform the platform identifier the step requires (android/desktop/...); empty = unrestricted.",
                     "type": "string"
                 }
             }
@@ -6842,7 +6842,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "maxRetries": {
-                    "description": "失败重试次数（0=不重试）",
+                    "description": "retry count on failure (0 = no retry)",
                     "type": "integer"
                 },
                 "name": {
@@ -6856,7 +6856,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/models.StepRequirements"
                 },
                 "retryBackoffSeconds": {
-                    "description": "重试退避基数（秒，默认 2，指数翻倍）",
+                    "description": "retry backoff base (seconds, default 2, doubles exponentially)",
                     "type": "integer"
                 },
                 "script": {
@@ -6866,7 +6866,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "type": {
-                    "description": "步骤类型：script(默认)/wait/condition/screenshot",
+                    "description": "step type: script (default)/wait/condition/screenshot",
                     "type": "string"
                 },
                 "workers": {

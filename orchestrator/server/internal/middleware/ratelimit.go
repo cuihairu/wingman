@@ -27,8 +27,8 @@ func NewRateLimiter() *RateLimiter {
 		clients: make(map[string]*clientInfo),
 	}
 	// Clean up expired entries every 5 minutes
-	// 在 go 语句处同步捕获间隔：读取发生在构造内，与测试对 cleanupInterval
-	// 的写入有清晰的 happens-before，避免后台 goroutine 延迟读取引发数据竞争。
+	// The interval is captured synchronously at the go statement: the read happens during construction, giving a clear
+	// happens-before with the test's write to cleanupInterval, avoiding data races from delayed reads in the background goroutine.
 	go rl.cleanup(cleanupInterval)
 	return rl
 }
@@ -112,7 +112,7 @@ func (rl *RateLimiter) RecordSuccess(clientID string) {
 var cleanupInterval = 5 * time.Minute
 
 // cleanup removes old entries to prevent memory leaks.
-// interval 在启动时由调用方捕获传入。
+// interval is captured by the caller at startup and passed in.
 func (rl *RateLimiter) cleanup(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -137,7 +137,7 @@ func RateLimitMiddleware(rl *RateLimiter) gin.HandlerFunc {
 		clientID := c.ClientIP()
 
 		if !rl.Check(clientID) {
-			// 附带剩余封禁秒数：前端据此渲染「请 N 分钟后再试」，不再只弹通用文案
+			// Include the remaining blocked seconds: the frontend renders "please retry in N minutes" from it instead of a generic message only
 			retryAfter := int((rl.BlockRemaining(clientID) + time.Second - 1) / time.Second)
 			if retryAfter < 1 {
 				retryAfter = 1

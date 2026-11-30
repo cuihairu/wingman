@@ -91,8 +91,9 @@ func (ac *agentConn) setAgentID(agentID string) {
 	ac.mu.Unlock()
 }
 
-// agent 推 proxy.* 帧）。写入失败如实返回——中继以此判定拆链，静默会让
-// guacd 侧挂到超时。
+// agent pushing proxy.* frames). Write failures are returned faithfully -- the
+// relay uses them to decide to tear down the link; staying silent would leave
+// the guacd side hanging until timeout.
 func (ac *agentConn) SendNotify(msgType string, data map[string]any) error {
 	msg := map[string]any{
 		"type": msgType,
@@ -126,15 +127,18 @@ func (ac *agentConn) sendNotify(msgType string, data map[string]any) {
 	defer ac.mu.Unlock()
 
 	if err := ac.writeNotifyFrameLocked(body); err != nil {
-		// 写失败：连接已死/窗口为零，主动关闭让 readLoop 走回收路径，
-		// 避免持有锁（含 TeamManager.mu 的同步回调）的一方被无限阻塞。
+		// Write failure: the connection is dead or the window is zero; close
+		// proactively so readLoop takes the reclaim path and no party holding a
+		// lock (including synchronous callbacks into TeamManager.mu) blocks forever.
 		ac.conn.Close()
 	}
 }
 
-// writeNotifyFrameLocked 写入一个 Notify 帧。调用方须持有 ac.mu。
-// 写操作带有界超时：agent 停读或对端窗口为零时，5s 内返回错误而不是
-// 按 TCP 重传语义挂到分钟级。超时即视为连接失效，由调用方决定拆链。
+// writeNotifyFrameLocked writes a Notify frame. Caller must hold ac.mu.
+// The write has a bounded timeout: if the agent stops reading or the peer window
+// is zero, it returns an error within 5s rather than hanging for minutes under
+// TCP retransmission semantics. A timeout counts as a dead connection; the caller
+// decides whether to tear down the link.
 func (ac *agentConn) writeNotifyFrameLocked(body []byte) error {
 	header := MessageHeader{
 		Length: uint32(len(body)),

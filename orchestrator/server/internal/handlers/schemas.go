@@ -1,17 +1,18 @@
 package handlers
 
-// ErrorResponse 统一错误响应 envelope（所有非 2xx 端点共用）。
+// ErrorResponse is the unified error response envelope (shared by all non-2xx endpoints).
 type ErrorResponse struct {
-	// Success 固定为 false
+	// Success is always false
 	Success bool `json:"success" example:"false"`
-	// Error 人类可读的错误说明
+	// Error is a human-readable error description
 	Error string `json:"error" example:"insufficient permissions"`
 }
 
-// BatchSummaryResponse 批量操作响应 envelope。
+// BatchSummaryResponse is the batch-operation response envelope.
 type BatchSummaryResponse struct {
-	// Success 固定为 true（部分失败不算整体失败，逐台结果见 data.results）
+	// Success is always true (partial failures do not count as an overall
+	// failure; per-target results are in data.results)
 	Success bool `json:"success" example:"true"`
-	// Data 批量结果汇总
+	// Data holds the batch result summary
 	Data BatchSummary `json:"data"`
 }

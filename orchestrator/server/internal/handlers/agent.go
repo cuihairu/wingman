@@ -22,9 +22,9 @@ func NewAgentHandler(registry *agent.Registry, db *gorm.DB) *AgentHandler {
 	}
 }
 
-// HandleList Agent 列表
-// @Summary      Agent 列表（状态/标签/负载）
-// @Description  返回所有已注册 agent 的状态、标签与负载数据（不含已断开条目按 registry 当前视图）
+// HandleList agent list
+// @Summary      Agent list (status/tags/load)
+// @Description  Returns status, tags and load data for all registered agents (excludes disconnected entries per the registry's current view)
 // @Tags         agents
 // @Produce      json
 // @Security     BearerAuth
@@ -45,9 +45,9 @@ func (h *AgentHandler) HandleList(c *gin.Context) {
 	})
 }
 
-// HandleGet Agent 详情
-// @Summary      Agent 详情
-// @Description  返回单个 agent 的状态/标签/负载信息
+// HandleGet agent details
+// @Summary      Agent details
+// @Description  Returns status/tags/load information for a single agent
 // @Tags         agents
 // @Produce      json
 // @Security     BearerAuth
@@ -74,9 +74,9 @@ func (h *AgentHandler) HandleGet(c *gin.Context) {
 	})
 }
 
-// HandleShutdown 远程关闭 Agent
-// @Summary      关闭 Agent
-// @Description  下发 system.shutdown 并将 agent 标记为 offline；需要 agents:manage 权限
+// HandleShutdown shut down an agent remotely
+// @Summary      Shut down an agent
+// @Description  Sends system.shutdown and marks the agent offline; requires agents:manage permission
 // @Tags         agents
 // @Produce      json
 // @Security     BearerAuth
@@ -120,15 +120,15 @@ func (h *AgentHandler) HandleShutdown(c *gin.Context) {
 	})
 }
 
-// HandleSetTags 设置 Agent 标签（分组）
-// @Summary      设置 Agent 标签
-// @Description  覆盖式更新 agent 标签；需要 agents:manage 权限
+// HandleSetTags set agent tags (grouping)
+// @Summary      Set agent tags
+// @Description  Replaces agent tags wholesale; requires agents:manage permission
 // @Tags         agents
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
 // @Param        agentId  path  string  true  "Agent ID"
-// @Param        request  body  object  true  "标签列表"  example({"tags":["prod"]})
+// @Param        request  body  object  true  "Tag list"  example({"tags":["prod"]})
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse

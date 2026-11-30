@@ -10,24 +10,24 @@ import (
 	"gorm.io/gorm"
 )
 
-// StatusHandler 状态处理器
+// StatusHandler handles status endpoints.
 type StatusHandler struct {
 	db       *gorm.DB
 	registry *agent.Registry
 }
 
-// NewStatusHandler 创建状态处理器
+// NewStatusHandler creates a StatusHandler.
 func NewStatusHandler(db *gorm.DB, registry *agent.Registry) *StatusHandler {
 	return &StatusHandler{db: db, registry: registry}
 }
 
-// HandleStatus 获取系统状态
-// @Summary      系统状态
-// @Description  汇总脚本/窗口数量与资源占用（可指定 agentId，缺省取首个在线 agent）
+// HandleStatus returns the system status
+// @Summary      System status
+// @Description  Aggregates script/window counts and resource usage (agentId optional; defaults to the first online agent)
 // @Tags         status
 // @Produce      json
 // @Security     BearerAuth
-// @Param        agentId  query  string  false  "Agent ID（缺省自动选择在线 agent）"
+// @Param        agentId  query  string  false  "Agent ID (defaults to auto-selecting an online agent)"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      401  {object}  ErrorResponse
 // @Router       /v1/status [get]
@@ -89,9 +89,9 @@ func (h *StatusHandler) HandleStatus(c *gin.Context) {
 	})
 }
 
-// HandleHealth 健康检查
-// @Summary      健康检查
-// @Description  存活探针，返回 {"status":"ok"}
+// HandleHealth is the health check
+// @Summary      Health check
+// @Description  Liveness probe, returns {"status":"ok"}
 // @Tags         status
 // @Produce      json
 // @Security     BearerAuth

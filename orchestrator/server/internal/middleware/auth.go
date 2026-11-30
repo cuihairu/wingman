@@ -17,7 +17,7 @@ const jwtSecretMinLength = 32
 
 var errJWTSecretNotConfigured = errors.New("WINGMAN_JWT_SECRET must be at least 32 characters")
 
-// Claims JWT 声明
+// Claims JWT claims
 type Claims struct {
 	UserID   uint   `json:"user_id"`
 	Username string `json:"username"`
@@ -37,8 +37,8 @@ func jwtSecret() ([]byte, error) {
 		return nil, errJWTSecretNotConfigured
 	}
 	// Reject secrets with leading/trailing whitespace (security issue).
-	// 注：TrimSpace 按 unicode.IsSpace 裁剪（含 " \t\n\r" 及全部其他空白），
-	// 纯空白字符串在此处必然被上面的长度检查拒绝，无需再单独扫描空白字符。
+	// Note: TrimSpace trims per unicode.IsSpace (covering " \t\n\r" and every other whitespace character),
+	// a whitespace-only string is necessarily rejected by the length check above, so no separate whitespace scan is needed.
 	if trimmed != secret {
 		return nil, errors.New("WINGMAN_JWT_SECRET must not have leading or trailing whitespace")
 	}
@@ -67,7 +67,7 @@ func ValidateTokenString(tokenString string) (*Claims, error) {
 	return claims, nil
 }
 
-// AuthRequired JWT 认证中间件
+// AuthRequired JWT authentication middleware
 func AuthRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
@@ -99,7 +99,7 @@ func AuthRequired() gin.HandlerFunc {
 	}
 }
 
-// GenerateToken 生成 JWT token
+// GenerateToken generates a JWT token
 func GenerateToken(userID uint, username, role string) (string, error) {
 	now := time.Now()
 	claims := Claims{
@@ -124,7 +124,7 @@ func GenerateToken(userID uint, username, role string) (string, error) {
 	return token.SignedString(secret)
 }
 
-// GetCurrentUser 获取当前用户
+// GetCurrentUser returns the current user
 func GetCurrentUser(c *gin.Context) (uint, string, string) {
 	userID, _ := c.Get("user_id")
 	username, _ := c.Get("username")
@@ -139,7 +139,7 @@ func GetCurrentUser(c *gin.Context) (uint, string, string) {
 	return 0, "", ""
 }
 
-// RoleRequired 角色检查中间件
+// RoleRequired role check middleware
 func RoleRequired(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role, exists := c.Get("role")
@@ -163,9 +163,9 @@ func RoleRequired(roles ...string) gin.HandlerFunc {
 	}
 }
 
-// PermissionRequired 细粒度权限检查中间件。
-// admin 角色直接放行；否则从 DB 解析用户角色权限，要求命中任一指定权限或通配符。
-// required 为空时退化为仅认证（已登录即可），便于渐进式接入。
+// PermissionRequired fine-grained permission check middleware.
+// The admin role is always allowed through; otherwise user role permissions are resolved from the DB, and any of the required permissions or a wildcard must match.
+// When required is empty it degrades to authentication-only (being logged in suffices), easing incremental adoption.
 func PermissionRequired(db *gorm.DB, required ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if len(required) == 0 {
@@ -175,7 +175,7 @@ func PermissionRequired(db *gorm.DB, required ...string) gin.HandlerFunc {
 		role, _ := c.Get("role")
 		roleStr, _ := role.(string)
 
-		// admin 超级用户放行
+		// admin superuser bypass
 		if strings.EqualFold(strings.TrimSpace(roleStr), "admin") {
 			c.Set("permissions", []string{"*"})
 			c.Next()
@@ -223,14 +223,14 @@ func PermissionRequired(db *gorm.DB, required ...string) gin.HandlerFunc {
 	}
 }
 
-// resolvePermissionCodes 从 DB 解析用户权限码（带请求级缓存，避免多个中间件重复查询）。
+// resolvePermissionCodes resolves the user's permission codes from the DB (with request-level caching, so multiple middlewares do not re-query).
 func resolvePermissionCodes(c *gin.Context, db *gorm.DB, userID uint) ([]string, error) {
 	if cached, ok := c.Get("permissions"); ok {
 		if codes, ok := cached.([]string); ok {
 			return codes, nil
 		}
 	}
-	// 此处避免与 rbac 包形成循环依赖，内联最小查询逻辑（使用 Find 避免 not-found 日志噪音）。
+	// This avoids a circular dependency with the rbac package by inlining the minimal query logic (Find avoids not-found log noise).
 	var user struct {
 		Role   string
 		Active bool

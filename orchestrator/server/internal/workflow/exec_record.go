@@ -10,12 +10,13 @@ import (
 	"github.com/cuihaitao/wingman/orchestrator/server/internal/models"
 )
 
-// 步骤级 Execution 记录（ADR: Execution as the Platform Core Object）。
-// 与 StepStatus 平行记录并存（收敛前保留），Execution 行带 WorkflowID/StepID/
-// AgentID 挂载，是日志/审计/Artifact 的挂载点。DB IO 由调用方（步骤执行
-// goroutine）串行执行，无需额外加锁。
+// Step-level Execution records (ADR: Execution as the Platform Core Object).
+// They coexist with the parallel StepStatus records (kept until consolidated).
+// Execution rows carry WorkflowID/StepID/AgentID attachments and are the mount
+// point for logs/audit/Artifacts. DB IO is serialized by the caller (the
+// step-execution goroutine), so no extra locking is needed.
 
-// newExecutionID 生成全局唯一执行 ID（16 字节随机数 hex，碰撞概率可忽略）。
+// newExecutionID generates a globally unique execution ID (hex of 16 random bytes; collision probability is negligible).
 func newExecutionID() string {
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
@@ -24,8 +25,10 @@ func newExecutionID() string {
 	return hex.EncodeToString(buf)
 }
 
-// finishStepExecution 落步骤级 Execution 终态（succeeded/failed/cancelled/timeout），
-// Result 为 JSON 摘要。记录不存在（Create 失败留空 id）时 Where 静默跳过。
+// finishStepExecution writes the terminal step-level Execution state
+// (succeeded/failed/cancelled/timeout), with Result as a JSON summary.
+// When the record does not exist (Create failed and left an empty id), the
+// Where clause silently skips.
 func (e *Engine) finishStepExecution(id uint, status models.ExecutionStatus, errText string) {
 	if id == 0 {
 		return

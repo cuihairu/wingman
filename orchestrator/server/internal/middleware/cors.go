@@ -8,7 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// CORS 返回 CORS 中间件
+// CORS returns the CORS middleware
 func CORS() gin.HandlerFunc {
 	origins := splitOrigins(os.Getenv("WINGMAN_CORS_ORIGINS"))
 	if len(origins) == 0 {

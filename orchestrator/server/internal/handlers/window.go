@@ -8,23 +8,23 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// WindowHandler 窗口处理器
+// WindowHandler handles window operations.
 type WindowHandler struct {
 	registry *agent.Registry
 }
 
-// NewWindowHandler 创建窗口处理器
+// NewWindowHandler creates a WindowHandler.
 func NewWindowHandler(registry *agent.Registry) *WindowHandler {
 	return &WindowHandler{registry: registry}
 }
 
-// HandleList 获取窗口列表
-// @Summary      窗口列表
-// @Description  经 agent 通道转发 list_windows；未指定 agentId 时自动选择首个在线 agent
+// HandleList returns the window list
+// @Summary      List windows
+// @Description  Forwards list_windows over the agent channel; when agentId is omitted, the first online agent is selected automatically
 // @Tags         windows
 // @Produce      json
 // @Security     BearerAuth
-// @Param        agentId  query  string  false  "Agent ID（缺省自动选择在线 agent）"
+// @Param        agentId  query  string  false  "Agent ID (defaults to auto-selecting an online agent)"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      401  {object}  ErrorResponse
 // @Failure      502  {object}  ErrorResponse

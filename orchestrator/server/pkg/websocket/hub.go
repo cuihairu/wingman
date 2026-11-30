@@ -38,7 +38,7 @@ var upgrader = websocket.Upgrader{
 	},
 }
 
-// Message WebSocket 消息
+// Message is a WebSocket message
 type Message struct {
 	Type      string `json:"type"`
 	Event     string `json:"event,omitempty"`
@@ -47,7 +47,7 @@ type Message struct {
 	Timestamp int64  `json:"timestamp,omitempty"`
 }
 
-// Connection WebSocket 连接
+// Connection is a WebSocket connection
 type Connection struct {
 	ID          string
 	Conn        *websocket.Conn
@@ -58,7 +58,7 @@ type Connection struct {
 	mu          sync.Mutex
 }
 
-// Hub WebSocket 连接中心
+// Hub is the WebSocket connection hub
 type Hub struct {
 	connections map[string]*Connection
 	rooms       map[string]map[string]*Connection
@@ -69,7 +69,7 @@ type Hub struct {
 	connCounter uint64
 }
 
-// NewHub 创建 Hub
+// NewHub creates a Hub
 func NewHub() *Hub {
 	return &Hub{
 		connections: make(map[string]*Connection),
@@ -80,7 +80,7 @@ func NewHub() *Hub {
 	}
 }
 
-// Run 运行 Hub
+// Run runs the Hub
 func (h *Hub) Run() {
 	for {
 		select {
@@ -151,7 +151,7 @@ func (h *Hub) Run() {
 	}
 }
 
-// JoinRoom 加入房间
+// JoinRoom joins a room
 func (h *Hub) JoinRoom(connID, roomID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -174,7 +174,7 @@ func (h *Hub) JoinRoom(connID, roomID string) {
 	conn.currentRoom = roomID
 }
 
-// LeaveRoom 离开房间
+// LeaveRoom leaves the current room
 func (h *Hub) LeaveRoom(connID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -194,7 +194,7 @@ func (h *Hub) LeaveRoom(connID string) {
 	conn.currentRoom = ""
 }
 
-// BroadcastToRoom 向房间广播
+// BroadcastToRoom broadcasts to a room
 func (h *Hub) BroadcastToRoom(roomID string, message *Message) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -212,7 +212,7 @@ func (h *Hub) BroadcastToRoom(roomID string, message *Message) {
 	}
 }
 
-// BroadcastEvent 广播事件
+// BroadcastEvent broadcasts an event
 func (h *Hub) BroadcastEvent(eventType string, data any) {
 	message := &Message{
 		Type:      eventType,
@@ -222,7 +222,7 @@ func (h *Hub) BroadcastEvent(eventType string, data any) {
 	h.broadcast <- message
 }
 
-// BroadcastDebugEvent 广播调试事件
+// BroadcastDebugEvent broadcasts a debug event
 func (h *Hub) BroadcastDebugEvent(eventType string, data any) {
 	message := &Message{
 		Type:      "debugger",
@@ -233,7 +233,7 @@ func (h *Hub) BroadcastDebugEvent(eventType string, data any) {
 	h.broadcast <- message
 }
 
-// BroadcastAgentEvent 广播 Agent 事件
+// BroadcastAgentEvent broadcasts an agent event
 func (h *Hub) BroadcastAgentEvent(eventType string, data any) {
 	message := &Message{
 		Type:      "agent",
@@ -244,14 +244,14 @@ func (h *Hub) BroadcastAgentEvent(eventType string, data any) {
 	h.broadcast <- message
 }
 
-// ConnectionCount 返回当前活跃的 WebSocket 连接数（供指标端点采样）。
+// ConnectionCount returns the number of currently active WebSocket connections (sampled by the metrics endpoint).
 func (h *Hub) ConnectionCount() int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return len(h.connections)
 }
 
-// HandleWebSocket 处理 WebSocket 连接
+// HandleWebSocket handles a WebSocket connection
 func HandleWebSocket(c *gin.Context, hub *Hub) {
 	token := c.Query("token")
 	if token == "" {
@@ -286,7 +286,7 @@ func HandleWebSocket(c *gin.Context, hub *Hub) {
 
 	hub.register <- wsConn
 
-	// 发送欢迎消息
+	// Send the welcome message
 	welcome := &Message{
 		Type:      "connected",
 		Data:      gin.H{"connectionId": connID},
@@ -294,12 +294,12 @@ func HandleWebSocket(c *gin.Context, hub *Hub) {
 	}
 	wsConn.Send <- welcome
 
-	// 启动读写协程
+	// Start the read and write goroutines
 	go wsConn.writePump()
 	go wsConn.readPump()
 }
 
-// readPump 读取协程
+// readPump reads incoming messages
 func (c *Connection) readPump() {
 	defer func() {
 		c.Hub.unregister <- c
@@ -355,7 +355,7 @@ func (c *Connection) readPump() {
 // Kept as a variable so tests can shorten it.
 var pingInterval = 30 * time.Second
 
-// writePump 写入协程
+// writePump writes outgoing messages
 func (c *Connection) writePump() {
 	ticker := time.NewTicker(pingInterval)
 	defer func() {
