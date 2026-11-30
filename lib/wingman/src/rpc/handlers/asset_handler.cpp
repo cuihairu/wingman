@@ -16,8 +16,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// 与 server 侧 assets.SanitizeName 一致：字母数字开头，[A-Za-z0-9._-]，
-// 最长 128，拒绝路径分隔符与 ".."
+// Mirrors the server-side assets.SanitizeName: must start with an alphanumeric,
+// [A-Za-z0-9._-], max length 128, rejects path separators and ".."
 bool validAssetName(const std::string& name) {
     if (name.empty() || name.size() > 128) {
         return false;
@@ -41,7 +41,7 @@ std::string toLower(std::string value) {
     return value;
 }
 
-// 原子落盘：临时文件 + rename（目标已存在时各平台 rename 语义均为替换）
+// Atomic write to disk: temp file + rename (on every platform rename replaces an existing target)
 void writeFileAtomic(const fs::path& target, const std::vector<uint8_t>& bytes) {
     fs::create_directories(target.parent_path());
     fs::path tmp = target;
@@ -74,7 +74,7 @@ void registerAssetHandlers(RpcDispatcher& dispatcher, const std::string& assetsD
         if (encoded.empty()) {
             return {{"success", false}, {"error", "missing contentBase64"}};
         }
-        // 上限按解码前粗筛：base64 膨胀系数 4/3，解码后必然更小
+        // Coarse pre-decode size check: base64 expands by 4/3, so the decoded size is always smaller
         if (encoded.size() > (kMaxAssetSize / 3) * 4 + 4) {
             return {{"success", false}, {"error", "asset too large"}};
         }
@@ -83,7 +83,7 @@ void registerAssetHandlers(RpcDispatcher& dispatcher, const std::string& assetsD
         if (bytes.size() > kMaxAssetSize) {
             return {{"success", false}, {"error", "asset too large"}};
         }
-        // sha256 提供时强校验（server 端 hex.EncodeToString 输出小写）
+        // Strict verification when sha256 is provided (server-side hex.EncodeToString emits lowercase)
         const std::string expect = toLower(params.value("sha256", ""));
         if (!expect.empty()) {
             const std::string actual = toLower(crypt::sha256(

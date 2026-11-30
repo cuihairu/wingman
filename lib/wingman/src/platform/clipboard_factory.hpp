@@ -1,7 +1,9 @@
-// 剪贴板平台工厂薄层接口：各平台目录导出 createPlatformClipboard()
-// （内部完成 initialize，失败/无后端返回 nullptr）。平台分支由 CMake
-// 按目录选源收敛，本头文件与调用点保持零平台宏（薄层纪律，见
-// docs/platform-abstraction-design.md §8）。
+// Thin-layer interface for the clipboard platform factory: each platform
+// directory exports createPlatformClipboard() (which performs initialize
+// internally and returns nullptr on failure or when no backend exists).
+// Platform branching is converged by CMake selecting sources per directory;
+// this header and its call sites keep zero platform macros (thin-layer
+// discipline, see docs/platform-abstraction-design.md §8).
 #pragma once
 
 #include <memory>

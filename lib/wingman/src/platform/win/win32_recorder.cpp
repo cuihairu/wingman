@@ -12,8 +12,9 @@
 
 namespace wingman {
 
-// Win32 低层钩子采集态：鼠标/键盘钩子句柄 + 独占装钩线程（低层钩子必须在
-// 装钩子的线程上跑消息循环才会触发）
+// Win32 low-level hook capture state: mouse/keyboard hook handles + a dedicated
+// hook-installation thread (low-level hooks only fire when the thread that
+// installed them runs a message loop)
 struct MacroRecorder::Impl {
     HHOOK mouseHook{nullptr};
     HHOOK keyboardHook{nullptr};
@@ -51,8 +52,9 @@ void MacroRecorder::start() {
     m_recording.store(true);
     m_paused.store(false);
 
-    // 低层钩子必须在装钩子的线程上跑消息循环才会触发回调。
-    // 因此在独立线程里装钩子 + GetMessage 循环；stop 时 PostThreadMessage(WM_QUIT) 唤醒。
+    // Low-level hooks only fire their callbacks when the thread that installed
+    // them runs a message loop, so install the hooks on a dedicated thread with
+    // a GetMessage loop; stop() wakes it via PostThreadMessage(WM_QUIT).
     m_impl->hookThread = std::thread([this]() { m_impl->hookThreadMain(*this); });
 
     emitMacroState("recording");
@@ -63,7 +65,7 @@ void MacroRecorder::stop() {
 
     m_recording.store(false);
 
-    // 唤醒 hook 线程的消息循环使其退出。
+    // Wake the hook thread's message loop so it exits.
     if (m_impl->hookThreadId != 0) {
         PostThreadMessageA(m_impl->hookThreadId, WM_QUIT, 0, 0);
     }
@@ -92,8 +94,9 @@ void MacroRecorder::Impl::hookThreadMain(MacroRecorder& self) {
         0
     );
 
-    // 消息循环：低层钩子回调由系统通过消息派发到本线程。
-    // WM_QUIT（来自 stop）会令 GetMessage 返回 false 从而退出循环。
+    // Message loop: the system dispatches low-level hook callbacks to this
+    // thread via messages. WM_QUIT (sent by stop()) makes GetMessage return
+    // false, which exits the loop.
     MSG msg;
     while (self.isRecording() && GetMessageA(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);

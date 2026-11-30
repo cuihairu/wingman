@@ -72,7 +72,7 @@ public:
             if (data) {
                 NSString* nsStr = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
                 if (nsStr) {
-                    // MRC（本文件无 fobjc-arc）：先拷出 UTF8 再释放
+                    // MRC (this file has no fobjc-arc): copy out the UTF8 before releasing
                     std::string result = [nsStr UTF8String];
                     [nsStr release];
                     return result;
@@ -91,8 +91,9 @@ public:
     }
 
     bool setImage(const std::vector<uint8_t>& imageData, int width, int height) override {
-        // bytesPerRow=width*4 的 BGRA 原始位图契约：buffer 不足时 CGBitmapContext
-        // 读越界，此处显式拒绝（同 Windows 侧尺寸防御语义）
+        // BGRA raw-bitmap contract with bytesPerRow=width*4: a short buffer
+        // makes CGBitmapContext read out of bounds, so reject it explicitly
+        // here (same size-defense semantics as the Windows side)
         if (!initialized_ || imageData.empty() || width <= 0 || height <= 0 ||
             imageData.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4) {
             return false;
@@ -116,7 +117,7 @@ public:
             NSPasteboard* pb = [NSPasteboard generalPasteboard];
             [pb clearContents];
             bool ok = [pb writeObjects:@[nsImage]] == YES;
-            [nsImage release];  // MRC（本文件无 fobjc-arc）
+            [nsImage release];  // MRC (this file has no fobjc-arc)
             return ok;
         }
     }
@@ -148,8 +149,9 @@ public:
                 CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), cgImage);
                 CGContextRelease(ctx);
             } else {
-                // 位图上下文创建失败：尺寸与空数据一致，避免调用方拿到
-                // 非零尺寸却无像素数据
+                // Bitmap context creation failed: keep size consistent with
+                // the empty data so callers never get a non-zero size with no
+                // pixel data
                 if (outWidth) *outWidth = 0;
                 if (outHeight) *outHeight = 0;
             }
@@ -234,7 +236,8 @@ private:
     bool initialized_ = false;
 };
 
-// 工厂导出：facade 经前向声明消费（无公开头文件，同 linux x11_factory 模式）。
+// Factory export: consumed by the facade via forward declaration (no public
+// header, same pattern as linux x11_factory).
 std::unique_ptr<IClipboard> createCocoaClipboard() {
     auto clipboard = std::unique_ptr<IClipboard>(new CocoaClipboard());
     clipboard->initialize();

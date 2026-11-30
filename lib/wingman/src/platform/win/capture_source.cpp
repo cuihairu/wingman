@@ -1,5 +1,6 @@
-// Windows 平台的捕获源实现（P2 由 src/capture/capture_source.cpp 收回，
-// 接口定义见 include/wingman/capture/capture_source.hpp）。
+// Windows platform capture-source implementation (reclaimed in P2 from
+// src/capture/capture_source.cpp; the interface is defined in
+// include/wingman/capture/capture_source.hpp).
 
 #include "capture_source.hpp"
 #include <spdlog/spdlog.h>

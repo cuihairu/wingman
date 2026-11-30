@@ -1,6 +1,6 @@
-// Windows 截图薄层声明：HBITMAP → Bitmap 转换。
-// Windows 类型不进公共头（公共层平台宏必须为 0，见
-// docs/platform-abstraction-design.md §8）。
+// Windows screenshot thin-layer declarations: HBITMAP -> Bitmap conversion.
+// Windows types must not enter common headers (the common layer must keep
+// platform macros at 0, see docs/platform-abstraction-design.md §8).
 #pragma once
 
 #include <memory>

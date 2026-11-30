@@ -63,8 +63,9 @@ private:
     std::atomic<uint64_t> nextId_;
 
     std::unordered_map<uint64_t, std::unique_ptr<WatchItem>> watches_;
-    // recursive_mutex：事件线程在锁内执行用户回调，回调重入 watch()/unwatch()
-    // 时同线程再加锁不能死锁（与 linux inotify 后端同模式）
+    // recursive_mutex: the event thread runs user callbacks while holding the
+    // lock, and if a callback re-enters watch()/unwatch() the same thread
+    // re-locking must not deadlock (same pattern as the linux inotify backend)
     mutable std::recursive_mutex watchesMutex_;
 
     // Event processing thread

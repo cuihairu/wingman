@@ -1,10 +1,12 @@
 #pragma once
 
-// 不透明窗口句柄 ↔ 原生 HWND 互转（唯一收口点）。
-// platform::WindowHandle 跨平台统一为 uint64_t 后，所有 Win32 API 调用前
-// 必须经此中转：HWND 是不透明指针，经 uintptr_t 中转再转整型，避免
-// 指针↔整型直接 reinterpret_cast（MSVC 窄化告警族）并保留 64 位下句柄
-// 全部位。opaqueHwnd 反向同理。
+// Opaque window handle <-> native HWND conversion (the single choke point).
+// Since platform::WindowHandle is unified as uint64_t across platforms, every
+// Win32 API call must go through here first: HWND is an opaque pointer, so it
+// is relayed via uintptr_t before becoming an integer, avoiding a direct
+// reinterpret_cast between pointer and integer (the MSVC narrowing-warning
+// family) while preserving every bit of the handle on 64-bit. opaqueHwnd does
+// the same in reverse.
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

@@ -16,7 +16,7 @@ namespace modules {
 
 namespace {
 
-// modelId -> ModelEngine 实例（ID 句柄式，支持同时加载多个模型）。
+// modelId -> ModelEngine instance (ID-handle style; supports multiple models loaded at once).
 std::unordered_map<std::string, std::unique_ptr<ModelEngine>> g_models;
 std::mutex g_mutex;
 std::atomic<uint64_t> g_nextId{1};
@@ -73,7 +73,7 @@ ModuleDescriptor createMlModule() {
 
         auto engine = std::make_unique<ModelEngine>();
         if (!engine->loadModel(path, ep)) {
-            // 未启用 WINGMAN_ENABLE_ML（走 ml_stub）或模型加载失败时返回 nil
+            // Returns nil when WINGMAN_ENABLE_ML is disabled (ml_stub path) or model loading fails
             return ScriptValue::null();
         }
         const auto id = "ml-" + std::to_string(g_nextId.fetch_add(1));
@@ -112,9 +112,10 @@ ModuleDescriptor createMlModule() {
     }, "modelId:string -> array"});
 
     // run(modelId, inputs) -> {success, error, outputs:[{name, shape, data}], timeMs}
-    // inputs 每项为 {name, data:[number], shape?:[int], dtype?:"float32"}；
-    // 失败（模型不存在、参数不合法、未启用 WINGMAN_ENABLE_ML 走 ml_stub、引擎报错）时
-    // 统一返回 success=false + error，脚本侧只需检查 result.success。
+    // Each inputs entry is {name, data:[number], shape?:[int], dtype?:"float32"}.
+    // On failure (model missing, invalid arguments, WINGMAN_ENABLE_ML disabled so ml_stub
+    // is used, or an engine error) it uniformly returns success=false + error; scripts
+    // only need to check result.success.
     mod.functions.push_back({"run", [](const std::vector<ScriptValue>& args) -> ScriptValue {
         auto fail = [](const std::string& msg) {
             return ScriptValue::fromObject({
@@ -128,7 +129,7 @@ ModuleDescriptor createMlModule() {
             return fail("usage: run(modelId: string, inputs: [{name, data, shape?, dtype?}])");
         }
 
-        // 先解析张量参数（纯数据变换），再检查模型是否已加载
+        // Parse tensor arguments first (pure data transformation), then check whether the model is loaded
         std::map<std::string, TensorData> inputs;
         for (const auto& spec : args[1].arrayVal) {
             TensorData tensor;

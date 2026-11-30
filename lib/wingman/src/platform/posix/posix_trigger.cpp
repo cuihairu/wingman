@@ -240,10 +240,13 @@ void TriggerManager::checkThread() {
             }
 
             if (firedInstance) {
-                // 统一事件源：命中同步分发到 wingman.event（脚本 event.on 订阅面）。
-                // 与 runtime 的 trigger.fired 缓冲推送同源同形；注意 emit 同步执行
-                // 订阅者回调，此行由 watchLoop 线程调用——脚本侧非线程安全 callable
-                // 同受 systemwatch/filewatcher 同款约束。
+                // Unified event source: a hit is dispatched synchronously to
+                // wingman.event (the script event.on subscription surface).
+                // Same source and shape as the runtime's buffered trigger.fired
+                // push; note emit runs subscriber callbacks synchronously and
+                // this line is called from the watchLoop thread — script-side
+                // non-thread-safe callables carry the same constraint as
+                // systemwatch/filewatcher.
                 EventHub::instance().emit("trigger.fired", {
                     {"id", firedInstance->id},
                     {"name", firedInstance->config.name},
@@ -259,9 +262,10 @@ void TriggerManager::checkThread() {
             executeActions(actions);
 
             if (firedInstance) {
-                // 动作执行完发 trigger.action（一次命中一条，承载动作条数）——
-                // 供脚本/GUI 感知「触发已执行动作」，与 trigger.fired 区分：
-                // fired = 条件命中，action = 动作执行完成。
+                // After actions finish, emit trigger.action (one per hit,
+                // carrying the action count) — lets scripts/GUI observe that a
+                // trigger has executed its actions, distinct from
+                // trigger.fired: fired = condition hit, action = actions done.
                 EventHub::instance().emit("trigger.action", {
                     {"id", firedInstance->id},
                     {"name", firedInstance->config.name},

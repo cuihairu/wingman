@@ -1,9 +1,10 @@
 #pragma once
 
-// Windows 平台的捕获源实现（ScreenCaptureSource / WindowCaptureSource /
-// CaptureSourceManager）。从公共 include/wingman/capture/capture_source.hpp
-// 收回（P2），公共侧只保留 ICaptureSource 接口。
-// 薄层纪律见 docs/platform-abstraction-design.md §8。
+// Windows platform capture-source implementation (ScreenCaptureSource /
+// WindowCaptureSource / CaptureSourceManager). Reclaimed in P2 from the public
+// include/wingman/capture/capture_source.hpp; the public side now only keeps
+// the ICaptureSource interface.
+// Thin-layer discipline: see docs/platform-abstraction-design.md §8.
 
 #include "wingman/capture/capture_source.hpp"
 #include "wingman/core/component.hpp"

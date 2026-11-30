@@ -8,8 +8,9 @@
 #include <vector>
 #include <cmath>
 
-// SHA-1 统一走 OpenSSL（lib/wingman 的 REQUIRED 依赖，跨平台同实现；
-// 原 Windows WinCrypt 支已删——摘要字节与算法无关，TOTP 输出不变）
+// SHA-1 goes through OpenSSL uniformly (a REQUIRED dependency of lib/wingman, same
+// implementation across platforms; the original Windows WinCrypt support was removed —
+// digest bytes are algorithm-agnostic, so TOTP output is unchanged)
 #include <openssl/hmac.h>
 #include <openssl/evp.h>
 

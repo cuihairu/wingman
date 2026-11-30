@@ -12,10 +12,12 @@ namespace wingman::platform::linux {
 
 namespace {
 
-// 宽容 error handler：Xlib 默认 handler 会 exit() 杀死整个进程。截图暴露给
-// 任意坐标输入（脚本 getPixel 越界 → XGetImage BadMatch），必须让失败的
-// 请求以 NULL 返回值/降级呈现而不是进程死亡。XGetImage 出错时返回 nullptr，
-// 调用方已有相应失败路径。
+// Tolerant error handler: Xlib's default handler would exit() and kill the
+// whole process. Screenshots are exposed to arbitrary coordinate input (a
+// script's out-of-range getPixel → XGetImage BadMatch), so failed requests
+// must surface as a NULL return / degraded result instead of process death.
+// XGetImage returns nullptr on error, and callers already have matching
+// failure paths.
 int captureXErrorHandler(Display*, XErrorEvent*) {
     return 0;
 }
@@ -29,12 +31,13 @@ public:
 
     bool initialize(const CaptureConfig& config) override {
         config_ = config;
-        display_ = openX11Display(nullptr);  // 瞬态 accept 拒绝重试，见 x11_display.hpp
+        display_ = openX11Display(nullptr);  // retries transient accept rejections, see x11_display.hpp
         if (!display_) {
             spdlog::error("X11Capture: failed to open X display");
             return false;
         }
-        // 幂等安装（同进程重复 initialize 指向同一函数，无叠加效应）
+        // Idempotent install (repeated initialize in the same process points to
+        // the same function; installing again has no cumulative effect)
         XSetErrorHandler(captureXErrorHandler);
         root_ = DefaultRootWindow(display_);
         initialized_ = true;

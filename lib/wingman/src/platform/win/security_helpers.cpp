@@ -1,4 +1,5 @@
-// Windows 实现：反调试/反 VM/签名校验/内存保护的 Win32 底层原语
+// Windows implementation: Win32 low-level primitives for anti-debug,
+// anti-VM, signature verification, and memory protection
 #include "platform/security_helpers.hpp"
 
 #include <windows.h>
@@ -117,7 +118,8 @@ bool checkDebuggerFlags() {
 
 bool checkHardwareBreakpoints() {
 #if !defined(_M_X64) && !defined(_M_IX86)
-    // 调试寄存器 Dr0-Dr7 是 x86/x64 专属，ARM64 的 _CONTEXT 无此字段
+    // The debug registers Dr0-Dr7 are x86/x64 only; ARM64's _CONTEXT has no
+    // such fields
     return false;
 #else
     CONTEXT ctx = {0};
@@ -221,7 +223,8 @@ bool checkVMDrivers() {
 
 bool checkVMCPUID() {
 #if !defined(_M_X64) && !defined(_M_IX86)
-    // __cpuid 内建函数 x86/x64 专属；ARM64 由注册表/进程/驱动检测兜底
+    // The __cpuid intrinsic is x86/x64 only; on ARM64 detection falls back to
+    // registry/process/driver checks
     return false;
 #else
     // Detect virtual machine using CPUID instruction

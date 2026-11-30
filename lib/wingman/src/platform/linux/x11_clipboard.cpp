@@ -21,7 +21,7 @@ public:
     ~X11Clipboard() override { shutdown(); }
 
     bool initialize() override {
-        display_ = openX11Display(nullptr);  // 瞬态 accept 拒绝重试，见 x11_display.hpp
+        display_ = openX11Display(nullptr);  // retries transient accept rejections, see x11_display.hpp
         if (!display_) {
             spdlog::error("X11Clipboard: failed to open X display");
             return false;
@@ -64,9 +64,11 @@ public:
             dup2(pipefd[0], STDIN_FILENO);  // Redirect pipe to stdin
             close(pipefd[0]);
 
-            // xclip 读完 stdin 后会 daemon 化持有 selection；必须先把 stdout/stderr
-            // 接到 /dev/null，否则 daemon 继承调用方的输出管道，等 EOF 的一方
-            // （ctest 输出采集、GUI 以管道 spawn runtime 的 drain 线程）永久挂起
+            // After reading stdin, xclip daemonizes while holding the selection;
+            // stdout/stderr must be redirected to /dev/null first, otherwise the
+            // daemon inherits the caller's output pipe and whoever waits for EOF
+            // (ctest output capture, the GUI's drain thread that spawns the
+            // runtime over a pipe) hangs forever
             const int devnull = open("/dev/null", O_WRONLY);
             if (devnull != -1) {
                 dup2(devnull, STDOUT_FILENO);
@@ -87,7 +89,8 @@ public:
             ssize_t written = write(pipefd[1], text.c_str(), text.size());
             close(pipefd[1]);
 
-            // Wait for child and check status（进程外 reaper 已收尸时 waitpid 返回 -1，status 保持 0 → 返回 false）
+            // Wait for child and check status (if an out-of-process reaper already
+            // reaped it, waitpid returns -1 and status stays 0 → returns false)
             int status = 0;
             waitpid(pid, &status, 0);
 
@@ -144,7 +147,8 @@ public:
             }
             close(pipefd[0]);
 
-            // Wait for child（同上：status 初始化为 0 防止 waitpid 失败后读未初始化值）
+            // Wait for child (same as above: status is initialized to 0 so a
+            // failed waitpid never reads an uninitialized value)
             int status = 0;
             waitpid(pid, &status, 0);
 

@@ -1,11 +1,13 @@
 #pragma once
 
-// Android MediaProjection 采集源（A2，docs/android-agent-design.md §5.6）。
+// Android MediaProjection capture source (A2, docs/android-agent-design.md §5.6).
 //
-// 将 AndroidHostBridge 的 captureFrame 包装为通用 ICaptureSource，
-// 供 wingman.screen / wingman.vision 的脚本 API 与 screenshot.capture
-// 命令消费（ImageAnalyzer 直接吃本源产出的 Bitmap）。
-// 投屏未授权/无宿主桥时 isAvailable()=false，capture() 返回 nullptr。
+// Wraps AndroidHostBridge's captureFrame as a generic ICaptureSource,
+// consumed by the wingman.screen / wingman.vision script APIs and the
+// screenshot.capture command (ImageAnalyzer takes the Bitmap this source
+// produces directly).
+// When screen casting is not authorized or the host bridge is absent,
+// isAvailable()=false and capture() returns nullptr.
 
 #include "platform/android/android_host_bridge.hpp"
 #include "wingman/capture/capture_source.hpp"
@@ -14,7 +16,8 @@ namespace wingman::platform::android {
 
 class AndroidCaptureSource : public capture::ICaptureSource {
 public:
-    // bridge 为空（默认取 globalHostBridge()）时各项能力降级不可用
+    // When bridge is null (defaults to globalHostBridge()), each capability
+    // degrades to unavailable
     explicit AndroidCaptureSource(AndroidHostBridge* bridge = nullptr);
 
     std::unique_ptr<Bitmap> capture(const Rect& region = {}) override;
@@ -25,7 +28,7 @@ public:
 private:
     AndroidHostBridge* resolveBridge() const;
 
-    AndroidHostBridge* bridge_;  // 空 = 每次调用取全局桥
+    AndroidHostBridge* bridge_;  // null = fetch the global bridge on every call
 };
 
 } // namespace wingman::platform::android

@@ -6,8 +6,9 @@ namespace wingman {
 namespace script {
 namespace modules {
 
-// 脚本管理模块：包装 runtime 的 ScriptManager（经 setScriptManager 注入）。
-// 懒查询全局指针，注册阶段不访问 ScriptManager，规避 ScriptManager <-> ScriptEngine 的循环依赖。
+// Script management module: wraps the runtime's ScriptManager (injected via setScriptManager).
+// Queries the global pointer lazily and never touches ScriptManager at registration time,
+// avoiding the ScriptManager <-> ScriptEngine circular dependency.
 ModuleDescriptor createScriptModule();
 
 } // namespace modules

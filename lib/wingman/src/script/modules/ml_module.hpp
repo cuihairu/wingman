@@ -6,12 +6,12 @@ namespace wingman {
 namespace script {
 namespace modules {
 
-// 机器学习模块：ID 句柄式绑定 ModelEngine（多模型）。
-// 暴露模型管理与推理 API（providers/loadModel/unload/isLoaded/inputs/outputs/run）。
-// detect/classify 待 ModelHelpers::detectObjects 实现 + 图像加载支持后补充。
+// Machine learning module: binds ModelEngine instances by ID handle (multi-model).
+// Exposes model management and inference APIs (providers/loadModel/unload/isLoaded/inputs/outputs/run).
+// detect/classify to be added once ModelHelpers::detectObjects and image loading support land.
 ModuleDescriptor createMlModule();
 
-// 引擎 shutdown 时释放所有 ModelEngine 实例。
+// Releases all ModelEngine instances on engine shutdown.
 void cleanupMlModule();
 
 } // namespace modules

@@ -333,10 +333,13 @@ void Win32FileWatcher::checkIOCompletion() {
             beginRead(item);
         }
 
-        // 回调必须在锁内执行：锁外执行时 unwatch() 已移除 entry 并释放调用方
-        // 上下文，拷贝进 pendingCallbacks 的旧回调仍会触发（linux inotify 后端
-        // ASan 实测 heap-use-after-free，本处为同构缺陷）。watchesMutex_ 为
-        // recursive_mutex，回调重入 watch()/unwatch() 不死锁。
+        // Callbacks must run while holding the lock: when executed outside it,
+        // unwatch() may already have removed the entry and released the
+        // caller's context, so an old callback copied into pendingCallbacks
+        // would still fire (observed as heap-use-after-free under ASan on the
+        // linux inotify backend; this site has the same structural flaw).
+        // watchesMutex_ is a recursive_mutex, so callbacks re-entering
+        // watch()/unwatch() do not deadlock.
         for (auto& callback : pendingCallbacks) {
             callback();
         }

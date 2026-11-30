@@ -12,10 +12,12 @@ namespace wingman::platform::linux {
 
 namespace {
 
-// 宽容 error handler（同 x11_capture.cpp / x11_window.cpp）：Xlib 默认 handler
-// 会 exit() 杀死整个进程。显示器查询暴露给任意句柄输入（脚本 getWindows 后
-// 窗口销毁 → getMonitorFromWindow 死句柄 → XGetWindowAttributes BadWindow），
-// 必须让失败的请求以 NULL 返回值/降级呈现而不是进程死亡。
+// Tolerant error handler (same as x11_capture.cpp / x11_window.cpp): Xlib's
+// default handler would exit() and kill the whole process. Monitor queries are
+// exposed to arbitrary handle input (after a script's getWindows, the window
+// may be destroyed → getMonitorFromWindow gets a dead handle →
+// XGetWindowAttributes BadWindow), so failed requests must surface as a NULL
+// return / degraded result instead of process death.
 int screenXErrorHandler(Display*, XErrorEvent*) {
     return 0;
 }
@@ -28,12 +30,13 @@ public:
     ~X11Screen() override { shutdown(); }
 
     bool initialize() override {
-        display_ = openX11Display(nullptr);  // 瞬态 accept 拒绝重试，见 x11_display.hpp
+        display_ = openX11Display(nullptr);  // retries transient accept rejections, see x11_display.hpp
         if (!display_) {
             spdlog::error("X11Screen: failed to open X display");
             return false;
         }
-        // 幂等安装（同进程重复 initialize 指向同一函数，无叠加效应）
+        // Idempotent install (repeated initialize in the same process points to
+        // the same function; installing again has no cumulative effect)
         XSetErrorHandler(screenXErrorHandler);
         root_ = DefaultRootWindow(display_);
         initialized_ = true;
@@ -191,8 +194,8 @@ public:
             for (int j = 0; j < screenResources->nmode; j++) {
                 if (screenResources->modes[j].id == modeId) {
                     auto& m = screenResources->modes[j];
-                    // Xvfb/虚拟 GPU 的模式 dotClock 可为 0：0/0 → NaN →
-                    // (int)NaN 为 UB（实测得 INT_MIN 垃圾刷新率流向调用方）
+                    // Under Xvfb/virtual GPUs a mode's dotClock can be 0: 0/0 → NaN →
+                    // (int)NaN is UB (observed INT_MIN garbage refresh rate reaching callers)
                     double rate = (m.dotClock > 0 && m.hTotal > 0 && m.vTotal > 0)
                         ? m.dotClock / static_cast<double>(m.hTotal * m.vTotal)
                         : 0.0;

@@ -12,12 +12,13 @@ namespace modules {
 
 ModuleDescriptor createMacroModule();
 
-// 依赖反转注入点：runtime 启动时把持有的 MacroRecorder 实例注入进来，
-// 让 wingman.macro.* 与 RPC macro.* 操作同一实例，避免双实例冲突。
-// 未注入时（如单脚本 CLI 模式）模块内部 lazy 创建默认实例。
+// Dependency-inversion injection point: the runtime injects the MacroRecorder
+// instance it holds at startup, so wingman.macro.* and RPC macro.* operate on the
+// same instance, avoiding double-instance conflicts.
+// When not injected (e.g. single-script CLI mode) the module lazily creates a default instance.
 void setGlobalRecorder(MacroRecorder* recorder);
 
-// 引擎 shutdown 时调用，释放模块内部默认实例。
+// Called on engine shutdown to release the module's internal default instance.
 void cleanupMacroModule();
 
 } // namespace modules

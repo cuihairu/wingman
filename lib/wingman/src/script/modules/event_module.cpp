@@ -194,7 +194,7 @@ ModuleDescriptor createEventModule() {
 	}, "subscription:int|string -> bool"});
 
 	// listener(id: int | name: string) -> listener|nil
-	// 查询单个监听器：按订阅 ID 或监听器名（同名取最早注册者）。
+	// Look up a single listener: by subscription ID or listener name (first registrant wins on duplicates).
 	mod.functions.push_back({"listener", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty()) return ScriptValue::fromBool(false);
 		if (args[0].isString()) {
@@ -209,7 +209,7 @@ ModuleDescriptor createEventModule() {
 	}, "id:int|name:string -> listener|nil"});
 
 	// listeners(type: string) -> listener[]
-	// 列出某事件的全部监听器（按订阅 ID 升序）；未注册事件返回空数组。
+	// List all listeners of an event (ascending by subscription ID); returns an empty array for unregistered events.
 	mod.functions.push_back({"listeners", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty() || !args[0].isString()) return ScriptValue::fromBool(false);
 		auto infos = EventHub::instance().subscriptionsForType(args[0].asString());
@@ -222,8 +222,9 @@ ModuleDescriptor createEventModule() {
 	}, "type:string -> listener[]"});
 
 	// clear(type?: string) -> nil
-	// 无参或 nil 清空全部监听（原语义）；传事件名只清理该事件的全部订阅；
-	// 其他类型参数属用法错误，返回 false 而不是静默全量清理。
+	// No argument or nil clears all listeners (original semantics); an event name clears
+	// only that event's subscriptions; any other argument type is a usage error and
+	// returns false instead of silently clearing everything.
 	mod.functions.push_back({"clear", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		if (args.empty() || args[0].isNull()) {
 			EventHub::instance().clear();

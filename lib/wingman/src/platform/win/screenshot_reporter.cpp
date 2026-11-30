@@ -1,5 +1,6 @@
-// Windows-only 组件，随平台目录选源（CMake WIN32 源列表），原 _WIN32
-// 整文件包裹壳已由目录级选源取代（薄层纪律）
+// Windows-only component, selected via the platform directory (CMake WIN32
+// source list); the former whole-file _WIN32 wrapper shell has been replaced by
+// directory-level source selection (thin-layer discipline)
 #include "screenshot_reporter.hpp"
 
 #include <algorithm>

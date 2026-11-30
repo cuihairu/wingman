@@ -18,10 +18,12 @@ void closeSocket(UnixSocketHandle fd) {
     close(fd);
 }
 
-// 对端断开后的 send 默认触发 SIGPIPE 终止整个进程（GUI/runtime 同样暴露，
-// 且 receiveLoop 感知断开与下一次 send 之间存在竞态窗口）。Linux 以
-// MSG_NOSIGNAL（send 侧）、macOS 以 SO_NOSIGPIPE（socket 侧）屏蔽，失败
-// 统一走既有 Error 状态而非进程死亡。Windows 无此语义（NamedPipe 通道）。
+// After the peer disconnects, send() by default raises SIGPIPE, killing the
+// whole process (GUI/runtime are equally exposed, and there is a race window
+// between receiveLoop noticing the disconnect and the next send()). Suppressed
+// on Linux via MSG_NOSIGNAL (send side) and on macOS via SO_NOSIGPIPE (socket
+// side); failures uniformly go through the existing Error state instead of
+// process death. Windows has no such semantics (NamedPipe channel).
 #if defined(__APPLE__)
 void disableSigpipe(UnixSocketHandle fd) {
     int one = 1;

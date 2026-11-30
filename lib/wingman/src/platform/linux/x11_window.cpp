@@ -14,10 +14,11 @@ namespace wingman::platform::linux {
 
 namespace {
 
-// 宽容 error handler（同 x11_capture.cpp）：Xlib 默认 handler 会 exit() 杀死
-// 整个进程。窗口句柄暴露给脚本/远端调用方，可能拿着已销毁窗口的旧句柄发起
-// 请求（getXxx → BadWindow、XSetInputFocus → BadMatch），必须以空值/false
-// 呈现失败而不是进程死亡。
+// Tolerant error handler (same as x11_capture.cpp): Xlib's default handler
+// would exit() and kill the whole process. Window handles are exposed to
+// script/remote callers, which may issue requests with a stale handle of an
+// already-destroyed window (getXxx → BadWindow, XSetInputFocus → BadMatch);
+// those failures must surface as an empty value/false instead of process death.
 int windowXErrorHandler(Display*, XErrorEvent*) {
     return 0;
 }
@@ -30,13 +31,15 @@ public:
     ~X11Window() override { shutdown(); }
 
     bool initialize() override {
-        // 瞬态 accept 拒绝（断开→重连竞态，见 x11_display.hpp），重试收口
+        // Transient accept rejections (disconnect→reconnect race, see
+        // x11_display.hpp) are retried and resolved here
         display_ = openX11Display(nullptr);
         if (!display_) {
             spdlog::error("X11Window: failed to open X display");
             return false;
         }
-        // 幂等安装（同进程重复 initialize 指向同一函数，无叠加效应）
+        // Idempotent install (repeated initialize in the same process points to
+        // the same function; installing again has no cumulative effect)
         XSetErrorHandler(windowXErrorHandler);
         root_ = DefaultRootWindow(display_);
         netWmName_ = XInternAtom(display_, "_NET_WM_NAME", False);

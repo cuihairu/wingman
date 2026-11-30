@@ -367,10 +367,11 @@ private:
 };
 
 /**
- * @brief HBITMAP 转 Bitmap（GDI 位图 → 32bpp BGRA 直拷贝）
+ * @brief HBITMAP -> Bitmap conversion (GDI bitmap -> 32bpp BGRA straight copy)
  *
- * 声明留在 win 薄层私有头，避免 Windows 类型进公共层
- * （公共层平台宏必须为 0）。
+ * The declaration lives in the win thin-layer private header so Windows types
+ * never enter the common layer (the common layer must keep platform macros
+ * at 0).
  */
 std::unique_ptr<Bitmap> bitmapFromHBITMAP(HBITMAP hbitmap) {
     BITMAP bm = {};

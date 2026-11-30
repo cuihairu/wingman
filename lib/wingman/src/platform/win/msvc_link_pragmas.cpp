@@ -1,9 +1,13 @@
-// MSVC 自动链接指令薄层：#pragma comment(lib) 是 MSVC 翻译单元级指令，
-// 不能进公共层（平台边界守卫禁 _WIN32 宏）。原散在 ml.cpp/ocr.cpp 的两条
-// 指令收敛于此；档位条件与 CMakeLists 一致（WINGMAN_ENABLE_ML /
-// WINGMAN_ENABLE_OCR 对应档位开启时对应 lib 才在链接路径），档位关闭
-// 时不发指令，避免 LNK1104 找不到未安装的 lib。非 Windows 平台由 CMake
-// target_link_libraries 提供同批库，本文件不参与编译（CMake win 源列表）。
+// Thin layer of MSVC auto-link directives: #pragma comment(lib) is an
+// MSVC translation-unit-level directive and must not enter the common layer
+// (the platform boundary guard forbids _WIN32 macros). The two directives
+// formerly scattered across ml.cpp/ocr.cpp are converged here; the tier
+// conditions match CMakeLists (the lib is only on the link path when the
+// corresponding WINGMAN_ENABLE_ML / WINGMAN_ENABLE_OCR tier is on). When a
+// tier is off, no directive is emitted, avoiding LNK1104 for a lib that is
+// not installed. On non-Windows platforms CMake's target_link_libraries
+// provides the same set of libraries and this file is not compiled (CMake win
+// source list).
 #ifdef _WIN32
 #ifdef WINGMAN_ENABLE_ML
 #pragma comment(lib, "onnxruntime")

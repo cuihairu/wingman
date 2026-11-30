@@ -1,7 +1,10 @@
-// 文件监视平台工厂薄层接口：各平台目录导出 createPlatformFileWatcher()
-// （内部完成 initialize 与失败回退/日志，语义与历史 ifdef 分支一致）。
-// 平台分支由 CMake 按目录选源收敛，本头文件与调用点保持零平台宏
-// （薄层纪律，见 docs/platform-abstraction-design.md §8）。
+// Thin factory interface for the platform file watcher: each platform directory
+// exports createPlatformFileWatcher() (which performs initialize internally,
+// along with failure fallback/logging, matching the semantics of the historical
+// ifdef branches).
+// Platform branching is consolidated by CMake selecting sources per directory;
+// this header and its call sites keep zero platform macros
+// (thin-layer discipline, see docs/platform-abstraction-design.md §8).
 #pragma once
 
 #include <memory>
@@ -9,7 +12,7 @@
 
 namespace wingman::platform {
 
-// 兜底实现（无平台后端或工厂失败时使用）
+// Fallback implementation (used when no platform backend exists or the factory fails)
 class NullFileWatcher final : public IFileWatcher {
 public:
     bool initialize() override { return true; }

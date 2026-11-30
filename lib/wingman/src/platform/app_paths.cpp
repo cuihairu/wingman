@@ -13,7 +13,7 @@ namespace wingman::platform {
 std::filesystem::path appDataDir() {
     std::filesystem::path base;
 #ifdef _WIN32
-    // 崩溃转储等机器级数据取 LocalAppData（Roaming 是跨机漫游场景）
+    // Machine-level data such as crash dumps goes to LocalAppData (Roaming is for cross-machine roaming)
     PWSTR path = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path))) {
         base = std::filesystem::path(path) / "wingman";
@@ -24,7 +24,7 @@ std::filesystem::path appDataDir() {
         base = std::filesystem::path(home) / "Library" / "Application Support" / "wingman";
     }
 #else
-    // XDG 基目录规范：XDG_DATA_HOME 须为绝对路径，否则按未设置处理
+    // XDG base directory spec: XDG_DATA_HOME must be an absolute path, otherwise treated as unset
     std::filesystem::path dataHome;
     if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
         std::filesystem::path candidate(xdg);
@@ -63,7 +63,7 @@ std::filesystem::path roamingAppDataDir() {
     }
     return {};
 #else
-    // 非 Windows 保持历史口径（db 模块脚本数据目录基座，不走 XDG 变量）
+    // Non-Windows keeps the historical convention (base for the db module's script data directory; no XDG variables)
     if (const char* home = std::getenv("HOME")) {
         return std::filesystem::path(home) / ".local" / "share";
     }
@@ -79,7 +79,7 @@ std::filesystem::path executableDir() {
     }
     return {};
 #else
-    // 非 Windows 保持历史口径（game_profile 原实现用 CWD）
+    // Non-Windows keeps the historical convention (the original game_profile implementation used the CWD)
     return std::filesystem::current_path();
 #endif
 }

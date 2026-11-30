@@ -11,16 +11,17 @@ namespace modules {
 
 namespace {
 
-// runtime 注入的实例（优先使用，与 RPC macro.* 共享）。
+// Instance injected by the runtime (preferred; shared with RPC macro.*).
 std::atomic<MacroRecorder*> g_recorder{nullptr};
 
-// 未注入时的 lazy 默认实例（单脚本 CLI 等场景）。
+// Lazy default instance used when nothing is injected (single-script CLI etc.).
 std::unique_ptr<MacroRecorder> g_default;
 std::mutex g_defaultMutex;
 
-// 获取录制器引用。注入优先，否则 lazy 创建默认实例。
-// 注意：MacroRecorder 的平台 hook 通过全局 g_instance 指针回调，
-// 因此同时实际只有一个录制器能生效——单例语义与底层一致。
+// Get the recorder reference. Injection wins; otherwise lazily create the default instance.
+// Note: MacroRecorder's platform hooks call back through the global g_instance pointer,
+// so in practice only one recorder can be active at a time — the singleton semantics
+// match the underlying layer.
 MacroRecorder& recorder() {
     MacroRecorder* r = g_recorder.load(std::memory_order_acquire);
     if (r) return *r;
@@ -37,7 +38,7 @@ void setGlobalRecorder(MacroRecorder* recorder) {
 
 void cleanupMacroModule() {
     std::lock_guard<std::mutex> lock(g_defaultMutex);
-    // 仅释放模块自有的默认实例；runtime 注入的实例生命周期由 runtime 管理。
+    // Only release the module's own default instance; the runtime-injected instance's lifetime is owned by the runtime.
     g_default.reset();
 }
 
@@ -45,7 +46,7 @@ ModuleDescriptor createMacroModule() {
     ModuleDescriptor mod;
     mod.name = "macro";
 
-    // start() -> bool（是否正在录制）
+    // start() -> bool (whether currently recording)
     mod.functions.push_back({"start", [](const std::vector<ScriptValue>&) -> ScriptValue {
         recorder().start();
         return ScriptValue::fromBool(recorder().isRecording());

@@ -232,4 +232,5 @@
 
 - [x] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-001（第一批：lib/wingman 根层 40 文件 + CMakeLists.txt/version.hpp.in，CJK 归零；core_tests 2385 跑/2287 过/0 失败/97 环境跳过，平台边界门绿；commit `i18n: translate lib/wingman/ batch 1`）
 - [x] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-002（第二批：lib/wingman/src 主代码 40 文件（script/modules 17 + platform 14 + 根层 9），~986 行 CJK；i18n-keep 2 行=vision_module descriptor 签名串内嵌中文（pyi/hints 生成器解析对象，随 assets 批次处理）；pyi 审计 0 fail + hints 再生成无 diff；core_tests 2385/2287 过/0 失败；commit `i18n: translate lib/wingman/src batch 2`）
-- [ ] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-003
+- [x] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-003（第三批：lib/wingman/src 尾批 39 文件（platform win/linux/mac/android/posix 27 + script/modules 8 + 根层 4），全部注释级零 keep；pyi 审计 0 fail + hints 无 diff；core_tests 0 失败；边界门绿；commit `i18n: translate lib/wingman/src batch 3`；lib/wingman 仅余 vision_module.cpp 2 行 i18n-keep 与 tests/）
+- [ ] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-004

@@ -63,7 +63,7 @@ ModuleDescriptor createGameProfileModule() {
 		return ScriptValue::null();
 	}, "title:string -> id:string, name:string?"});
 
-	// ========== 目录与扫描 ==========
+	// ========== Directory and scanning ==========
 	mod.functions.push_back({"setProfilesDirectory", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		GameProfileManager::instance().setProfilesDirectory(args[0].asString());
 		return ScriptValue::fromBool(true);
@@ -78,7 +78,7 @@ ModuleDescriptor createGameProfileModule() {
 		return ScriptValue::fromBool(true);
 	}, "() -> bool"});
 
-	// ========== 模板 ==========
+	// ========== Templates ==========
 	mod.functions.push_back({"createTemplate", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		std::string id = GameProfileManager::instance().createProfileTemplate(args[0].asString());
 		if (id.empty()) return ScriptValue::null();
@@ -89,7 +89,7 @@ ModuleDescriptor createGameProfileModule() {
 		});
 	}, "gameName:string -> id:string, name:string?"});
 
-	// ========== 导入/导出（JSON）==========
+	// ========== Import/export (JSON) ==========
 	mod.functions.push_back({"exportJson", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		std::string jsonStr = GameProfileManager::instance().exportProfileToJson(args[0].asString());
 		return ScriptValue::fromString(jsonStr);
@@ -101,7 +101,7 @@ ModuleDescriptor createGameProfileModule() {
 		return ScriptValue::fromBool(GameProfileManager::instance().importProfileFromJson(jsonStr, id));
 	}, "json:string, id?:string -> bool"});
 
-	// ========== 导入/导出（包文件）==========
+	// ========== Import/export (package files) ==========
 	mod.functions.push_back({"exportPackage", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		return ScriptValue::fromBool(
 			GameProfileManager::instance().exportProfilePackage(args[0].asString(), args[1].asString()));
@@ -112,7 +112,7 @@ ModuleDescriptor createGameProfileModule() {
 			GameProfileManager::instance().importProfilePackage(args[0].asString()));
 	}, "packagePath:string -> bool"});
 
-	// ========== 删除 ==========
+	// ========== Deletion ==========
 	mod.functions.push_back({"delete", [](const std::vector<ScriptValue>& args) -> ScriptValue {
 		return ScriptValue::fromBool(GameProfileManager::instance().deleteProfile(args[0].asString()));
 	}, "id:string -> bool"});

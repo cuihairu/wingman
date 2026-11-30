@@ -6,14 +6,14 @@
 #include <unordered_map>
 
 namespace {
-// runtime 注入的 ScriptManager 指针（懒查询，规避循环依赖）。
+// ScriptManager pointer injected by the runtime (queried lazily to avoid a circular dependency).
 std::atomic<wingman::ScriptManager*> g_scriptManager{nullptr};
 } // namespace
 
 namespace wingman {
 namespace script {
 
-// 实现声明于 wingman/script/runtime_injections.hpp
+// Declared in wingman/script/runtime_injections.hpp
 void setScriptManager(ScriptManager* sm) {
     g_scriptManager.store(sm, std::memory_order_release);
 }
@@ -89,7 +89,8 @@ ModuleDescriptor createScriptModule() {
 
     // getStats(name) -> {runCount, successCount, failCount, lastDurationMs,
     //                    totalDurationMs, lastRunAt} | null
-    // 进程内累计口径：runCount 启动即计；stop 不计成败；失败含执行失败/超时。
+    // In-process cumulative accounting: runCount counts from start; stop counts as
+    // neither success nor failure; failures include execution errors and timeouts.
     mod.functions.push_back({"getStats", [](const std::vector<ScriptValue>& args) -> ScriptValue {
         auto* m = mgr();
         if (!m || args.empty()) return ScriptValue::null();
@@ -134,7 +135,8 @@ ModuleDescriptor createScriptModule() {
     }, "name:string -> bool"});
 
     // setEnv(name, key, value) -> bool
-    // 注：ScriptManager::setEnv 当前为全局环境（非 per-script）；name 参数保留以兼容调用形态。
+    // Note: ScriptManager::setEnv is currently a global environment (not per-script);
+    // the name argument is kept for call-shape compatibility.
     mod.functions.push_back({"setEnv", [](const std::vector<ScriptValue>& args) -> ScriptValue {
         auto* m = mgr();
         if (!m || args.size() < 3) return ScriptValue::fromBool(false);

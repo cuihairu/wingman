@@ -506,9 +506,11 @@ bool Win32Clipboard::hasFiles() {
 // ========== General Operations ==========
 
 void Win32Clipboard::clear() {
-    // 复用 openClipboard() 的重试逻辑（5 次 × 10ms）。
-    // 之前直接调用 OpenClipboard 无重试，当其他进程持有剪贴板锁时会静默失败，
-    // 导致后续 isEmpty() 误判（ClipboardTest.Clear 偶发失败的根因）。
+    // Reuse openClipboard()'s retry logic (5 attempts x 10ms).
+    // Calling OpenClipboard directly with no retries silently fails when
+    // another process holds the clipboard lock, which then makes the
+    // subsequent isEmpty() misjudge (root cause of the flaky
+    // ClipboardTest.Clear failure).
     if (!openClipboard()) {
         spdlog::error("[Win32Clipboard] Failed to open clipboard for clear");
         return;
@@ -571,9 +573,11 @@ bool Win32Clipboard::openClipboard() {
         return true;
     }
 
-    // 重试预算 ~500ms：Windows 剪贴板是全局资源，可能被剪贴板历史、云同步、
-    // 安全软件等其他进程短时占用。原 5×10ms=50ms 在并发测试/真实环境下偶发失败
-    // （ClipboardTest.Clear 等），提升到 20×25ms 显著降低竞态。
+    // Retry budget ~500ms: the Windows clipboard is a global resource that may
+    // be briefly held by other processes such as clipboard history, cloud sync,
+    // or security software. The original 5x10ms=50ms occasionally failed under
+    // concurrent tests / real-world conditions (ClipboardTest.Clear etc.);
+    // raising it to 20x25ms significantly reduces the race.
     for (int i = 0; i < 20; ++i) {
         if (OpenClipboard(nullptr)) {
             opened_ = true;
