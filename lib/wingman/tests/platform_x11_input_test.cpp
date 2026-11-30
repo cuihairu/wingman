@@ -2,7 +2,7 @@
 
 #include "platform_x11_test_common.hpp"
 
-// ========== 输入（XTest 注入 → XQueryPointer/XQueryKeymap 回读） ==========
+// ========== Input (XTest injection → XQueryPointer/XQueryKeymap read-back) ==========
 
 TEST_F(X11PlatformTest, InputMouseMoveRoundtrip) {
     auto input = wingman::platform::createDefaultInput();
@@ -26,16 +26,16 @@ TEST_F(X11PlatformTest, InputKeyDownReflectsInKeymap) {
 }
 
 
-// ========== XTest 输入全方法触达（鼠标键位/滚轮/拖拽/组合键/元信息） ==========
+// ========== Full XTest input method sweep (mouse buttons/wheel/drag/key combos/metadata) ==========
 
 TEST_F(X11PlatformTest, InputMouseFullSweep) {
     auto input = wingman::platform::createDefaultInput();
     ASSERT_NE(input, nullptr);
 
-    // 三键 click/doubleClick + X1/X2 侧键（getButtonCode 的 switch 全分支）。
-    // isMousePressed 经 XQueryPointer 回读按钮掩码：XTest fake 按键注入的是
-    // 事件而非指针物理状态，Xvfb 下掩码不翻转——只验证调用安全返回，
-    // 不假设按下状态可观测
+    // Three-button click/doubleClick + X1/X2 side buttons (all switch branches of getButtonCode).
+    // isMousePressed reads the button mask via XQueryPointer: XTest fake button injection sends
+    // events rather than changing physical pointer state, so the mask does not flip under Xvfb — only
+    // verify the calls return safely, do not assume pressed state is observable
     for (auto btn : {wingman::platform::MouseButton::Left,
                      wingman::platform::MouseButton::Middle,
                      wingman::platform::MouseButton::Right,
@@ -46,16 +46,16 @@ TEST_F(X11PlatformTest, InputMouseFullSweep) {
         input->mouseDown(btn);
         (void)input->isMousePressed(btn);
         input->mouseUp(btn);
-        EXPECT_FALSE(input->isMousePressed(btn)); // 松开后必无掩码
+        EXPECT_FALSE(input->isMousePressed(btn)); // no mask after release
     }
 
-    // 垂直/水平滚轮（X11 button 4/5 与 6/7 的 fake 事件序列）
+    // Vertical/horizontal wheel (fake event sequences for X11 buttons 4/5 and 6/7)
     input->mouseWheel(3);
     input->mouseWheel(-3);
     input->mouseWheelHorizontal(2);
     input->mouseWheelHorizontal(-2);
 
-    // 拖拽（mouseDown/Up 的封装）与相对移动
+    // Drag (a mouseDown/Up wrapper) and relative movement
     input->mouseMove(50, 50);
     input->mouseDragBegin(wingman::platform::MouseButton::Left);
     input->mouseMoveRelative(10, 10);
@@ -70,8 +70,8 @@ TEST_F(X11PlatformTest, InputKeySymMappingAndCombinations) {
     ASSERT_NE(input, nullptr);
     using KC = wingman::platform::KeyCode;
 
-    // toKeySym switch 全分支：逐键 XKeysymToKeycode 能解析出键码即证映射有效，
-    // 再经 keyPress 真注入（XTest 无窗口接收也安全）
+    // All toKeySym switch branches: if XKeysymToKeycode resolves a keycode for each key, the mapping is valid;
+    // then inject for real via keyPress (safe even with no window receiving under XTest)
     const std::vector<KC> allKeys = {
         KC::A, KC::B, KC::C, KC::D, KC::E, KC::F, KC::G, KC::H, KC::I, KC::J,
         KC::K, KC::L, KC::M, KC::N, KC::O, KC::P, KC::Q, KC::R, KC::S, KC::T,
@@ -87,24 +87,24 @@ TEST_F(X11PlatformTest, InputKeySymMappingAndCombinations) {
         KC::PrintScreen, KC::Pause,
     };
     for (auto key : allKeys) {
-        input->keyPress(key); // 真注入：XTest 无焦点窗口接收也安全
+        input->keyPress(key); // real injection: safe under XTest even with no focused window
     }
 
-    // 文本输入逐字符映射（含空格）
+    // Text input maps character by character (including spaces)
     input->textInput("wingman cov 1");
 
-    // 修饰键组合（Ctrl+C / Shift+Tab）
+    // Modifier combinations (Ctrl+C / Shift+Tab)
     input->keyCombination({KC::Control}, KC::C);
     input->keyCombination({KC::Shift}, KC::Tab);
 
-    // 文本输入声明支持
+    // Declared support for text input
     EXPECT_TRUE(input->supportsTextInput());
     EXPECT_TRUE(input->supportsRelativeMovement());
 }
 
 TEST_F(X11PlatformTest, InputConfigAndBackendMetadata) {
     wingman::platform::InputConfig config;
-    config.inputDelay = 100; // 触发 sleep() 延迟路径
+    config.inputDelay = 100; // triggers the sleep() delay path
     auto input = wingman::platform::createDefaultInput(config);
     ASSERT_NE(input, nullptr);
 
@@ -121,7 +121,7 @@ TEST_F(X11PlatformTest, InputConfigAndBackendMetadata) {
 TEST_F(X11PlatformTest, InputUnknownMouseButtonFallsBackToLeft) {
     auto input = wingman::platform::createDefaultInput();
     ASSERT_NE(input, nullptr);
-    // 越界枚举走 getButtonCode default 分支按左键码注入（218），不崩即达意
+    // An out-of-range enum takes the getButtonCode default branch and injects the left-button code (line 218); not crashing is sufficient
     input->mouseClick(static_cast<wingman::platform::MouseButton>(99));
     input->mouseDown(static_cast<wingman::platform::MouseButton>(99));
     input->mouseUp(static_cast<wingman::platform::MouseButton>(99));

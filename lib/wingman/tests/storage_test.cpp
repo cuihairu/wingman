@@ -85,9 +85,10 @@ protected:
     std::filesystem::path tempDir;
 
     void SetUp() override {
-        // random_device 而非裸 std::rand()：未播种时各进程产生相同序列，
-        // ctest --parallel 并行下目录名必然碰撞（TearDown 撞并行写入报
-        // Directory not empty，CI 实测）
+        // random_device rather than bare std::rand(): unseeded rand produces
+        // the same sequence in every process, so directory names would collide
+        // under ctest --parallel (TearDown hits concurrent writes and reports
+        // "Directory not empty", observed in CI)
         tempDir = std::filesystem::temp_directory_path() /
             ("wingman_test_storage_" + std::to_string(std::random_device{}()));
         std::filesystem::create_directories(tempDir);
@@ -179,8 +180,9 @@ TEST(StorageFactoryTest, CreateSession) {
 }
 
 TEST(StorageFactoryTest, CreateLocal) {
-    // random_device 而非裸 std::rand()（同 SetUp）：未播种时各进程序列相同，
-    // 并行下目录名碰撞会互相 remove_all 对方正使用的目录
+    // random_device rather than bare std::rand() (same as SetUp): unseeded
+    // sequences match across processes, so colliding directory names would
+    // make parallel runs remove_all each other's in-use directories
     auto dir = std::filesystem::temp_directory_path() /
         ("wingman_test_factory_" + std::to_string(std::random_device{}()));
     auto storage = StorageFactory::createLocal(dir);

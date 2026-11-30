@@ -1,6 +1,6 @@
 #pragma once
 
-#include "test_helpers.hpp" // 静态初始化 WINGMAN_CONFIG_DIR -> 临时目录，避免污染真实 config
+#include "test_helpers.hpp" // statically initializes WINGMAN_CONFIG_DIR -> temp dir, avoiding real config pollution
 #include "wingman/script/module_registry.hpp"
 #include "wingman/script/iscript_engine.hpp"
 #include "wingman/json.hpp"
@@ -43,7 +43,7 @@ inline bool result_is_string_or_null(const ScriptValue& v) {
     return v.isString() || v.isNull();
 }
 
-// Plan 5: 配置修改测试的全局状态守卫，测试结束自动恢复 Human mouse/keyboard 配置
+// Plan 5: global-state guard for config-mutation tests; restores Human mouse/keyboard config on exit
 struct HumanConfigGuard {
     HumanMouseConfig mc = Human::mouse().getConfig();
     HumanKeyboardConfig kc = Human::keyboard().getConfig();

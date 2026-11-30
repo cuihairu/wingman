@@ -26,14 +26,14 @@ TEST(BtModuleFunctionsTest, RemoveDoesNotCrash) {
 }
 
 
-// ========== Plan 7: bt 节点构造脚本桥接 ==========
+// ========== Plan 7: bt node construction script bridge ==========
 
 TEST(BtModuleFunctionsTest, SequenceReturnsPositiveHandle) {
     auto fn = findFunction("bt", "sequence");
     ASSERT_FALSE(fn.name.empty());
     auto h = fn({ScriptValue::fromString("seq1")});
     ASSERT_TRUE(h.isInt());
-    EXPECT_GT(h.asInt(), 0); // 有效句柄 ≥ 1
+    EXPECT_GT(h.asInt(), 0); // valid handle >= 1
 }
 
 TEST(BtModuleFunctionsTest, SelectorReturnsPositiveHandle) {
@@ -45,7 +45,7 @@ TEST(BtModuleFunctionsTest, SelectorReturnsPositiveHandle) {
 TEST(BtModuleFunctionsTest, SequenceDefaultNameDoesNotCrash) {
     auto fn = findFunction("bt", "sequence");
     ASSERT_FALSE(fn.name.empty());
-    EXPECT_GT(fn({}).asInt(), 0); // 无参 → 默认名
+    EXPECT_GT(fn({}).asInt(), 0); // no args -> default name
 }
 
 TEST(BtModuleFunctionsTest, ParallelWithPolicyStringReturnsHandle) {
@@ -58,7 +58,7 @@ TEST(BtModuleFunctionsTest, ParallelWithPolicyStringReturnsHandle) {
 TEST(BtModuleFunctionsTest, ParallelDefaultPolicyReturnsHandle) {
     auto fn = findFunction("bt", "parallel");
     ASSERT_FALSE(fn.name.empty());
-    EXPECT_GT(fn({}).asInt(), 0); // 无参 → 默认 SUCCEED_ON_ALL
+    EXPECT_GT(fn({}).asInt(), 0); // no args -> default SUCCEED_ON_ALL
 }
 
 TEST(BtModuleFunctionsTest, WaitReturnsPositiveHandle) {
@@ -79,7 +79,7 @@ TEST(BtModuleFunctionsTest, InverterWithChildReturnsHandle) {
 TEST(BtModuleFunctionsTest, InverterInvalidChildReturnsZero) {
     auto fn = findFunction("bt", "inverter");
     ASSERT_FALSE(fn.name.empty());
-    EXPECT_EQ(fn({ScriptValue::fromInt(999999)}).asInt(), 0); // 无效 child handle → 0
+    EXPECT_EQ(fn({ScriptValue::fromInt(999999)}).asInt(), 0); // invalid child handle -> 0
 }
 
 TEST(BtModuleFunctionsTest, RepeatWithCountReturnsHandle) {
@@ -106,7 +106,7 @@ TEST(BtModuleFunctionsTest, AddChildToParallelReturnsTrue) {
     auto seqFn = findFunction("bt", "sequence");
     auto addFn = findFunction("bt", "addChild");
     int64_t parent = parFn({}).asInt();
-    int64_t child = seqFn({}).asInt(); // 复合节点也可作 child
+    int64_t child = seqFn({}).asInt(); // a composite node can also serve as a child
     EXPECT_TRUE(addFn({ScriptValue::fromInt(parent), ScriptValue::fromInt(child)}).asBool());
 }
 
@@ -118,7 +118,7 @@ TEST(BtModuleFunctionsTest, AddChildInvalidParentReturnsFalse) {
 }
 
 TEST(BtModuleFunctionsTest, AddChildToLeafReturnsFalse) {
-    // 叶子/装饰节点不支持 addChild（仅复合节点 Sequence/Selector/Parallel 支持）
+    // Leaf/decorator nodes do not support addChild (only composite nodes Sequence/Selector/Parallel do)
     auto waitFn = findFunction("bt", "wait");
     auto addFn = findFunction("bt", "addChild");
     int64_t leaf = waitFn({ScriptValue::fromInt(10)}).asInt();
@@ -129,7 +129,7 @@ TEST(BtModuleFunctionsTest, AddChildToLeafReturnsFalse) {
 TEST(BtModuleFunctionsTest, ConditionWithCallableReturnsHandle) {
     auto fn = findFunction("bt", "condition");
     ASSERT_FALSE(fn.name.empty());
-    // callable 返回 bool true（模拟脚本条件函数）
+    // callable returns bool true (simulating a script condition function)
     ScriptValue cb = ScriptValue::fromCallable([](const std::vector<ScriptValue>&) -> ScriptValue {
         return ScriptValue::fromBool(true);
     });
@@ -140,14 +140,14 @@ TEST(BtModuleFunctionsTest, ConditionWithCallableReturnsHandle) {
 TEST(BtModuleFunctionsTest, ConditionInvalidCallableReturnsZero) {
     auto fn = findFunction("bt", "condition");
     ASSERT_FALSE(fn.name.empty());
-    // 第二参非 callable → 返回 0
+    // second arg not callable -> returns 0
     EXPECT_EQ(fn({ScriptValue::fromString("bad"), ScriptValue::fromInt(123)}).asInt(), 0);
 }
 
 TEST(BtModuleFunctionsTest, ConditionMissingCallableReturnsZero) {
     auto fn = findFunction("bt", "condition");
     ASSERT_FALSE(fn.name.empty());
-    EXPECT_EQ(fn({ScriptValue::fromString("nocb")}).asInt(), 0); // 缺 callable
+    EXPECT_EQ(fn({ScriptValue::fromString("nocb")}).asInt(), 0); // missing callable
 }
 
 TEST(BtModuleFunctionsTest, ActionWithCallableReturnsHandle) {
@@ -184,7 +184,7 @@ TEST(BtModuleFunctionsTest, SetRootInvalidTreeReturnsFalse) {
     EXPECT_FALSE(setRootFn({ScriptValue::fromString("no_such_tree_xyz"), ScriptValue::fromInt(node)}).asBool());
 }
 
-// 端到端：condition(true) + action(SUCCESS) 组装成 sequence，setRoot，tick → SUCCESS
+// End-to-end: condition(true) + action(SUCCESS) assembled into a sequence, setRoot, tick -> SUCCESS
 TEST(BtModuleFunctionsTest, EndToEndConditionActionTickReturnsSuccess) {
     auto createFn = findFunction("bt", "create");
     auto seqFn = findFunction("bt", "sequence");
@@ -217,7 +217,7 @@ TEST(BtModuleFunctionsTest, EndToEndConditionActionTickReturnsSuccess) {
     removeFn({ScriptValue::fromString(tree)});
 }
 
-// 端到端：condition(false) → sequence 失败 → tick → FAILURE
+// End-to-end: condition(false) -> sequence fails -> tick -> FAILURE
 TEST(BtModuleFunctionsTest, EndToEndFalseConditionTickReturnsFailure) {
     auto createFn = findFunction("bt", "create");
     auto seqFn = findFunction("bt", "sequence");

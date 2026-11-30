@@ -163,14 +163,14 @@ TEST(HumanModuleFunctionsTest, KeyboardTypeDoesNotCrash) {
 }
 
 
-// ========== Plan 5: human 高层 API（文档声明） ==========
+// ========== Plan 5: human high-level API (as documented) ==========
 
 TEST(HumanModuleFunctionsTest, GetConfigReturnsHighLevelFields) {
     auto fn = findFunction("human", "getConfig");
     ASSERT_FALSE(fn.name.empty());
     auto result = fn({});
     EXPECT_TRUE(result.isObject());
-    // 文档承诺的 4 个扁平字段（human.md:359）
+    // Four flat fields promised by the docs (human.md:359)
     EXPECT_NE(result.get("delay_min"), nullptr);
     EXPECT_NE(result.get("delay_max"), nullptr);
     EXPECT_NE(result.get("move_speed"), nullptr);
@@ -178,7 +178,7 @@ TEST(HumanModuleFunctionsTest, GetConfigReturnsHighLevelFields) {
 }
 
 TEST(HumanModuleFunctionsTest, SetConfigUpdatesDelayRangeRoundTrip) {
-    HumanConfigGuard hcg; // 测试结束恢复全局 Human 配置
+    HumanConfigGuard hcg; // restore global Human config when the test ends
     auto setFn = findFunction("human", "setConfig");
     auto getFn = findFunction("human", "getConfig");
     ASSERT_FALSE(setFn.name.empty());
@@ -194,10 +194,10 @@ TEST(HumanModuleFunctionsTest, SetConfigUpdatesDelayRangeRoundTrip) {
 }
 
 TEST(HumanModuleFunctionsTest, SetConfigUnknownKeyDoesNotCrash) {
-    HumanConfigGuard hcg; // 测试结束恢复全局 Human 配置
+    HumanConfigGuard hcg; // restore global Human config when the test ends
     auto fn = findFunction("human", "setConfig");
     ASSERT_FALSE(fn.name.empty());
-    // 未知 key 应静默忽略（脚本层惯例），不抛异常
+    // Unknown keys should be silently ignored (script-layer convention), not throw
     EXPECT_NO_THROW(fn({ScriptValue::fromString("nonexistent_key"), ScriptValue::fromInt(1)}));
 }
 

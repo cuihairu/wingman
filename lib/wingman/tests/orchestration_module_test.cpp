@@ -1,13 +1,13 @@
 #include "orchestration_test_helpers.hpp"
 
-// ========== 提交校验 ==========
+// ========== submission validation ==========
 
 TEST(OrchestrationModuleTest, SubmitRejectsMalformedDefinitions) {
 	auto mod = createOrchestrationModule();
 	auto submit = findFn(mod, "submit_workflow");
 	ASSERT_FALSE(submit.name.empty());
 
-	// 缺参 / 非对象 / tasks 缺失 / tasks 空数组
+	// missing args / non-object / tasks missing / tasks empty array
 	ASSERT_TRUE(submit({}).isNull());
 	ASSERT_TRUE(submit({ScriptValue::fromString("nope")}).isNull());
 	ASSERT_TRUE(submit({ScriptValue::fromObject({})}).isNull());
@@ -21,19 +21,19 @@ TEST(OrchestrationModuleTest, SubmitRejectsMalformedTaskEntries) {
 	auto submit = findFn(mod, "submit_workflow");
 	ASSERT_FALSE(submit.name.empty());
 
-	// 任务非对象
+	// task is not an object
 	ASSERT_TRUE(submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({ScriptValue::fromInt(1)})}
 	})}).isNull());
 
-	// 缺 id / id 非字符串
+	// missing id / id not a string
 	ASSERT_TRUE(submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({ScriptValue::fromObject({
 			{"run", callable([] { return ScriptValue::null(); })}
 		})})}
 	})}).isNull());
 
-	// 缺 run / run 非可调用体
+	// missing run / run not callable
 	ASSERT_TRUE(submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({ScriptValue::fromObject({
 			{"id", ScriptValue::fromString("a")}
@@ -46,7 +46,7 @@ TEST(OrchestrationModuleTest, SubmitRejectsMalformedTaskEntries) {
 		})})}
 	})}).isNull());
 
-	// dependsOn 非数组 / 含非字符串元素
+	// dependsOn not an array / contains non-string elements
 	ASSERT_TRUE(submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({ScriptValue::fromObject({
 			{"id", ScriptValue::fromString("a")},
@@ -62,7 +62,7 @@ TEST(OrchestrationModuleTest, SubmitRejectsMalformedTaskEntries) {
 		})})}
 	})}).isNull());
 
-	// 重复 id
+	// duplicate id
 	ASSERT_TRUE(submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({
 			ScriptValue::fromObject({
@@ -99,7 +99,7 @@ TEST(OrchestrationModuleTest, SubmitRejectsDependencyCycles) {
 
 	auto run = callable([] { return ScriptValue::null(); });
 
-	// 自依赖
+	// self-dependency
 	auto selfDep = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({ScriptValue::fromObject({
 			{"id", ScriptValue::fromString("a")},
@@ -109,7 +109,7 @@ TEST(OrchestrationModuleTest, SubmitRejectsDependencyCycles) {
 	})});
 	ASSERT_TRUE(selfDep.isNull());
 
-	// 两节点环 a→b→a
+	// two-node cycle a->b->a
 	auto twoNode = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({
 			ScriptValue::fromObject({
@@ -126,7 +126,7 @@ TEST(OrchestrationModuleTest, SubmitRejectsDependencyCycles) {
 	})});
 	ASSERT_TRUE(twoNode.isNull());
 
-	// 三节点环 a→b→c→a（a 的 dependsOn 在 c，DFS 从 a 出发应回边命中）
+	// three-node cycle a->b->c->a (a's dependsOn lists c; DFS starting at a should hit the back edge)
 	auto threeNode = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({
 			ScriptValue::fromObject({
@@ -154,7 +154,7 @@ TEST(OrchestrationModuleTest, SubmitRejectsNonThreadSafeCallable) {
 	auto submit = findFn(mod, "submit_workflow");
 	ASSERT_FALSE(submit.name.empty());
 
-	// 订阅 orchestration.error 拒绝事件（事件负载 {"error": reason}）
+	// subscribe to orchestration.error rejection events (payload {"error": reason})
 	std::atomic<int> errorEvents{0};
 	std::string lastError;
 	std::mutex errorMutex;
@@ -166,7 +166,7 @@ TEST(OrchestrationModuleTest, SubmitRejectsNonThreadSafeCallable) {
 		},
 		"orchestration-test");
 
-	// threadSafe=false 模拟 Lua 可调用体（fromCallable 第二参默认 false）
+	// threadSafe=false simulates a Lua callable (fromCallable's second arg defaults to false)
 	auto luaLike = ScriptValue::fromCallable([](const std::vector<ScriptValue>&) -> ScriptValue {
 		return ScriptValue::null();
 	});
@@ -188,10 +188,11 @@ TEST(OrchestrationModuleTest, SubmitRejectsNonThreadSafeCallable) {
 }
 
 
-// ========== 历史账本（提交/终局落盘 + 启动恢复） ==========
-// 账本路径重定向：本进程第一次访问账本前把 WINGMAN_WORKFLOW_LEDGER 指到
-// 临时文件，避免测试写入真实 app 数据目录。静态初始化在主程序开始前完成，
-// 与本 TU 内任意 TEST 的执行顺序无关。
+// ========== history ledger (submit/terminal persistence + startup recovery) ==========
+// Ledger path redirection: before this process first accesses the ledger, point
+// WINGMAN_WORKFLOW_LEDGER at a temp file so tests never write to the real app
+// data directory. Static initialization completes before main, independent of
+// the execution order of any TEST in this TU.
 namespace {
 
 std::string ledgerTestFile() {
@@ -203,7 +204,7 @@ std::string ledgerTestFile() {
 		std::filesystem::remove(p, ec);
 		file = p.string();
 	} catch (...) {
-		// 临时目录不可得时不改环境变量，单例退回 app 数据目录
+		// if no temp directory is available, don't change the env var; the singleton falls back to the app data directory
 	}
 	return file;
 }
@@ -267,7 +268,7 @@ TEST(OrchestrationModuleTest, SubmittedWorkflowPersistsToHistory) {
 		return status && status->isString() && status->asString() == "succeeded";
 	}));
 
-	// 终局账本落盘与调度线程异步：轮询至本条工作流的终局记录出现
+	// terminal ledger persistence is async with the scheduling thread: poll until this workflow's terminal record appears
 	const std::string want = workflowId.asString();
 	EXPECT_TRUE(spinUntil([&] {
 		const ScriptValue records = history({ScriptValue::fromInt(500)});
@@ -286,7 +287,7 @@ TEST(OrchestrationModuleTest, SubmittedWorkflowPersistsToHistory) {
 		return false;
 	}));
 
-	// 默认 limit 生效：视图非空，每项必带 status
+	// default limit in effect: the view is non-empty and every item carries status
 	const ScriptValue small = history({});
 	ASSERT_TRUE(small.isArray());
 	EXPECT_GT(small.size(), 0u);

@@ -1,8 +1,8 @@
-// MacroRecorder 平台无关状态机离线测试：recordEvent 直接注入事件驱动
-// 去重/持久化/回放/暂停恢复全链路，不依赖 XRecord（Xvfb 下 XRecord 链路
-// 由 RecorderX11E2E.* 覆盖——EnableContext 必然失败、真桌面人工验证）。
-// 覆盖 x11_recorder.cpp 的 saveToLua 六类型分支 / saveToJSON / loadFromJSON
-// 错误三分支 / playback 真实 XTest 注入 / Xvfb 下 start 失败路径。
+// Platform-independent MacroRecorder state-machine offline test: recordEvent injects events directly to drive
+// dedup/persistence/playback/pause-resume end-to-end, without XRecord (under Xvfb the XRecord path
+// is covered by RecorderX11E2E.* — EnableContext always fails there; real desktop is manually verified).
+// Covers x11_recorder.cpp's six saveToLua event-type branches / saveToJSON / the three loadFromJSON
+// error branches / real XTest injection in playback / the Xvfb start-failure path.
 #if defined(__linux__) && !defined(__APPLE__)
 
 #include <gtest/gtest.h>
@@ -10,7 +10,7 @@
 #include "wingman/platform/input_factory.hpp"
 
 #include <X11/Xlib.h>
-#include "platform/linux/x11_display.hpp"  // openX11Display：瞬态 accept 拒绝重试
+#include "platform/linux/x11_display.hpp"  // openX11Display: retries transient accept rejections
 
 #include <cstdio>
 #include <cstdlib>
@@ -73,13 +73,13 @@ TEST(MacroRecorderOffline, RecordEventDedupsConsecutiveMoves) {
 
     rec.recordEvent(makeEvent(RecordedEventType::MouseMove, 10, 10));
     rec.recordEvent(makeEvent(RecordedEventType::MouseMove, 20, 20));
-    EXPECT_EQ(rec.getEventCount(), 1u);  // 连续 Move 合并替换
+    EXPECT_EQ(rec.getEventCount(), 1u);  // consecutive moves are merged/replaced
 
     rec.recordEvent(makeEvent(RecordedEventType::KeyDown, 0, 0, 5, 0, 65));
     EXPECT_EQ(rec.getEventCount(), 2u);
 
     rec.recordEvent(makeEvent(RecordedEventType::MouseMove, 30, 30));
-    EXPECT_EQ(rec.getEventCount(), 3u);  // Move 前驱是 KeyDown，不去重
+    EXPECT_EQ(rec.getEventCount(), 3u);  // the move's predecessor is a KeyDown, so no dedup
 
     rec.clear();
     EXPECT_EQ(rec.getEventCount(), 0u);
@@ -105,7 +105,7 @@ TEST(MacroRecorderOffline, SaveToLuaEmitsAllEventTypes) {
     EXPECT_NE(lua.find("util.sleep(100)"), std::string::npos);
     std::remove(path.c_str());
 
-    // 不可写路径优雅 false
+    // Unwritable path returns false gracefully
     EXPECT_FALSE(rec.saveToLua("/nonexistent-dir-wm/macro.lua"));
 }
 
@@ -124,11 +124,11 @@ TEST(MacroRecorderOffline, SaveLoadJsonRoundtripAndErrorBranches) {
 
     const auto path2 = tempPath("json2");
     ASSERT_TRUE(loaded.saveToJSON(path2));
-    EXPECT_EQ(readFile(path), readFile(path2));  // 往返保真
+    EXPECT_EQ(readFile(path), readFile(path2));  // round-trip fidelity
     std::remove(path.c_str());
     std::remove(path2.c_str());
 
-    // 错误三分支：文件不存在 / 非法 JSON / 缺 events 数组
+    // Three error branches: missing file / invalid JSON / missing events array
     EXPECT_FALSE(loaded.loadFromJSON("/nonexistent-wm/rec.json"));
     const auto bad = tempPath("bad");
     { std::ofstream out(bad); out << "{not valid json"; }
@@ -150,7 +150,7 @@ TEST(MacroRecorderOffline, PauseResumeAndEmptyPlayback) {
     rec.resume();
     EXPECT_FALSE(rec.isPaused());
 
-    // 空事件 playback 立即返回（不触碰输入子系统）
+    // Playback with no events returns immediately (does not touch the input subsystem)
     rec.playback(100, 1);
     EXPECT_EQ(rec.getEventCount(), 0u);
 }
@@ -161,13 +161,13 @@ TEST(MacroRecorderOffline, PlaybackInjectsThroughXTest) {
     }
     MacroRecorder rec;
     rec.recordEvent(makeEvent(RecordedEventType::MouseMove, 320, 240));
-    rec.recordEvent(makeEvent(RecordedEventType::KeyDown, 0, 0, 0, 0, 0));  // 占位防 Move 合并
+    rec.recordEvent(makeEvent(RecordedEventType::KeyDown, 0, 0, 0, 0, 0));  // placeholder prevents move merging
     rec.recordEvent(makeEvent(RecordedEventType::MouseMove, 640, 480));
     ASSERT_EQ(rec.getEventCount(), 3u);
-    rec.playback(100, 1);  // timestamp 相同 → 无 sleep
+    rec.playback(100, 1);  // identical timestamps → no sleep
 
-    // 终点位置真实注入（Xvfb XQueryPointer 回读位置可信；按钮掩码不可信，
-    // 故只注入 Move 驱动）
+    // The end position is really injected (Xvfb XQueryPointer read-back position is trustworthy; the button
+    // mask is not, so only moves are injected)
     auto input = wingman::platform::createDefaultInput();
     ASSERT_NE(input, nullptr);
     const auto pos = input->getMousePosition();
@@ -176,8 +176,8 @@ TEST(MacroRecorderOffline, PlaybackInjectsThroughXTest) {
 }
 
 TEST(MacroRecorderOffline, EmitsRecordedAndStateEvents) {
-    // 录制事件流导出 + 状态事件统一事件源：recordEvent → macro.recorded（每条），
-    // pause/resume/playback → macro.state（source "macro"）。
+    // Recorded event-stream export + unified event source for state events: recordEvent → macro.recorded (one per event),
+    // pause/resume/playback → macro.state (source "macro").
     wingman::EventHub& hub = wingman::EventHub::instance();
     std::mutex mutex;
     std::vector<std::string> recordedTypes;
@@ -198,7 +198,7 @@ TEST(MacroRecorderOffline, EmitsRecordedAndStateEvents) {
     rec.recordEvent(makeEvent(RecordedEventType::KeyDown, 0, 0, 5, 0, 65));
     rec.pause();
     rec.resume();
-    rec.playback(100, 1);  // 有事件 → emit playing + stopped（无输入注入干扰：Move 无坐标差）
+    rec.playback(100, 1);  // with events → emit playing + stopped (no input injection side effects: moves have no coordinate delta)
 
     hub.unsubscribe(subRec);
     hub.unsubscribe(subState);
@@ -207,7 +207,7 @@ TEST(MacroRecorderOffline, EmitsRecordedAndStateEvents) {
     ASSERT_EQ(recordedTypes.size(), 2u);
     EXPECT_EQ(recordedTypes[0], "mouse_move");
     EXPECT_EQ(recordedTypes[1], "key_down");
-    // 状态序列：paused → recording → playing → stopped
+    // State sequence: paused → recording → playing → stopped
     ASSERT_GE(states.size(), 4u);
     EXPECT_EQ(states[0], "paused");
     EXPECT_EQ(states[1], "recording");
@@ -219,14 +219,14 @@ TEST(MacroRecorderOffline, StartFailsGracefullyWithoutRecordExtension) {
     MacroRecorder rec;
     rec.start();
     if (rec.isRecording()) {
-        // 真实桌面（有 RECORD 扩展）：正向链路由 RecorderX11E2E.* 人工验证，
-        // 此处只保证 stop 幂等收敛
+        // Real desktop (with the RECORD extension): the positive path is manually verified by RecorderX11E2E.*,
+        // here we only ensure stop is idempotent and converges
         rec.stop();
         GTEST_SKIP() << "RECORD extension available (real desktop) — e2e case covers it";
     }
-    // Xvfb：XRecordCreateContext 失败 → 优雅回到未录制态
+    // Xvfb: XRecordCreateContext fails → gracefully returns to the not-recording state
     EXPECT_FALSE(rec.isRecording());
-    rec.stop();  // 未录制时 stop 幂等
+    rec.stop();  // stop is idempotent when not recording
     EXPECT_EQ(rec.getEventCount(), 0u);
 }
 

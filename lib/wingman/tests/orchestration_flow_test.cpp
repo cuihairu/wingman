@@ -1,6 +1,6 @@
 #include "orchestration_test_helpers.hpp"
 
-// ========== 查询面 ==========
+// ========== query surface ==========
 
 TEST(OrchestrationModuleTest, SnapshotShapeAndQueries) {
 	auto mod = createOrchestrationModule();
@@ -25,10 +25,11 @@ TEST(OrchestrationModuleTest, SnapshotShapeAndQueries) {
 	})});
 	ASSERT_TRUE(workflowId.isString());
 
-	// get_workflow 未知 ID → null
+	// get_workflow with an unknown ID -> null
 	ASSERT_TRUE(get({ScriptValue::fromString("no-such")}).isNull());
 
-	// 轮询到终局再断言任务态（提交返回时调度线程可能尚未落账）
+	// poll to a terminal state before asserting task statuses (the scheduling
+	// thread may not have recorded anything yet when submit returns)
 	auto workflow = get({workflowId});
 	ASSERT_TRUE(spinUntil([&] {
 		workflow = get({workflowId});
@@ -46,7 +47,7 @@ TEST(OrchestrationModuleTest, SnapshotShapeAndQueries) {
 	const ScriptValue& first = tasks->at(0);
 	ASSERT_EQ(first.get("id")->asString(), "a");
 	ASSERT_EQ(first.get("status")->asString(), "succeeded");
-	// 无依赖任务的 dependsOn 为空数组
+	// a task with no dependencies has an empty dependsOn array
 	const ScriptValue* firstDeps = first.get("dependsOn");
 	ASSERT_TRUE(firstDeps && firstDeps->isArray() && firstDeps->size() == 0u);
 	const ScriptValue& second = tasks->at(1);
@@ -57,7 +58,7 @@ TEST(OrchestrationModuleTest, SnapshotShapeAndQueries) {
 	ASSERT_EQ(secondDeps->size(), 1u);
 	ASSERT_EQ(secondDeps->at(0).asString(), "a");
 
-	// get_all_workflows 含本工作流快照
+	// get_all_workflows includes this workflow's snapshot
 	auto all = getAll({});
 	ASSERT_TRUE(all.isArray());
 	bool found = false;
@@ -71,9 +72,10 @@ TEST(OrchestrationModuleTest, SnapshotShapeAndQueries) {
 }
 
 
-// ========== 流程级状态事件 ==========
+// ========== flow-level status events ==========
 
-// 成功链：started → task_finished×N（调度序）→ finished(succeeded)，全序可断言
+// success chain: started -> task_finished x N (in scheduling order) -> finished(succeeded);
+// the full order is assertable
 TEST(OrchestrationModuleTest, FlowEventsOrderedForSucceededChain) {
 	auto mod = createOrchestrationModule();
 	auto submit = findFn(mod, "submit_workflow");
@@ -131,7 +133,7 @@ TEST(OrchestrationModuleTest, FlowEventsOrderedForSucceededChain) {
 		const ScriptValue* status = workflow.get("status");
 		return status && status->isString() && status->asString() == "succeeded";
 	}));
-	// finished 事件经调度线程发出，快照终态后稍等事件落账
+	// the finished event is emitted by the scheduling thread; wait a beat for the event to land after the snapshot reaches a terminal state
 	ASSERT_TRUE(spinUntil([&] {
 		std::lock_guard<std::mutex> lock(captureMutex);
 		return !finishedPayload.empty();
@@ -139,23 +141,23 @@ TEST(OrchestrationModuleTest, FlowEventsOrderedForSucceededChain) {
 
 	{
 		std::lock_guard<std::mutex> lock(captureMutex);
-		// 全序：started → task:a → task:b → finished（maxParallel 默认串行）
+		// full order: started -> task:a -> task:b -> finished (maxParallel defaults to serial)
 		EXPECT_EQ(log.count("started"), 1u);
 		EXPECT_EQ(log.count("finished"), 1u);
 		EXPECT_EQ(log.index("started"), 0u);
 		EXPECT_EQ(log.index("task:a"), 1u);
 		EXPECT_EQ(log.index("task:b"), 2u);
 		EXPECT_EQ(log.index("finished"), 3u);
-		// started 负载：workflow id + name
+		// started payload: workflow id + name
 		EXPECT_EQ(startedPayload.value("workflow", ""), wfId);
 		EXPECT_EQ(startedPayload.value("name", ""), "flow-ok");
-		// task_finished 负载：调度序 succeeded，且带 workflow 归属
+		// task_finished payload: succeeded in scheduling order, with workflow ownership
 		ASSERT_EQ(finishedTasks.size(), 2u);
 		EXPECT_EQ(finishedTasks[0].first, "a");
 		EXPECT_EQ(finishedTasks[0].second, "succeeded");
 		EXPECT_EQ(finishedTasks[1].first, "b");
 		EXPECT_EQ(finishedTasks[1].second, "succeeded");
-		// finished 负载：终态 + 计数
+		// finished payload: terminal status + counts
 		EXPECT_EQ(finishedPayload.value("workflow", ""), wfId);
 		EXPECT_EQ(finishedPayload.value("status", ""), "succeeded");
 		const nlohmann::json& counts = finishedPayload.at("tasks");
@@ -170,8 +172,9 @@ TEST(OrchestrationModuleTest, FlowEventsOrderedForSucceededChain) {
 	wingman::EventHub::instance().unsubscribe(subFin);
 }
 
-// 失败链：失败任务 task_finished(failed) 携带 error；finished 落 failed，
-// 失败传播的 skipped 不单发任务事件、只在 finished 计数可见
+// failure chain: the failed task's task_finished(failed) carries an error;
+// finished lands as failed; propagated skips emit no individual task events
+// and are visible only in the finished counts
 TEST(OrchestrationModuleTest, FlowEventsFailureChainCountsSkipped) {
 	auto mod = createOrchestrationModule();
 	auto submit = findFn(mod, "submit_workflow");
@@ -227,7 +230,7 @@ TEST(OrchestrationModuleTest, FlowEventsFailureChainCountsSkipped) {
 
 	{
 		std::lock_guard<std::mutex> lock(captureMutex);
-		// 仅真实执行的任务单发事件；传播 skipped 的 b 不发
+		// only actually executed tasks emit individual events; b, skipped by propagation, does not
 		EXPECT_EQ(log.count("task:a"), 1u);
 		EXPECT_EQ(log.count("task:b"), 0u);
 		EXPECT_EQ(failingTaskError, "boom");
@@ -243,7 +246,7 @@ TEST(OrchestrationModuleTest, FlowEventsFailureChainCountsSkipped) {
 	wingman::EventHub::instance().unsubscribe(subFin);
 }
 
-// 条件过滤链：when=false 的分支落 skipped，工作流仍 succeeded（正常控制流）
+// condition-filter chain: branches with when=false land skipped, and the workflow still succeeds (normal control flow)
 TEST(OrchestrationModuleTest, FlowEventsConditionSkipKeepsSucceeded) {
 	auto mod = createOrchestrationModule();
 	auto submit = findFn(mod, "submit_workflow");
@@ -295,8 +298,9 @@ TEST(OrchestrationModuleTest, FlowEventsConditionSkipKeepsSucceeded) {
 	wingman::EventHub::instance().unsubscribe(subFin);
 }
 
-// 取消：finished(canceled) 在取消决策点发出；执行中未收账任务不发
-// task_finished（内核终态以快照为准），计数落 other
+// cancellation: finished(canceled) is emitted at the cancel decision point;
+// tasks still running at that point emit no task_finished (the kernel's
+// terminal status follows the snapshot), and are counted as other
 TEST(OrchestrationModuleTest, FlowEventsCanceledReportsRunningAsOther) {
 	auto mod = createOrchestrationModule();
 	auto submit = findFn(mod, "submit_workflow");
@@ -320,10 +324,12 @@ TEST(OrchestrationModuleTest, FlowEventsCanceledReportsRunningAsOther) {
 			finishedPayload = msg.payload;
 		}, "orchestration-test");
 
-	// 旗标经 shared_ptr 由 worker 与测试两侧共同持有：worker 的生存期不归
-	// 测试帧管（工作流登记在进程级 manager，退出时才统一 join）——栈上旗标
-	// 在测试帧结束后即悬垂，worker 5ms 轮询一旦错过帧内存的 true，后续读
-	// 到的是复用栈帧的垃圾值，会永远循环到进程退出 join 卡死
+	// The flag is held via shared_ptr by both the worker and the test: the
+	// worker's lifetime is not tied to the test frame (workflows are registered
+	// in a process-level manager and joined only at exit) -- a stack flag would
+	// dangle once the test frame ended; if the worker's 5ms poll missed the
+	// true in that frame's memory, later reads would see garbage from a reused
+	// stack frame and loop forever, hanging the exit join
 	auto release = std::make_shared<std::atomic<bool>>(false);
 	auto blocked = ScriptValue::fromCallable([release](const std::vector<ScriptValue>&) -> ScriptValue {
 		while (!release->load()) std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -336,7 +342,7 @@ TEST(OrchestrationModuleTest, FlowEventsCanceledReportsRunningAsOther) {
 	})});
 	ASSERT_TRUE(workflowId.isString());
 
-	// 等任务确实开工（running）再取消，钉住 other=1 的判定窗口
+	// wait until the task has actually started (running) before canceling, to pin the other=1 window
 	ASSERT_TRUE(spinUntil([&] {
 		auto workflow = get({workflowId});
 		return taskStatus(workflow, "a") == "running";
@@ -360,19 +366,21 @@ TEST(OrchestrationModuleTest, FlowEventsCanceledReportsRunningAsOther) {
 		EXPECT_EQ(counts.value("canceled", 0), 0);
 		EXPECT_EQ(counts.value("other", 0), 1);
 		EXPECT_EQ(counts.value("total", 0), 1);
-		EXPECT_EQ(taskEvents, 0u);  // 执行中未收账：无 task_finished
+		EXPECT_EQ(taskEvents, 0u);  // not accounted for while running: no task_finished
 	}
 
-	// 断言后再放行 worker（协作取消不打断执行体，工作体须有限）
+	// release the worker only after asserting (cooperative cancel does not interrupt
+	// the callable body, so the work body must be finite)
 	*release = true;
 	wingman::EventHub::instance().unsubscribe(subTask);
 	wingman::EventHub::instance().unsubscribe(subFin);
 }
 
-// ========== 子任务产出聚合 ==========
+// ========== subtask output aggregation ==========
 
-// 快照聚合 run() 返回值：Int/Object 落 result 字段；返回 null 与失败任务
-// 不携带 result（失败走 error 字段）
+// The snapshot aggregates run() return values: Int/Object land in the result
+// field; returning null and failed tasks carry no result (failures use the
+// error field)
 TEST(OrchestrationModuleTest, TaskResultsAggregateIntoSnapshot) {
 	auto mod = createOrchestrationModule();
 	auto submit = findFn(mod, "submit_workflow");
@@ -435,26 +443,27 @@ TEST(OrchestrationModuleTest, TaskResultsAggregateIntoSnapshot) {
 	ASSERT_NE(tc, nullptr);
 	ASSERT_NE(td, nullptr);
 
-	// Int 产出原样聚合
+	// Int output aggregated verbatim
 	const ScriptValue* resA = ta->get("result");
 	ASSERT_TRUE(resA && resA->isInt());
 	EXPECT_EQ(resA->asInt(), 42);
-	// Object 产出原样聚合
+	// Object output aggregated verbatim
 	const ScriptValue* resB = tb->get("result");
 	ASSERT_TRUE(resB && resB->isObject());
 	const ScriptValue* x = resB->get("x");
 	ASSERT_TRUE(x && x->isString());
 	EXPECT_EQ(x->asString(), "v");
-	// 返回 null：字段省略（与未产出同形）
+	// returning null: field omitted (same shape as no output)
 	EXPECT_EQ(tc->get("result"), nullptr);
-	// 失败任务：无 result，有 error
+	// failed task: no result, has error
 	EXPECT_EQ(td->get("result"), nullptr);
 	const ScriptValue* errD = td->get("error");
 	ASSERT_TRUE(errD && errD->isString());
 	EXPECT_EQ(errD->asString(), "no result");
 }
 
-// 下游任务经 get_workflow 读上游产出（组合即数据流：b = a + 1）
+// A downstream task reads the upstream output via get_workflow (composition as
+// data flow: b = a + 1)
 TEST(OrchestrationModuleTest, DownstreamTaskReadsUpstreamResult) {
 	auto mod = createOrchestrationModule();
 	auto submit = findFn(mod, "submit_workflow");
@@ -462,7 +471,7 @@ TEST(OrchestrationModuleTest, DownstreamTaskReadsUpstreamResult) {
 	ASSERT_FALSE(submit.name.empty());
 	ASSERT_FALSE(get.name.empty());
 
-	ScriptValue workflowId;  // run 执行前 submit 已返回，捕获引用安全
+	ScriptValue workflowId;  // submit returns before run executes, so capturing by reference is safe
 	auto bRun = callable([&]() -> ScriptValue {
 		ScriptValue wf = get({workflowId});
 		const ScriptValue* tasks = wf.get("tasks");

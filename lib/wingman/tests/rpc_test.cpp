@@ -14,7 +14,7 @@ using namespace wingman;
 using namespace wingman::rpc;
 using json = nlohmann::json;
 
-// ========== RpcDispatcher 基础 ==========
+// ========== RpcDispatcher basics ==========
 
 TEST(RpcDispatcherTest, RegisterAndDispatch) {
     RpcDispatcher dispatcher;
@@ -128,7 +128,7 @@ TEST_F(TriggerRpcTest, AddTriggerFullConfig) {
 }
 
 TEST_F(TriggerRpcTest, AddTriggerParamsAsConfig) {
-    // 不带 "config" 包装时，params 本身作为配置
+    // Without a "config" wrapper, params themselves serve as the configuration
     auto response = call("trigger.add", {{"name", "direct"}, {"oneShot", true}, {"cooldown", 5}});
     EXPECT_TRUE(response["data"]["success"].get<bool>());
     size_t id = std::stoull(response["data"]["result"]["id"].get<std::string>());
@@ -274,8 +274,9 @@ TEST_F(TriggerRpcTest, ToggleNonexistentTrigger) {
 
 // ========== Asset Handlers ==========
 
-// asset.sync：server 下发的模板图片等资产落盘 assetsDir（与 Go 侧
-// internal/assets + handlers/asset.go 的 payload 契约对齐）
+// asset.sync: assets such as template images pushed by the server land in
+// assetsDir (aligned with the payload contract of internal/assets and
+// handlers/asset.go on the Go side)
 class AssetRpcTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -319,7 +320,7 @@ TEST_F(AssetRpcTest, SyncWritesFileAndReturnsPath) {
     EXPECT_TRUE(std::filesystem::exists(path));
     EXPECT_EQ(response["data"]["result"]["size"].get<size_t>(), content.size());
     EXPECT_EQ(readFile("btn.png"), content);
-    // 无 .tmp 残留
+    // No .tmp residue left behind
     EXPECT_FALSE(fileExists("btn.png.tmp"));
 }
 
@@ -345,7 +346,7 @@ TEST_F(AssetRpcTest, SyncRejectsBadNames) {
         EXPECT_FALSE(response["data"]["success"].get<bool>()) << name;
         EXPECT_EQ(response["data"]["error"], "invalid asset name");
     }
-    // 全拒路径不触碰文件系统（目录均不创建）
+    // The all-rejected path does not touch the filesystem (no directories created)
     EXPECT_FALSE(std::filesystem::exists(assetsDir));
 }
 

@@ -12,9 +12,11 @@ using namespace wingman;
 using namespace wingman::script;
 using namespace wingman::script::modules;
 
-// crypto / clipboard / macro 胶水层补测（2026-09-22 覆盖率收口）。
-// crypto 全部为纯计算（往返断言确定性最强）；clipboard/macro 依赖平台状态
-// （X11 剪贴板、录制 hook），无头下只断言返回形状与参数校验分支。
+// Gap-filling for the crypto / clipboard / macro glue layer (2026-09-22,
+// coverage wrap-up). crypto is pure computation (round-trip assertions are
+// deterministic); clipboard/macro depend on platform state (X11 clipboard,
+// recording hook), so headless runs only assert return shapes and argument
+// validation branches.
 
 namespace {
 
@@ -34,14 +36,14 @@ const ModuleDescriptor::FunctionEntry* findFunction(const ModuleDescriptor& mod,
 
 } // anonymous namespace
 
-// ========== crypto：纯计算往返 ==========
+// ========== crypto: pure-computation round trips ==========
 
 TEST(CryptoModuleTest, Sha256KnownVector) {
     auto mod = getModule("crypto");
     ASSERT_FALSE(mod.name.empty());
     const auto* fn = findFunction(mod, "sha256");
     ASSERT_NE(fn, nullptr);
-    // "abc" 的 SHA-256 标准测试向量
+    // Standard SHA-256 test vector for "abc"
     EXPECT_EQ((*fn)({ScriptValue::fromString("abc")}).asString(),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
@@ -87,17 +89,17 @@ TEST(CryptoModuleTest, AesRoundTripWithSalt) {
     ASSERT_FALSE(cipher.asString().empty());
     EXPECT_EQ((*dec)({cipher, ScriptValue::fromString("pw123")}).asString(), "secret payload");
 
-    // 带 salt 的往返（crypt 要求 salt 恰好 16 字节，即 32 个 hex 字符）
+    // Round trip with salt (crypt requires a salt of exactly 16 bytes, i.e. 32 hex chars)
     auto salted = (*enc)({ScriptValue::fromString("s2"), ScriptValue::fromString("pw"),
                           ScriptValue::fromString("aabbccddeeff00112233445566778899")});
     EXPECT_EQ((*dec)({salted, ScriptValue::fromString("pw")}).asString(), "s2");
 
-    // 非法长度 salt → 加密失败返回空串
+    // Invalid-length salt -> encryption fails and returns an empty string
     auto badSalt = (*enc)({ScriptValue::fromString("s3"), ScriptValue::fromString("pw"),
                            ScriptValue::fromString("aabb")});
     EXPECT_TRUE((*dec)({badSalt, ScriptValue::fromString("pw")}).asString().empty());
 
-    // 参数校验分支：非字符串/缺参 → 空串
+    // Argument-validation branches: non-string/missing args -> empty string
     EXPECT_EQ((*enc)({ScriptValue::fromInt(1), ScriptValue::fromString("pw")}).asString(), "");
     EXPECT_EQ((*enc)({ScriptValue::fromString("x")}).asString(), "");
     EXPECT_EQ((*dec)({ScriptValue::fromInt(2), ScriptValue::fromString("pw")}).asString(), "");
@@ -114,13 +116,13 @@ TEST(CryptoModuleTest, DeriveKeyGenerateSaltRandomBytes) {
     ASSERT_NE(randFn, nullptr);
 
     auto salt = (*saltFn)({ScriptValue::fromInt(16)}).asString();
-    EXPECT_EQ(salt.size(), 32u); // 16 字节 hex 编码
+    EXPECT_EQ(salt.size(), 32u); // 16 bytes encoded as hex
     auto key = (*derive)({ScriptValue::fromString("pw"), ScriptValue::fromString(salt),
                           ScriptValue::fromInt(1000), ScriptValue::fromInt(32)});
     EXPECT_EQ(key.asString().size(), 64u);
-    // 默认参数分支
+    // Default-argument branch
     EXPECT_EQ((*derive)({ScriptValue::fromString("pw"), ScriptValue::fromString(salt)}).asString().size(), 64u);
-    // 缺参分支
+    // Missing-argument branch
     EXPECT_EQ((*derive)({ScriptValue::fromString("pw")}).asString(), "");
 
     auto rnd = (*randFn)({ScriptValue::fromInt(8)}).asString();
@@ -133,13 +135,13 @@ TEST(CryptoModuleTest, HashAndCodecParamValidation) {
     for (const char* fname : {"sha256", "sha512", "base64Encode", "base64Decode", "hexEncode", "hexDecode"}) {
         const auto* fn = findFunction(mod, fname);
         ASSERT_NE(fn, nullptr) << fname;
-        // 非字符串与空参数均走校验分支返回空串
+        // Non-string and empty args both hit the validation branch and return an empty string
         EXPECT_EQ((*fn)({ScriptValue::fromInt(9)}).asString(), "") << fname;
         EXPECT_EQ((*fn)({}).asString(), "") << fname;
     }
 }
 
-// ========== clipboard：参数校验与平台失败语义 ==========
+// ========== clipboard: argument validation and platform failure semantics ==========
 
 TEST(ClipboardModuleTest, TextRoundTripWhenAvailable) {
     auto mod = getModule("clipboard");
@@ -148,8 +150,9 @@ TEST(ClipboardModuleTest, TextRoundTripWhenAvailable) {
     ASSERT_NE(setText, nullptr);
     ASSERT_NE(getText, nullptr);
 
-    // Xvfb 下剪贴板真实可用：往返成立；无显示环境 setText 失败，跳过往返断言。
-    // xclip daemon 化持 selection 是异步的，轮询等待（clipboard_poll.hpp）
+    // Under Xvfb the clipboard really works and the round trip holds; with no
+    // display setText fails, so skip the round-trip assertion. The xclip daemon
+    // holds the selection asynchronously, so poll and wait (clipboard_poll.hpp)
     if ((*setText)({ScriptValue::fromString("wingman-cov-text")}).asBool()) {
         EXPECT_TRUE(clipboard_test::waitFor(
             [&] { return (*getText)({}).asString() == "wingman-cov-text"; }));
@@ -160,12 +163,12 @@ TEST(ClipboardModuleTest, SetTextArgumentSafety) {
     auto mod = getModule("clipboard");
     const auto* setText = findFunction(mod, "setText");
     ASSERT_NE(setText, nullptr);
-    // 有参调用安全（无 X display 时返回 false；返回 null 也是合法失败语义）
+    // Calling with args is safe (returns false with no X display; returning null is also a valid failure semantic)
     auto result = (*setText)({ScriptValue::fromString("x")});
     EXPECT_TRUE(result.isBool() || result.isNull());
 }
 
-// ========== macro：录制器胶水状态机 ==========
+// ========== macro: recorder glue state machine ==========
 
 TEST(MacroModuleTest, StatusShapeAndStopLifecycle) {
     auto mod = getModule("macro");
@@ -185,7 +188,7 @@ TEST(MacroModuleTest, StatusShapeAndStopLifecycle) {
     ASSERT_NE(st.get("paused"), nullptr);
     ASSERT_NE(st.get("eventCount"), nullptr);
 
-    // 未录制状态下 stop/clear 是安全空操作
+    // stop/clear are safe no-ops when not recording
     (*stopFn)({});
     (*clearFn)({});
     EXPECT_GE((*countFn)({}).asInt(), 0);
@@ -200,12 +203,12 @@ TEST(MacroModuleTest, SaveLoadValidationBranches) {
     ASSERT_NE(saveJson, nullptr);
     ASSERT_NE(loadJson, nullptr);
 
-    // 非字符串/缺参 → false
+    // Non-string/missing args -> false
     EXPECT_FALSE((*saveLua)({ScriptValue::fromInt(1)}).asBool());
     EXPECT_FALSE((*saveLua)({}).asBool());
     EXPECT_FALSE((*saveJson)({ScriptValue::fromInt(1)}).asBool());
     EXPECT_FALSE((*loadJson)({ScriptValue::fromInt(1)}).asBool());
-    // 不存在的路径 → false（文件写入失败分支）
+    // Nonexistent path -> false (file-write failure branch)
     EXPECT_FALSE((*saveLua)({ScriptValue::fromString("/nonexistent-dir-cov/x.lua")}).asBool());
     EXPECT_FALSE((*loadJson)({ScriptValue::fromString("/nonexistent-dir-cov/x.json")}).asBool());
 }
@@ -227,17 +230,17 @@ TEST(MacroModuleTest, StartStopRoundTripAndPlayback) {
     ASSERT_NE(saveJson, nullptr);
     ASSERT_NE(loadJson, nullptr);
 
-    // start/stop 状态机（Xvfb 下 hook 可能启动失败，两种结果都合法）
+    // start/stop state machine (the hook may fail to start under Xvfb; both outcomes are valid)
     (*startFn)({});
     (*pauseFn)({});
     (*resumeFn)({});
     (*stopFn)({});
 
-    // playback 默认/显式参数分支（无事件回放为空操作）
+    // playback default/explicit-argument branches (replaying no events is a no-op)
     EXPECT_TRUE((*playbackFn)({}).asBool());
     EXPECT_TRUE((*playbackFn)({ScriptValue::fromInt(50), ScriptValue::fromInt(1)}).asBool());
 
-    // 空事件列表 saveToJSON 到临时文件成功 → loadFromJSON 往返
+    // saveToJSON with an empty event list to a temp file succeeds -> loadFromJSON round trip
     std::string path = "/tmp/wingman_cov_macro.json";
     bool saved = (*saveJson)({ScriptValue::fromString(path)}).asBool();
     if (saved) {

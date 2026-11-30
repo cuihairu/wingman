@@ -1,12 +1,16 @@
-// systemwatch 脚本模块桥接缺口补测：system_watcher_test 已盖注册/注销/门控
-// 基础面，本文件补齐剩余分支——参数校验矩阵、windowWatch 门控与簿记、
-// clearAll、watchCount 全分支，以及回调体真实触发（payload 构建/EventHub
-// 广播/脚本回调/两条 catch）。
-// 进程腿触发跨平台（受控子进程工厂同 system_watcher_test：Linux=唯一名
-// shebang 脚本、Windows=复制 ping.exe 唯一名自退）；窗口腿在无 WM 的 Xvfb
-// 上借 TestX11Window 直写 _NET_CLIENT_LIST（enumerate 数据源），仅 Linux
-// 编译、无 X 运行时 skip。Windows CI 是 codecov 唯一数据源，文件无条件编译，
-// 平台差异收进文件内分支（同 system_watcher_test.cpp 先例）。
+// Gap-filling for the systemwatch script-module bridge: system_watcher_test
+// already covers registration/unregister/gating basics; this file completes the
+// remaining branches -- the argument-validation matrix, windowWatch gating and
+// bookkeeping, clearAll, all watchCount branches, and real callback firing
+// (payload construction / EventHub broadcast / script callback / two catches).
+// Process-leg triggering is cross-platform (the controlled-child factory is
+// the same as system_watcher_test: Linux = unique-name shebang script, Windows
+// = copy ping.exe to a unique name and self-exit); the window leg uses
+// TestX11Window to write _NET_CLIENT_LIST directly (the enumerate data source)
+// under a WM-less Xvfb, compiling only on Linux and skipping when no X at
+// runtime. Windows CI is the sole codecov data source, so the file compiles
+// unconditionally, with platform differences folded into in-file branches
+// (same precedent as system_watcher_test.cpp).
 #include <gtest/gtest.h>
 #include "wingman/script/module_registry.hpp"
 #include "wingman/event.hpp"
@@ -29,8 +33,9 @@
 #endif
 
 #ifdef __linux__
-// 窗口腿（Linux-only）设施：TestX11Window / X11ServerLockGuard /
-// openX11Display（经头内 using 进入本 TU；Xlib 头随之带入）
+// Window-leg (Linux-only) facilities: TestX11Window / X11ServerLockGuard /
+// openX11Display (entered this TU via the in-header using; Xlib headers come
+// along)
 #include "platform_x11_test_common.hpp"
 #endif
 
@@ -44,7 +49,7 @@ namespace {
 bool findModule(const char* name, ModuleDescriptor& out) {
     for (const auto& mod : wingman::script::modules::getAllModules()) {
         if (mod.name == name) {
-            out = mod; // 按值拷贝：getAllModules() 临时 vector 取址即悬垂
+            out = mod; // copy by value: taking the address of an element from getAllModules()' temporary vector dangles
             return true;
         }
     }
@@ -72,8 +77,10 @@ bool waitFor(Pred pred, int maxMs = 6000) {
     return pred();
 }
 
-// 受控子进程工厂（同 system_watcher_test 的 UniqueSleepChild）：唯一名子进程，
-// 掺本进程 pid 避免并行互踩；到期自退，析构宽限终止 + 兜底强杀。
+// Controlled child-process factory (same as system_watcher_test's
+// UniqueSleepChild): unique-name children, mixing the process pid to avoid
+// parallel collisions; self-exit on expiry, grace termination then fallback
+// force kill on destruction.
 class ModuleProbeChild {
 public:
     explicit ModuleProbeChild(const std::string& tag) {
@@ -85,7 +92,7 @@ public:
             ("wsw-bin-" + name);
         std::filesystem::create_directories(binDir_);
 #ifdef _WIN32
-        name_ = name + ".exe"; // 进程名 = 镜像文件名含 .exe（两处口径一致）
+        name_ = name + ".exe"; // process name = image filename including .exe (consistent across both sites)
         bin_ = binDir_ / name_;
         char sysDir[MAX_PATH] = {};
         if (GetSystemDirectoryA(sysDir, MAX_PATH) == 0) return;
@@ -155,8 +162,8 @@ TEST(SystemWatchModuleGapsTest, ProcessWatchArgumentValidation) {
     const auto* processWatch = findFunction(mod, "processWatch");
     ASSERT_NE(processWatch, nullptr);
 
-    wingman::SystemWatcher::defaultInstance().unwatchAll(); // 清场
-    // 空参 / 末参非 callable → 0
+    wingman::SystemWatcher::defaultInstance().unwatchAll(); // clear the slate
+    // No args / last arg not callable -> 0
     EXPECT_EQ((*processWatch)({}).asInt(), 0);
     EXPECT_EQ((*processWatch)({ScriptValue::fromString("not-a-callable")}).asInt(), 0);
     EXPECT_EQ((*processWatch)({ScriptValue::fromInt(1)}).asInt(), 0);
@@ -171,14 +178,15 @@ TEST(SystemWatchModuleGapsTest, WindowWatchValidationAndBookkeeping) {
     ASSERT_NE(windowWatch, nullptr);
     ASSERT_NE(unwatch, nullptr);
 
-    wingman::SystemWatcher::defaultInstance().unwatchAll(); // 清场
+    wingman::SystemWatcher::defaultInstance().unwatchAll(); // clear the slate
 
-    // 空参 / 末参非 callable → 0
+    // No args / last arg not callable -> 0
     EXPECT_EQ((*windowWatch)({}).asInt(), 0);
     EXPECT_EQ((*windowWatch)({ScriptValue::fromString("just-a-title")}).asInt(), 0);
 
-    // 非线程安全 callable 拒绝 + systemwatch.error 事件（processWatch 门控
-    // 已有既有用例，windowWatch 腿同门控独立覆盖）
+    // Non-thread-safe callable is rejected + systemwatch.error event (the
+    // processWatch gate already has an existing case; the windowWatch leg
+    // covers the same gate independently)
     std::string errorText;
     const uint64_t sub = EventHub::instance().subscribe("systemwatch.error",
         [&](const EventMessage& msg) { errorText = msg.payload.value("error", ""); });
@@ -190,7 +198,7 @@ TEST(SystemWatchModuleGapsTest, WindowWatchValidationAndBookkeeping) {
     EXPECT_FALSE(errorText.empty());
     EventHub::instance().unsubscribe(sub);
 
-    // 线程安全 callable：带标题登记 → 注销 true → 重复注销 false
+    // Thread-safe callable: register with a title -> unregister true -> duplicate unregister false
     const int64_t id = (*windowWatch)({ScriptValue::fromString("no-such-window-xyz"),
                                        ScriptValue::fromCallable(nullCallable, true)}).asInt();
     ASSERT_GT(id, 0);
@@ -211,33 +219,38 @@ TEST(SystemWatchModuleGapsTest, ClearAllAndWatchCountVariants) {
     ASSERT_NE(clearAll, nullptr);
     ASSERT_NE(watchCount, nullptr);
 
-    wingman::SystemWatcher::defaultInstance().unwatchAll(); // 清场：计数从零起算
+    wingman::SystemWatcher::defaultInstance().unwatchAll(); // clear the slate: counts start from zero
 
     ScriptValue okCallable = ScriptValue::fromCallable(nullCallable, true);
     ASSERT_GT((*processWatch)({ScriptValue::fromString("p-xyz"), okCallable}).asInt(), 0);
     ASSERT_GT((*windowWatch)({ScriptValue::fromString("w-xyz"), okCallable}).asInt(), 0);
 
-    // watchCount 全分支：缺省 = 全部；process/window 按类别；未知类别 = 0
+    // All watchCount branches: default = everything; process/window by kind; unknown kind = 0
     EXPECT_EQ((*watchCount)({}).asInt(), 2);
     EXPECT_EQ((*watchCount)({ScriptValue::fromString("process")}).asInt(), 1);
     EXPECT_EQ((*watchCount)({ScriptValue::fromString("window")}).asInt(), 1);
     EXPECT_EQ((*watchCount)({ScriptValue::fromString("bogus")}).asInt(), 0);
 
-    // clearAll 清空全部并返回 null
+    // clearAll clears everything and returns null
     const ScriptValue cleared = (*clearAll)({});
     EXPECT_EQ((*watchCount)({}).asInt(), 0);
     EXPECT_TRUE(cleared.isNull() || cleared.asInt() == 0);
 }
 
-// 回调体真实触发（跨平台）：受控子进程驱动 started/exited。
-// priming 纪律：事件只在 primed 置位后（非首拍）触发——注册后起 canary
-// 子进程，观察到其 started 即证明 worker 存活且 ≥1 拍已跑（全部条目已
-// primed）；其后 child2 的 started/exited 全部免竞态。canary/child2 的
-// started 按 pid 断言不卡名字：首拍若落进 fork→exec 窗口（高负载下拉长），
-// 事件带 pre-exec 过渡名——名字正确性属 watcher diff 语义（既有 watcher
-// 用例钉），本用例只钉模块桥接面。记录回调验 payload 构建（object 形态 +
-// get 三键）；抛异常回调多拍事件自然走两条 catch。等待预算放宽：worker
-// 线程与轮询节拍在共享机高负载下可能被拖到秒级。
+// Real callback-body firing (cross-platform): controlled child processes
+// drive started/exited. Priming discipline: events only fire after primed is
+// set (not on the first poll) -- after registering, spawn a canary child;
+// observing its started proves the worker is alive and at least one poll has
+// run (all entries primed), after which child2's started/exited are race-free.
+// The canary/child2 started events are asserted by pid, not by name: if the
+// first poll falls into the fork->exec window (lengthened under high load), the
+// event carries a pre-exec transitional name -- name correctness belongs to
+// watcher diff semantics (pinned by existing watcher cases), while this case
+// only pins the module bridge. The recording callback verifies payload
+// construction (object shape + get of three keys); the throwing callback
+// naturally walks both catch paths across multiple event polls. Wait budgets
+// are relaxed: on a loaded shared machine the worker thread and poll cadence
+// can be delayed by seconds.
 TEST(SystemWatchModuleGapsTest, ProcessCallbackPayloadEventAndErrorPaths) {
     ModuleDescriptor mod;
     ASSERT_TRUE(findModule("systemwatch", mod));
@@ -246,10 +259,10 @@ TEST(SystemWatchModuleGapsTest, ProcessCallbackPayloadEventAndErrorPaths) {
     ASSERT_NE(processWatch, nullptr);
     ASSERT_NE(unwatch, nullptr);
 
-    wingman::SystemWatcher::defaultInstance().unwatchAll(); // 清场
+    wingman::SystemWatcher::defaultInstance().unwatchAll(); // clear the slate
 
     std::mutex mutex;
-    std::vector<ProcEvent> callbackEvents; // 脚本回调载荷（object 形态）
+    std::vector<ProcEvent> callbackEvents; // script callback payload (object shape)
     const ScriptValue recordingCallable = ScriptValue::fromCallable(
         [&](const std::vector<ScriptValue>& args) {
             if (args.empty() || !args[0].isObject()) return ScriptValue::null();
@@ -262,7 +275,7 @@ TEST(SystemWatchModuleGapsTest, ProcessCallbackPayloadEventAndErrorPaths) {
             return ScriptValue::null();
         }, true);
 
-    // 抛异常回调：第 1 次触发抛 std::exception，第 2 次起抛非 std 对象
+    // Throwing callback: first firing throws std::exception, later ones throw a non-std object
     std::atomic<int> throwPhase{0};
     const ScriptValue throwingCallable = ScriptValue::fromCallable(
         [&](const std::vector<ScriptValue>&) {
@@ -270,10 +283,10 @@ TEST(SystemWatchModuleGapsTest, ProcessCallbackPayloadEventAndErrorPaths) {
                 throw std::runtime_error("systemwatch probe");
             }
             throw 42;
-            return ScriptValue::null(); // 不可达：返回类型须与 CallableFunc 对齐
+            return ScriptValue::null(); // unreachable: return type must align with CallableFunc
         }, true);
 
-    // EventHub 广播面（原生层订阅桥接的通路）
+    // EventHub broadcast surface (the path bridged by native-layer subscriptions)
     std::atomic<int> hubStarted{0};
     const uint64_t sub = EventHub::instance().subscribe("systemwatch.process",
         [&](const EventMessage& msg) {
@@ -283,7 +296,7 @@ TEST(SystemWatchModuleGapsTest, ProcessCallbackPayloadEventAndErrorPaths) {
         });
     ASSERT_NE(sub, 0u);
 
-    // 模块层空名单参形态同时覆盖 name 提取的 callable-only 分支
+    // The empty-name, callable-only argument shape also covers the callable-only name-extraction branch
     const int64_t idRec = (*processWatch)({recordingCallable}).asInt();
     const int64_t idThrow = (*processWatch)({throwingCallable}).asInt();
     ASSERT_GT(idRec, 0);
@@ -297,10 +310,12 @@ TEST(SystemWatchModuleGapsTest, ProcessCallbackPayloadEventAndErrorPaths) {
         return false;
     };
 
-    // priming 证明：周期性起探针直到观察到任一 started。首拍会静默吸收
-    // 先于它存在的进程（饥饿场景首拍可迟到数秒），后于首拍起的探针必发
-    // started——逐轮起探针与首拍落地时刻解耦。观察到即证明 worker 存活且
-    // 全部条目已 primed。
+    // Priming proof: periodically spawn probes until any started is observed.
+    // The first poll silently absorbs processes that predate it (under starvation
+    // the first poll may arrive seconds late), while probes spawned after the
+    // first poll are certain to emit started -- spawning probes in rounds
+    // decouples them from the first poll's arrival. Observing it proves the
+    // worker is alive and all entries are primed.
     std::vector<std::unique_ptr<ModuleProbeChild>> probes;
     bool primed = false;
     for (int attempt = 0; attempt < 10 && !primed; ++attempt) {
@@ -316,7 +331,7 @@ TEST(SystemWatchModuleGapsTest, ProcessCallbackPayloadEventAndErrorPaths) {
     ASSERT_TRUE(primed)
         << "no probe started observed — worker never ran a post-primed poll";
 
-    // child2 在 primed 证明之后起 → started 必触发（名字可能是过渡名，按 pid 断言）
+    // child2 is spawned after the priming proof -> started is certain (the name may be transitional, so assert by pid)
     ModuleProbeChild child2("r");
     ASSERT_TRUE(child2.ok());
     for (int i = 0; i < 30; ++i) {
@@ -328,7 +343,7 @@ TEST(SystemWatchModuleGapsTest, ProcessCallbackPayloadEventAndErrorPaths) {
     EXPECT_TRUE(waitFor([&] { return hubStarted.load() > 0; }, 10000))
         << "systemwatch.process event not broadcast";
 
-    // child2 已入基线，宽限终止 → exited；抛异常回调两拍随事件流走过
+    // child2 is in the baseline; grace-terminate -> exited; the throwing callback walks both catch paths across the event stream
     wingman::Process::terminate(child2.pid(), false);
     ASSERT_TRUE(wingman::Process::wait(child2.pid(), 5000));
     EXPECT_TRUE(waitFor([&] { return hasEvent("exited", child2.pid()); }, 10000))
@@ -346,14 +361,19 @@ TEST(SystemWatchModuleGapsTest, ProcessCallbackPayloadEventAndErrorPaths) {
 
 #ifdef __linux__
 
-// 窗口腿回调体真实触发：TestX11Window 直写 _NET_CLIENT_LIST（enumerate
-// 数据源）→ opened；翻 _NET_WM_NAME → changed；销毁 → closed；第二窗再走
-// 一轮 opened/closed。抛异常窗口回调随事件多拍自然走两条 catch。
-// priming 纪律：共享机高负载下 worker 线程可能数秒后才被调度（首拍被饿），
-// 若窗口刺激早于首拍会被基线吸收、opened 永不触发——先注册后起进程 canary，
-// 观察到进程 started 即证明 worker 存活且同一 pollOnce 周期已给全部条目
-// 置位 primed，窗口刺激全部排在其后，全链路免竞态。skip 探测在注册之前
-// （GTEST_SKIP 直接返回，先注册会在无 X 环境向后续用例泄漏条目）。
+// Real callback-body firing on the window leg: TestX11Window writes
+// _NET_CLIENT_LIST directly (the enumerate data source) -> opened; flips
+// _NET_WM_NAME -> changed; destroys -> closed; a second window walks another
+// opened/closed round. The throwing window callback naturally walks both catch
+// paths across the event polls. Priming discipline: under heavy load on a
+// shared machine the worker thread may not be scheduled for seconds (the first
+// poll is starved); if window stimulation precedes the first poll it is
+// absorbed by the baseline and opened never fires -- so register first, then
+// spawn a process canary; observing process started proves the worker is alive
+// and that the same pollOnce cycle set primed for all entries, with all window
+// stimulation queued after it, making the full chain race-free. The skip probe
+// comes before registration (GTEST_SKIP returns directly; registering first
+// would leak entries into later cases on a no-X environment).
 TEST(SystemWatchModuleGapsTest, WindowCallbackOpenedChangedClosedPaths) {
     ModuleDescriptor mod;
     ASSERT_TRUE(findModule("systemwatch", mod));
@@ -362,13 +382,13 @@ TEST(SystemWatchModuleGapsTest, WindowCallbackOpenedChangedClosedPaths) {
     ASSERT_NE(windowWatch, nullptr);
     ASSERT_NE(unwatch, nullptr);
 
-    X11ServerLockGuard x11Lock; // 根属性是 X server 全局状态，跨进程串行化
+    X11ServerLockGuard x11Lock; // root properties are global X-server state, serialized across processes
     Display* d = openX11Display(nullptr);
     if (!d) {
         GTEST_SKIP() << "X display unavailable — window firing needs a live X server";
     }
 
-    wingman::SystemWatcher::defaultInstance().unwatchAll(); // 清场
+    wingman::SystemWatcher::defaultInstance().unwatchAll(); // clear the slate
 
     const std::string token = "wswprobe-" + std::to_string(wingman::Process::getCurrentId());
 
@@ -396,10 +416,10 @@ TEST(SystemWatchModuleGapsTest, WindowCallbackOpenedChangedClosedPaths) {
                 throw std::runtime_error("window probe");
             }
             throw 42;
-            return ScriptValue::null(); // 不可达：返回类型须与 CallableFunc 对齐
+            return ScriptValue::null(); // unreachable: return type must align with CallableFunc
         }, true);
 
-    // 进程 canary：注册后起子进程 → started 必发（pid 断言，名字可能是过渡名）
+    // Process canary: spawn a child after registering -> started is certain (assert by pid; the name may be transitional)
     const auto* processWatch = findFunction(mod, "processWatch");
     ASSERT_NE(processWatch, nullptr);
     std::atomic<int> canaryStarted{0};
@@ -412,7 +432,7 @@ TEST(SystemWatchModuleGapsTest, WindowCallbackOpenedChangedClosedPaths) {
             return ScriptValue::null();
         }, true);
 
-    // 记录回调挂唯一名 token（子串匹配路径）；抛异常回调挂空名（全窗口 diff）
+    // The recording callback uses the unique-name token (substring-match path); the throwing callback uses an empty name (all-window diff)
     const int64_t idRec = (*windowWatch)({ScriptValue::fromString(token), recordingCallable}).asInt();
     const int64_t idThrow = (*windowWatch)({throwingCallable}).asInt();
     const int64_t idCanary = (*processWatch)({canaryCallable}).asInt();
@@ -426,19 +446,22 @@ TEST(SystemWatchModuleGapsTest, WindowCallbackOpenedChangedClosedPaths) {
         if (wingman::Process::getName(canary.pid()) == canary.name()) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
-    // 预算放宽：worker 线程在高负载下可能数秒后才被首次调度
+    // Relaxed budget: under high load, the worker thread may not be scheduled for seconds
     ASSERT_TRUE(waitFor([&] { return canaryStarted.load() > 0; }, 15000))
         << "process canary never fired — worker thread not scheduled";
 
-    // —— worker 已证明存活且 primed，窗口刺激从此免竞态 ——
+    // -- worker is proven alive and primed; window stimulation is now race-free --
     const auto countGE = [&](const int* counter, int want) {
         std::lock_guard<std::mutex> lock(mutex);
         return *counter >= want;
     };
 
-    // 建窗：标题含 token → opened（payload 构建 + EventHub 广播 + 回调）；
-    // 翻标题（本连接写属性 + XSync，server 态对 facade 连接立即可见）→ changed；
-    // 第二窗一轮 opened/closed。至此抛异常回调至少两拍，两条 catch 均已走过。
+    // Create a window whose title contains the token -> opened (payload
+    // construction + EventHub broadcast + callback); flip the title (write the
+    // property on this connection + XSync so the server state is immediately
+    // visible to the facade connection) -> changed; a second window walks an
+    // opened/closed round. By now the throwing callback has fired at least
+    // twice, so both catch paths have been traversed.
     const std::string title = "Wingman SW Probe " + token;
     {
         TestX11Window win(10, 10, 120, 80, title.c_str());
@@ -462,10 +485,10 @@ TEST(SystemWatchModuleGapsTest, WindowCallbackOpenedChangedClosedPaths) {
             ASSERT_TRUE(win2.valid());
             EXPECT_TRUE(waitFor([&] { return countGE(&openedCount, 2); }, 10000))
                 << "second opened not delivered";
-        } // win2 析构销毁 → closed
+        } // win2 destruction -> closed
         EXPECT_TRUE(waitFor([&] { return countGE(&closedCount, 1); }, 10000))
             << "closed (win2) not delivered";
-    } // win 析构销毁（根属性清理）→ closed
+    } // win destruction (root property cleanup) -> closed
     EXPECT_TRUE(waitFor([&] { return countGE(&closedCount, 2); }, 10000))
         << "closed (win) not delivered";
     EXPECT_TRUE(waitFor([&] { return throwPhase.load() >= 2; }))

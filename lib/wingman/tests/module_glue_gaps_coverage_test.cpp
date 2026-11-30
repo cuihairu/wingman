@@ -1,9 +1,11 @@
-// 胶水模块缺口补测（2026-09-22 覆盖率第五批）：filewatcher（29.4%）、
-// clipboard_module（29.5%）、verification（64.4%）、ml 可达错误分支（66.3%）、
-// game_profile 目录/模板/JSON 导入导出/删除段（64.0%）。
-// 端到端原则：clipboard 走真实后端（ClipboardLockGuard 跨进程串行化，
-// 探测失败自动 skip）；game_profile 走 GameProfileManager 单例 + 临时目录
-// 真实扫描/导入导出。
+// Glue module coverage-gap supplement (2026-09-22 fifth coverage batch):
+// filewatcher (29.4%), clipboard_module (29.5%), verification (64.4%),
+// ml reachable error branches (66.3%), and the game_profile directory/template/
+// JSON import-export/delete sections (64.0%).
+// End-to-end principle: clipboard uses the real backend (ClipboardLockGuard
+// serializes across processes; auto-skip if the probe fails); game_profile
+// uses the GameProfileManager singleton + a temp directory for real
+// scanning/import-export.
 #include <gtest/gtest.h>
 
 #include "clipboard_lock_guard.hpp"
@@ -20,11 +22,14 @@
 #include <system_error>
 #include <thread>
 
-// MSVC Debug CRT：ctype 类函数收到负值（UTF-8 字节经 signed char）默认触发
-// _CrtDbgReport 模态断言对话框，headless CI/无人值守环境下进程永久挂死
-//（第六批 Windows CI 实测挂死 60 分钟直到步骤超时，见 CHANGELOG fix）。
-// 静态对象先于 main 把断言重定向为 stderr/调试器输出：断言可见、进程可继续，
-// 与 Linux 行为对齐。此为兜底防线，产品侧已在全部 ctype 调用点转 unsigned char。
+// MSVC Debug CRT: ctype-family functions receiving negative values (UTF-8
+// bytes via signed char) trigger a modal _CrtDbgReport assertion dialog by
+// default, hanging the process forever in headless/unattended CI (sixth-batch
+// Windows CI hung for 60 minutes until step timeout, see CHANGELOG fix).
+// A static object redirects assertions to stderr/debugger output before main:
+// assertions remain visible, the process continues, matching Linux behavior.
+// This is a fallback; the product side already casts to unsigned char at all
+// ctype call sites.
 #if defined(_WIN32) && defined(_DEBUG)
 #include <crtdbg.h>
 namespace {
@@ -73,29 +78,32 @@ ModuleDescriptor getModule(const std::string& name) {
 
 } // namespace
 
-// ========== filewatcher：胶水参数校验分支（真实 FileWatcher 后端，批 B 接真后同步） ==========
-// 第五批曾论证"ScriptValue 无公开 Callable 构造器、watch 成功行不可达"——该论证
-// 有误：iscript_engine.hpp 提供 ScriptValue::fromCallable(CallableFunc, bool
-// threadSafe=false)，测试可直接构造 callable（第六批修正）。桥接 2026-10-09
-// 接真后本用例同步：校验分支不变，成功行从"桩恒 true"改为"真实目录 → 注册 ID"。
+// ========== filewatcher: glue argument-validation branches (real FileWatcher backend, synced with real backend in batch B) ==========
+// The fifth batch argued that "ScriptValue has no public Callable constructor
+// and the watch success line is unreachable" -- that was wrong:
+// iscript_engine.hpp provides ScriptValue::fromCallable(CallableFunc, bool
+// threadSafe=false), so tests can construct callables directly (fixed in
+// batch six). Synced with the real backend on 2026-10-09: validation branches
+// are unchanged, while the success line changed from "stub always true" to
+// "real directory -> registration ID".
 
 TEST(FileWatcherModuleGlue, StubValidationBranches) {
     const auto mod = getModule("filewatcher");
     ASSERT_FALSE(mod.name.empty());
 
-    // watch：path 非 string / callable 非 callable → 0
+    // watch: path not a string / callable not callable -> 0
     ScriptValue notCallable = ScriptValue::fromBool(true);
     EXPECT_EQ(call(mod, "watch", {ScriptValue::fromInt(1), notCallable}).asBool(), false);
     EXPECT_EQ(call(mod, "watch", {ScriptValue::fromString("/tmp/x"), notCallable}).asBool(), false);
-    // 回调非线程安全 → callableThreadSafe 门控拒绝 → 0
+    // callback not thread-safe -> callableThreadSafe gate rejects -> 0
     ScriptValue unsafeCb = ScriptValue::fromCallable(
         [](const std::vector<ScriptValue>&) { return ScriptValue::null(); });
     EXPECT_EQ(call(mod, "watch", {ScriptValue::fromString("/tmp/x"), unsafeCb}).asInt(), 0);
-    // 缺参防御（第六批修复的越界崩溃回归守卫：原实现 args[1] 裸下标）
+    // missing-arg defense (batch-six fix of the out-of-bounds crash regression guard: the original implementation indexed args[1] raw)
     EXPECT_EQ(call(mod, "watch", {ScriptValue::fromString("/tmp/wg6_watch")}).asBool(), false);
     EXPECT_EQ(call(mod, "watch", {}).asBool(), false);
 
-    // watch：真实目录 + 线程安全 callable → 注册 ID > 0（成功返回行）
+    // watch: real directory + thread-safe callable -> registration ID > 0 (success return line)
     std::error_code ec;
     const auto dir = std::filesystem::temp_directory_path() /
         ("wmglue_" + std::to_string(::getpid()));
@@ -104,10 +112,10 @@ TEST(FileWatcherModuleGlue, StubValidationBranches) {
     ScriptValue cb = ScriptValue::fromCallable(
         [](const std::vector<ScriptValue>&) { return ScriptValue::null(); }, true);
     const ScriptValue wid = call(mod, "watch", {ScriptValue::fromString(dir.string()), cb});
-    EXPECT_GT(wid.asInt(), 0) << "真实目录 watch 应成功返回注册 ID";
+    EXPECT_GT(wid.asInt(), 0) << "watch on a real directory should return a registration ID";
     EXPECT_TRUE(call(mod, "isWatching", {ScriptValue::fromString(dir.string())}).asBool());
 
-    // unwatch：未知路径 false / 非 string false / 缺参 false / 已监听 true
+    // unwatch: unknown path false / non-string false / missing arg false / watched path true
     EXPECT_EQ(call(mod, "unwatch", {ScriptValue::fromString("/tmp/x")}).asBool(), false);
     EXPECT_EQ(call(mod, "unwatch", {ScriptValue::fromInt(2)}).asBool(), false);
     EXPECT_EQ(call(mod, "unwatch", {}).asBool(), false);
@@ -126,24 +134,25 @@ TEST(FileWatcherModuleGlue, StubValidationBranches) {
     std::filesystem::remove_all(dir, ec);
 }
 
-// ========== clipboard：胶水直调 Clipboard 静态接口 ==========
+// ========== clipboard: glue calls the Clipboard static interface directly ==========
 
 class ClipboardModuleGlue : public ::testing::Test {
 protected:
     void SetUp() override {
         mod_ = getModule("clipboard");
         ASSERT_FALSE(mod_.name.empty());
-        // 后端可用性探测：OS 拒绝/无 X 时跳过（环境问题），语义对齐 ClipboardTest
+        // backend availability probe: skip when the OS denies / no X (environment issue); semantics aligned with ClipboardTest
         if (!Clipboard::setText("wingman-clipboard-module-probe")) {
             GTEST_SKIP() << "Clipboard unavailable — skipping";
         }
     }
 
     ModuleDescriptor mod_;
-    ClipboardLockGuard lock_; // 锁覆盖 SetUp 探测→测试体全程
+    ClipboardLockGuard lock_; // lock covers the SetUp probe -> whole test body
 
-    // 同 clipboard_test.cpp：X11 selection 写后读存在异步窗口（高负载全量
-    // 跑下可能读回旧内容），轮询 helper 见 clipboard_poll.hpp
+    // same as clipboard_test.cpp: reading back an X11 selection after writing
+    // has an async window (under a high-load full run it may read back stale
+    // content); polling helper in clipboard_poll.hpp
     std::string glueSetTextAndGet(const std::string& text) {
         EXPECT_EQ(call(mod_, "setText", {ScriptValue::fromString(text)}).asBool(), true);
         return clipboard_test::waitFor(
@@ -153,20 +162,21 @@ protected:
 };
 
 TEST_F(ClipboardModuleGlue, TextRoundtripAndClear) {
-    EXPECT_EQ(glueSetTextAndGet("glue-文本"), "glue-文本");
+    EXPECT_EQ(glueSetTextAndGet("glue-文本"), "glue-文本"); // i18n-keep
     EXPECT_EQ(call(mod_, "hasText").asBool(), true);
     EXPECT_EQ(call(mod_, "isEmpty").asBool(), false);
 
     call(mod_, "clear");
-    // clear→新 xclip 异步接管（同上），轮询等待空态生效
+    // clear -> new xclip takes ownership asynchronously (same as above); poll until the empty state takes effect
     EXPECT_TRUE(clipboard_test::waitFor(
         [this] { return call(mod_, "isEmpty").asBool(); }));
     EXPECT_EQ(call(mod_, "hasText").asBool(), false);
 }
 
 TEST_F(ClipboardModuleGlue, HtmlImageAndFilesBehavior) {
-    // HTML/图像通道：后端能力相关，断言接口行为自洽而非具体值。
-    // getHTML 读回走同一 X11 异步窗口，轮询（同 glueSetTextAndGet）
+    // HTML/image channels depend on backend capabilities; assert interface
+    // self-consistency rather than concrete values. getHTML readback goes
+    // through the same X11 async window, so poll (like glueSetTextAndGet)
     const auto setHtml = call(mod_, "setHTML", {ScriptValue::fromString("<b>x</b>")});
     EXPECT_TRUE(setHtml.isBool());
     if (setHtml.asBool()) {
@@ -176,28 +186,34 @@ TEST_F(ClipboardModuleGlue, HtmlImageAndFilesBehavior) {
         EXPECT_EQ(call(mod_, "hasHTML").asBool(), true);
     }
 
-    // setImage 非法参数防御（非 string / 非 int）→ false
+    // setImage invalid-argument defense (non-string / non-int) -> false
     EXPECT_EQ(call(mod_, "setImage", {ScriptValue::fromInt(1),
                                       ScriptValue::fromInt(2),
                                       ScriptValue::fromInt(2)}).asBool(), false);
     EXPECT_EQ(call(mod_, "setImage", {ScriptValue::fromString("ab"),
                                       ScriptValue::fromString("2"),
                                       ScriptValue::fromInt(2)}).asBool(), false);
-    // image 通道后端能力相关：X11/xclip 无 image 写入能力（恒 false）；Windows CF_DIB
-    // 后端可真实写入（"ab" 4 字节恰为 2×2 像素 BGRA 合法尺寸。第五批按 X11 行为写死
-    // 断言致 Windows CI 失败，第六批修正为平台无关自洽断言）。
-    // 接口自洽：写入成功 ↔ hasImage true ↔ getImage 非空；写入失败则三者反向一致。
+    // The image channel depends on backend capabilities: X11/xclip cannot write
+    // images (always false), while the Windows CF_DIB backend can really write
+    // ("ab" = 4 bytes, exactly a valid 2x2 BGRA size. Hard-coding X11 behavior
+    // broke Windows CI in batch five; batch six changed to platform-agnostic
+    // self-consistency assertions).
+    // Interface self-consistency: write success <-> hasImage true <-> getImage
+    // non-null; on failure all three are consistently the reverse.
     const bool imageSet = call(mod_, "setImage", {ScriptValue::fromString("ab"),
                                                   ScriptValue::fromInt(2),
                                                   ScriptValue::fromInt(2)}).asBool();
     EXPECT_EQ(imageSet, call(mod_, "hasImage").asBool());
     EXPECT_EQ(imageSet, !call(mod_, "getImage").isNull());
 
-    // setFiles 混合参数形态：字符串、数组内字符串、非字符串项忽略。
-    // 写后读回同属 xclip 异步接管窗口（同上），先正向轮询终态再断言——
-    // 第五批这里直接 t=0 读回，全套件高负载下命中旧 owner 残留（getFiles
-    // 拆回 1 行旧内容 / clear 后 hasFiles 仍 true）偶发假红（2026-09-30
-    // 门禁 load 68-104 实测一次），与 ClipboardTest.IsEmpty 同族收口
+    // setFiles with mixed argument shapes: strings, strings inside arrays,
+    // non-string items ignored. Readback after writing is also in the xclip
+    // async ownership window (see above), so poll for the terminal state
+    // before asserting -- batch five read back directly at t=0 and under
+    // high suite load occasionally hit stale owner residue (getFiles returned
+    // one old line / hasFiles stayed true after clear), a false red seen once
+    // in the 2026-09-30 gate load 68-104; closed out together with
+    // ClipboardTest.IsEmpty
     EXPECT_EQ(call(mod_, "setFiles", {
                   ScriptValue::fromString("/tmp/a.txt"),
                   ScriptValue::fromArray({ScriptValue::fromString("/tmp/b.txt"),
@@ -217,37 +233,37 @@ TEST_F(ClipboardModuleGlue, HtmlImageAndFilesBehavior) {
     EXPECT_EQ(call(mod_, "hasFiles").asBool(), true);
 
     call(mod_, "clear");
-    // clear→新 xclip 异步接管（同上），正向轮询空态生效
+    // clear -> new xclip takes ownership asynchronously (same as above); poll positively until the empty state takes effect
     EXPECT_TRUE(clipboard_test::waitFor([this] { return !call(mod_, "hasFiles").asBool(); }));
     EXPECT_EQ(call(mod_, "hasFiles").asBool(), false);
 }
 
-// ========== verification：TOTP 校验链 ==========
+// ========== verification: TOTP validation chain ==========
 
 TEST(VerificationModuleGlue, TotpValidatesSecretFormat) {
     const auto mod = getModule("verification");
     ASSERT_FALSE(mod.name.empty());
 
-    // 空参 / 非 string → ""
+    // no args / non-string -> ""
     EXPECT_EQ(call(mod, "totp").asString(), "");
     EXPECT_EQ(call(mod, "totp", {ScriptValue::fromInt(42)}).asString(), "");
-    // 过短 / 空 secret → ""
+    // too short / empty secret -> ""
     EXPECT_EQ(call(mod, "totp", {ScriptValue::fromString("SHORT")}).asString(), "");
     EXPECT_EQ(call(mod, "totp", {ScriptValue::fromString("")}).asString(), "");
-    // 含非 Base32 字符（0/1/小写）→ ""
+    // contains non-Base32 characters (0/1/lowercase) -> ""
     EXPECT_EQ(call(mod, "totp", {ScriptValue::fromString("ABCDEFGHIJKLMNOP01")}).asString(), "");
     EXPECT_EQ(call(mod, "totp", {ScriptValue::fromString("ABCDEFghijklmnop")}).asString(), "");
 
-    // 合法 Base32（32 字符）→ digits 位纯数字
+    // valid Base32 (32 chars) -> digits positions are all numeric
     const std::string secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
     const auto code = call(mod, "totp", {ScriptValue::fromString(secret)});
-    // asString() 按值返回：必须先落局部变量，begin/end 迭代器才能配对同一缓冲区
+    // asString() returns by value: assign to a local first so begin/end iterators pair the same buffer
     const std::string codeStr = code.asString();
     EXPECT_EQ(codeStr.size(), 6u);
     EXPECT_TRUE(std::all_of(codeStr.begin(), codeStr.end(),
                             [](char c) { return c >= '0' && c <= '9'; }));
 
-    // 自定义 digits/period
+    // custom digits/period
     const auto code8 = call(mod, "totp", {ScriptValue::fromString(secret),
                                           ScriptValue::fromInt(8),
                                           ScriptValue::fromInt(60)});
@@ -258,7 +274,7 @@ TEST(VerificationModuleGlue, VerifyAcceptsOwnCodeAndRejectsBad) {
     const auto mod = getModule("verification");
     const std::string secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 
-    // 参数不足 / 非法 secret / 空 code → false
+    // too few args / invalid secret / empty code -> false
     EXPECT_EQ(call(mod, "verify", {ScriptValue::fromString(secret)}).asBool(), false);
     EXPECT_EQ(call(mod, "verify", {ScriptValue::fromInt(1),
                                    ScriptValue::fromString("123456")}).asBool(), false);
@@ -269,11 +285,11 @@ TEST(VerificationModuleGlue, VerifyAcceptsOwnCodeAndRejectsBad) {
     EXPECT_EQ(call(mod, "verify", {ScriptValue::fromString("ABCDEFGHIJKLMNOP01"),
                                    ScriptValue::fromString("123456")}).asBool(), false);
 
-    // 自产自销：totp 生成的码立即 verify 通过（window=1）
+    // self-generated: a code from totp verifies immediately (window=1)
     const auto code = call(mod, "totp", {ScriptValue::fromString(secret)}).asString();
     EXPECT_EQ(call(mod, "verify", {ScriptValue::fromString(secret),
                                    ScriptValue::fromString(code)}).asBool(), true);
-    // 错误码 → false
+    // wrong code -> false
     EXPECT_EQ(call(mod, "verify", {ScriptValue::fromString(secret),
                                    ScriptValue::fromString("000000")}).asBool(), false);
 }
@@ -287,35 +303,36 @@ TEST(VerificationModuleGlue, RemainingSecondsBounded) {
     EXPECT_LE(r.asInt(), 120);
 }
 
-// ========== ml：stub 后端下可达的错误分支 ==========
-// 真实模型路径（load 成功 / ioInfoToArray / run 成功）依赖 WINGMAN_ENABLE_ML
-// 与真实 onnx 模型——CI 环境为 ml_stub，该半边论证记录，不硬凑。
+// ========== ml: error branches reachable under the stub backend ==========
+// The real model paths (load success / ioInfoToArray / run success) depend on
+// WINGMAN_ENABLE_ML and real onnx models -- the CI environment is ml_stub, so
+// that half is documented but not forced.
 
 TEST(MlModuleGlue, StubBackendErrorBranches) {
     const auto mod = getModule("ml");
     ASSERT_FALSE(mod.name.empty());
 
-    // stub 后端 loadModel 恒失败 → nil
+    // stub backend loadModel always fails -> nil
     EXPECT_TRUE(call(mod, "loadModel", {ScriptValue::fromString("/nonexistent/model.onnx")}).isNull());
 
-    // unload / isLoaded：不存在 id 与空参
+    // unload / isLoaded: unknown id and missing args
     EXPECT_EQ(call(mod, "unload", {ScriptValue::fromString("ml-nope")}).asBool(), false);
     EXPECT_EQ(call(mod, "unload").asBool(), false);
     EXPECT_EQ(call(mod, "isLoaded", {ScriptValue::fromString("ml-nope")}).asBool(), false);
     EXPECT_EQ(call(mod, "isLoaded").asBool(), false);
 
-    // inputs / outputs：未知 id 与空参 → 空数组
+    // inputs / outputs: unknown id and missing arg -> empty array
     EXPECT_EQ(call(mod, "inputs", {ScriptValue::fromString("ml-nope")}).arrayVal.size(), 0u);
     EXPECT_EQ(call(mod, "outputs", {ScriptValue::fromString("ml-nope")}).arrayVal.size(), 0u);
     EXPECT_EQ(call(mod, "inputs").arrayVal.size(), 0u);
 
-    // run：参数不足 → usage fail
+    // run: too few args -> usage fail
     const auto usage = call(mod, "run", {ScriptValue::fromString("ml-nope")});
     ASSERT_NE(usage.get("success"), nullptr);
     EXPECT_EQ(usage.get("success")->asBool(), false);
     EXPECT_NE(usage.get("error")->asString().find("usage"), std::string::npos);
 
-    // run：张量缺 name → fail
+    // run: tensor missing name -> fail
     const auto noName = call(mod, "run", {ScriptValue::fromString("ml-nope"),
         ScriptValue::fromArray({ScriptValue::fromObject({
             {"data", ScriptValue::fromArray({ScriptValue::fromFloat(1.0)})}
@@ -323,7 +340,7 @@ TEST(MlModuleGlue, StubBackendErrorBranches) {
     EXPECT_EQ(noName.get("success")->asBool(), false);
     EXPECT_NE(noName.get("error")->asString().find("name"), std::string::npos);
 
-    // run：空 inputs 通过解析 → model not found fail；契约 outputs 空数组 + timeMs 0
+    // run: empty inputs passes parsing -> model not found fail; contract: empty outputs array + timeMs 0
     const auto notFound = call(mod, "run", {ScriptValue::fromString("ml-nope"),
                                             ScriptValue::fromArray({})});
     EXPECT_EQ(notFound.get("success")->asBool(), false);
@@ -332,7 +349,7 @@ TEST(MlModuleGlue, StubBackendErrorBranches) {
     EXPECT_EQ(notFound.get("timeMs")->asFloat(), 0.0);
 }
 
-// ========== game_profile：目录/模板/JSON 导入导出/删除段 ==========
+// ========== game_profile: directory/template/JSON import-export/delete sections ==========
 
 class GameProfileModuleGlue : public ::testing::Test {
 protected:
@@ -340,9 +357,10 @@ protected:
         mod_ = getModule("gameprofile");
         ASSERT_FALSE(mod_.name.empty());
         origDir_ = call(mod_, "getProfilesDirectory").asString();
-        // random_device 进程唯一（同 storage_test）：fixture 3 个用例在 ctest
-        // --parallel 下各占一进程，固定目录名会让 SetUp 的 remove_all 互删对方
-        // 刚建好的目录
+        // random_device is process-unique (same as storage_test): the 3 fixture
+        // cases each take their own process under ctest --parallel, so a fixed
+        // directory name would let SetUp's remove_all delete the directory
+        // another case just created
         dir_ = std::filesystem::temp_directory_path() /
             ("wingman_gp_glue_profiles_" + std::to_string(std::random_device{}()));
         std::error_code ec;
@@ -367,19 +385,19 @@ TEST_F(GameProfileModuleGlue, DirectoryAndScan) {
 }
 
 TEST_F(GameProfileModuleGlue, CreateTemplateAndDelete) {
-    const auto created = call(mod_, "createTemplate", {ScriptValue::fromString("胶水游戏")});
+    const auto created = call(mod_, "createTemplate", {ScriptValue::fromString("胶水游戏")}); // i18n-keep
     ASSERT_TRUE(created.isArray());
     ASSERT_EQ(created.arrayVal.size(), 2u);
     const std::string id = created.arrayVal[0].asString();
     EXPECT_FALSE(id.empty());
-    EXPECT_EQ(created.arrayVal[1].asString(), "胶水游戏");
+    EXPECT_EQ(created.arrayVal[1].asString(), "胶水游戏"); // i18n-keep
 
-    // 模板已落盘：scan 后仍可 get 到
+    // template persisted on disk: still retrievable after scan
     call(mod_, "scan");
     const auto got = call(mod_, "get", {ScriptValue::fromString(id)});
     EXPECT_FALSE(got.isNull()) << "template should persist after scan";
 
-    // 空名创建失败 → null
+    // creating with an empty name fails -> null
     EXPECT_TRUE(call(mod_, "createTemplate", {ScriptValue::fromString("")}).isNull());
 
     EXPECT_EQ(call(mod_, "delete", {ScriptValue::fromString(id)}).asBool(), true);
@@ -395,16 +413,16 @@ TEST_F(GameProfileModuleGlue, ExportImportJsonRoundtrip) {
     const auto json = call(mod_, "exportJson", {ScriptValue::fromString(id)});
     EXPECT_FALSE(json.asString().empty());
 
-    // override id 导入副本
+    // import a copy with an overridden id
     EXPECT_EQ(call(mod_, "importJson", {json,
                                         ScriptValue::fromString("glue_copy")}).asBool(), true);
     EXPECT_EQ(call(mod_, "importJson", {ScriptValue::fromString("{invalid"),
                                         ScriptValue::fromString("x")}).asBool(), false);
 
-    // 不存在 id 导出为空串
+    // exporting an unknown id yields an empty string
     EXPECT_EQ(call(mod_, "exportJson", {ScriptValue::fromString("nope")}).asString(), "");
 
-    // 包文件导出：不存在 id → false
+    // package export: unknown id -> false
     const auto pkg = dir_ / "nope.zip";
     EXPECT_EQ(call(mod_, "exportPackage", {ScriptValue::fromString("nope"),
                                            ScriptValue::fromString(pkg.string())}).asBool(), false);

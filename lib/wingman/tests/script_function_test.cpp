@@ -369,7 +369,7 @@ TEST(ModulePresenceTest, ModuleFunctionsAreCallable) {
 }
 
 TEST(HumanModuleFunctionsTest, SetDelayRangeRoundTrip) {
-    HumanConfigGuard hcg; // 测试结束恢复全局 Human 配置
+    HumanConfigGuard hcg; // restore global Human config when the test ends
     auto setFn = findFunction("human", "setDelayRange");
     auto getFn = findFunction("human", "getConfig");
     ASSERT_FALSE(setFn.name.empty());
@@ -381,7 +381,7 @@ TEST(HumanModuleFunctionsTest, SetDelayRangeRoundTrip) {
 }
 
 TEST(HumanModuleFunctionsTest, SetMoveSpeedRoundTrip) {
-    HumanConfigGuard hcg; // 测试结束恢复全局 Human 配置
+    HumanConfigGuard hcg; // restore global Human config when the test ends
     auto setFn = findFunction("human", "setMoveSpeed");
     auto getFn = findFunction("human", "getConfig");
     ASSERT_FALSE(setFn.name.empty());
@@ -392,7 +392,7 @@ TEST(HumanModuleFunctionsTest, SetMoveSpeedRoundTrip) {
 }
 
 TEST(HumanModuleFunctionsTest, SetTypingVarianceRoundTrip) {
-    HumanConfigGuard hcg; // 测试结束恢复全局 Human 配置
+    HumanConfigGuard hcg; // restore global Human config when the test ends
     auto setFn = findFunction("human", "setTypingVariance");
     auto getFn = findFunction("human", "getConfig");
     ASSERT_FALSE(setFn.name.empty());
@@ -403,8 +403,8 @@ TEST(HumanModuleFunctionsTest, SetTypingVarianceRoundTrip) {
 }
 
 TEST(HumanModuleFunctionsTest, SetMoveSpeedAffectsBackendMoveDuration) {
-    HumanConfigGuard hcg; // 测试结束恢复全局 Human 配置
-    // 验证映射应用：move_speed=2.0 -> minMoveDuration=50, maxMoveDuration=150
+    HumanConfigGuard hcg; // restore global Human config when the test ends
+    // Verify mapping: move_speed=2.0 -> minMoveDuration=50, maxMoveDuration=150
     auto setFn = findFunction("human", "setMoveSpeed");
     ASSERT_FALSE(setFn.name.empty());
     setFn({ScriptValue::fromFloat(2.0)});
@@ -416,12 +416,12 @@ TEST(HumanModuleFunctionsTest, SetMoveSpeedAffectsBackendMoveDuration) {
 TEST(HumanModuleFunctionsTest, RandomDelayExplicitRangeDoesNotCrash) {
     auto fn = findFunction("human", "randomDelay");
     ASSERT_FALSE(fn.name.empty());
-    // 显式传 0-1ms，避免测试耗时（默认 100-300ms 会真实 sleep）
+    // Pass an explicit 0-1ms range to keep the test fast (the default 100-300ms really sleeps)
     EXPECT_NO_THROW(fn({ScriptValue::fromInt(0), ScriptValue::fromInt(1)}));
 }
 
 TEST(HumanModuleFunctionsTest, RandomDelayNoArgsUsesDefaultRange) {
-    // 无参调用走默认 100-300ms 路径（仅验证可调用，接受单次 ~300ms sleep）
+    // No-arg call takes the default 100-300ms path (only checks callability; accepts one ~300ms sleep)
     auto fn = findFunction("human", "randomDelay");
     ASSERT_FALSE(fn.name.empty());
     EXPECT_NO_THROW(fn({}));
@@ -448,14 +448,14 @@ TEST(HumanModuleFunctionsTest, MoveMouseExplicitDurationDoesNotCrash) {
     EXPECT_NO_THROW(fn({
         ScriptValue::fromInt(0), ScriptValue::fromInt(0),
         ScriptValue::fromInt(100), ScriptValue::fromInt(100),
-        ScriptValue::fromInt(1) // 1ms，避免测试耗时
+        ScriptValue::fromInt(1) // 1ms to keep the test fast
     }));
 }
 
 TEST(HumanModuleFunctionsTest, NaturalClickLeftDefaultDoesNotCrash) {
     auto fn = findFunction("human", "naturalClick");
     ASSERT_FALSE(fn.name.empty());
-    EXPECT_NO_THROW(fn({ScriptValue::fromInt(100), ScriptValue::fromInt(100)})); // 默认 left
+    EXPECT_NO_THROW(fn({ScriptValue::fromInt(100), ScriptValue::fromInt(100)})); // default left
 }
 
 TEST(HumanModuleFunctionsTest, NaturalClickRightButtonDoesNotCrash) {

@@ -1,11 +1,13 @@
-// misc_modules.cpp 第六批缺口补测：uia 模块（Linux stub 下全查找路径）、
-// bt action callable 的 RUNNING/FAILURE 映射 tick、bt.status/remove 未知树、
-// bt.wait 构造、smarttrigger.setCheckInterval 存在路径、node.sendHeartbeat、
-// ocr.recognize 文本字段。
-// UIElement 12 方法闭包体与 uiaElementRegistry 在 Linux 上不可达（无平台
-// UIA 后端产生真实元素实例，见 docs 记录），本文件覆盖全部可达部分。
+// misc_modules.cpp sixth-batch gap supplement: uia module (all lookup paths
+// under the Linux stub), bt action callable RUNNING/FAILURE mapping tick,
+// bt.status/remove with unknown trees, bt.wait construction,
+// smarttrigger.setCheckInterval existing path, node.sendHeartbeat,
+// ocr.recognize text field.
+// The UIElement 12 method closure bodies and uiaElementRegistry are
+// unreachable on Linux (no platform UIA backend produces real element
+// instances, see docs); this file covers everything reachable.
 #include <gtest/gtest.h>
-#include "test_helpers.hpp" // 静态初始化 WINGMAN_CONFIG_DIR -> 临时目录
+#include "test_helpers.hpp" // static init of WINGMAN_CONFIG_DIR -> temp directory
 #include "wingman/script/module_registry.hpp"
 #include "wingman/script/iscript_engine.hpp"
 
@@ -43,13 +45,14 @@ ScriptValue callable(ScriptValue::CallableFunc fn, bool threadSafe = false) {
 
 } // anonymous namespace
 
-// ========== uia：Linux 无后端时全部查找函数返回 null / 空数组 ==========
+// ========== uia: all lookup functions return null/empty arrays with no backend on Linux ==========
 
 TEST(UiaModuleGlueTest, AllFindFunctionsReturnNullWithoutBackend) {
 #ifdef _WIN32
-    // Windows 有真实 UIA Automation 后端（系统服务），查找函数返回真实
-    // 元素而非 null——「无后端返回 null」语义仅在 Linux stub 下成立
-    //（Windows CI 实测 from_foreground 非空）
+    // Windows has a real UIA Automation backend (a system service), so lookups
+    // return real elements instead of null -- the "no backend returns null"
+    // semantics hold only under the Linux stub (Windows CI observed a non-null
+    // from_foreground)
     GTEST_SKIP() << "UIA backend exists on Windows; null-return semantics are Linux-stub only";
 #endif
     const auto mod = getModule("uia");
@@ -57,14 +60,14 @@ TEST(UiaModuleGlueTest, AllFindFunctionsReturnNullWithoutBackend) {
 
     EXPECT_TRUE(call(mod, "from_foreground").isNull());
     EXPECT_TRUE(call(mod, "from_point", {ScriptValue::fromInt(5), ScriptValue::fromInt(6)}).isNull());
-    EXPECT_TRUE(call(mod, "from_point").isNull()); // 缺参默认 0,0
+    EXPECT_TRUE(call(mod, "from_point").isNull()); // missing arg defaults to 0,0
     EXPECT_TRUE(call(mod, "from_window", {ScriptValue::fromInt(123)}).isNull());
     EXPECT_TRUE(call(mod, "find_by_name", {ScriptValue::fromString("btn")}).isNull());
     EXPECT_TRUE(call(mod, "find_by_id", {ScriptValue::fromString("id-1")}).isNull());
     EXPECT_TRUE(call(mod, "find_button", {ScriptValue::fromString("OK")}).isNull());
     EXPECT_TRUE(call(mod, "find_edit", {ScriptValue::fromString("user")}).isNull());
     EXPECT_TRUE(call(mod, "find_text", {ScriptValue::fromString("hello")}).isNull());
-    // 控件专用查找（CheckBox/RadioButton/ComboBox/ListBox/ListItem 角色）
+    // Control-specific lookups (CheckBox/RadioButton/ComboBox/ListBox/ListItem roles)
     EXPECT_TRUE(call(mod, "find_check_box", {ScriptValue::fromString("agree")}).isNull());
     EXPECT_TRUE(call(mod, "find_radio_button", {ScriptValue::fromString("opt")}).isNull());
     EXPECT_TRUE(call(mod, "find_combo_box", {ScriptValue::fromString("city")}).isNull());
@@ -72,7 +75,7 @@ TEST(UiaModuleGlueTest, AllFindFunctionsReturnNullWithoutBackend) {
     EXPECT_TRUE(call(mod, "find_list_item", {ScriptValue::fromString("row1")}).isNull());
     EXPECT_TRUE(call(mod, "find_tree", {ScriptValue::fromString("tree")}).isNull());
     EXPECT_TRUE(call(mod, "find_tree_item", {ScriptValue::fromString("node")}).isNull());
-    // 扩展控件查找（MenuItem/Hyperlink/Image/Slider/Spinner/ProgressBar/Tab/TabItem）
+    // Extended control lookups (MenuItem/Hyperlink/Image/Slider/Spinner/ProgressBar/Tab/TabItem)
     EXPECT_TRUE(call(mod, "find_menu_item", {ScriptValue::fromString("open")}).isNull());
     EXPECT_TRUE(call(mod, "find_hyperlink", {ScriptValue::fromString("detail")}).isNull());
     EXPECT_TRUE(call(mod, "find_image", {ScriptValue::fromString("logo")}).isNull());
@@ -83,17 +86,17 @@ TEST(UiaModuleGlueTest, AllFindFunctionsReturnNullWithoutBackend) {
     EXPECT_TRUE(call(mod, "find_tab_item", {ScriptValue::fromString("advanced")}).isNull());
     EXPECT_TRUE(call(mod, "wait_for_name",
                      {ScriptValue::fromString("never"), ScriptValue::fromInt(1)}).isNull());
-    // 等待族（Phase 3）：无后端时均超时返回 null
+    // Wait family (Phase 3): all time out and return null with no backend
     EXPECT_TRUE(call(mod, "wait_for_id",
                      {ScriptValue::fromString("no-such-id"), ScriptValue::fromInt(1)}).isNull());
     EXPECT_TRUE(call(mod, "wait_for_role",
                      {ScriptValue::fromInt(0), ScriptValue::fromInt(1)}).isNull());
-    EXPECT_TRUE(call(mod, "wait_for_role").isNull()); // 缺参默认 role=0, timeout=3000
+    EXPECT_TRUE(call(mod, "wait_for_role").isNull()); // missing arg defaults to role=0, timeout=3000
     EXPECT_TRUE(call(mod, "wait_for",
-                     {ScriptValue::fromInt(0), ScriptValue::fromInt(1)}).isNull()); // 非对象选择器
-    EXPECT_TRUE(call(mod, "wait_for").isNull()); // 缺参安全
+                     {ScriptValue::fromInt(0), ScriptValue::fromInt(1)}).isNull()); // non-object selector
+    EXPECT_TRUE(call(mod, "wait_for").isNull()); // missing arg is safe
 
-    // 选择器对象全字段解析路径（无后端 → null；构造不崩）
+    // Selector object with all fields parsed (no backend -> null; construction doesn't crash)
     std::unordered_map<std::string, ScriptValue> sel;
     sel["name"] = ScriptValue::fromString("btn");
     sel["id"] = ScriptValue::fromString("id-1");
@@ -108,23 +111,24 @@ TEST(UiaModuleGlueTest, AllFindFunctionsReturnNullWithoutBackend) {
     EXPECT_EQ(all.size(), 0u);
 }
 
-// ========== uia：事件监听全防御分支（含 threadSafe 通过后的无后端路径）==========
+// ========== uia: all defensive branches of event listeners (including no-backend path after threadSafe passes) ==========
 
 TEST(UiaModuleGlueTest, EventListenersAllBranches) {
     const auto mod = getModule("uia");
     ASSERT_EQ(mod.name, "uia");
 
-    // 缺 callable / 非 callable → 0
+    // missing callable / non-callable -> 0
     EXPECT_EQ(call(mod, "on_property_changed", {ScriptValue::fromString("x")}).asInt(), 0);
     EXPECT_EQ(call(mod, "on_property_changed",
                    {ScriptValue::fromString("x"), ScriptValue::fromBool(true)}).asInt(), 0);
-    // 非线程安全 callable（模拟 Lua）→ emit uia.error 后 0
+    // non-thread-safe callable (simulating Lua) -> emit uia.error then 0
     EXPECT_EQ(call(mod, "on_property_changed",
                    {ScriptValue::fromString("x"),
                     callable([](const std::vector<ScriptValue>&) { return ScriptValue::null(); })}).asInt(), 0);
-    // 线程安全 callable：Linux 无后端 listenerId 恒 0，但覆盖包装闭包构造
-    // 路径；Windows 真实后端注册成功返回正数 id（Windows CI 实测 1/2），
-    // 按各平台真实语义断言
+    // thread-safe callable: with no backend on Linux listenerId is always 0, but
+    // this covers the wrapper closure construction path; with a real Windows
+    // backend registration succeeds and returns a positive id (Windows CI saw 1/2),
+    // so assert according to each platform's actual semantics
 #ifdef _WIN32
     EXPECT_GE(call(mod, "on_property_changed",
                    {ScriptValue::fromString("x"),
@@ -135,7 +139,7 @@ TEST(UiaModuleGlueTest, EventListenersAllBranches) {
                     callable([](const std::vector<ScriptValue>&) { return ScriptValue::null(); }, true)}).asInt(), 0);
 #endif
 
-    // on_structure_changed 同构四分支（threadSafe 末分支平台语义同上）
+    // on_structure_changed has the same four branches (last threadSafe branch follows the platform semantics above)
     EXPECT_EQ(call(mod, "on_structure_changed", {ScriptValue::fromString("x")}).asInt(), 0);
     EXPECT_EQ(call(mod, "on_structure_changed",
                    {ScriptValue::fromString("x"), ScriptValue::fromInt(7)}).asInt(), 0);
@@ -152,22 +156,22 @@ TEST(UiaModuleGlueTest, EventListenersAllBranches) {
                     callable([](const std::vector<ScriptValue>&) { return ScriptValue::null(); }, true)}).asInt(), 0);
 #endif
 
-    // remove_event_listener：无后端 → false；缺参默认 id=0 → false
+    // remove_event_listener: no backend -> false; missing arg defaults to id=0 -> false
     EXPECT_EQ(call(mod, "remove_event_listener", {ScriptValue::fromInt(42)}).asBool(), false);
     EXPECT_EQ(call(mod, "remove_event_listener").asBool(), false);
 }
 
-// ========== bt：action callable 的 RUNNING / FAILURE 映射 tick + wait/status/remove ==========
+// ========== bt: RUNNING/FAILURE mapping tick of an action callable + wait/status/remove ==========
 
 TEST(BehaviorTreeModuleGlueTest, ActionCallableStatusMappingsAndMissingTree) {
     const auto mod = getModule("bt");
     ASSERT_EQ(mod.name, "bt");
 
-    // bt.wait 构造（此前零覆盖）
+    // bt.wait construction (previously zero coverage)
     const auto waitHandle = call(mod, "wait", {ScriptValue::fromInt(1)}).asInt();
     EXPECT_GT(waitHandle, 0);
 
-    // cb 返回 "RUNNING" → NodeStatus::RUNNING（此前零覆盖）
+    // cb returns "RUNNING" -> NodeStatus::RUNNING (previously zero coverage)
     ASSERT_TRUE(call(mod, "create", {ScriptValue::fromString("bt6_running")}).asBool());
     const auto runNode = call(mod, "action",
                               {ScriptValue::fromString("run_act"),
@@ -179,7 +183,7 @@ TEST(BehaviorTreeModuleGlueTest, ActionCallableStatusMappingsAndMissingTree) {
                                       ScriptValue::fromInt(runNode)}).asBool());
     EXPECT_EQ(call(mod, "tick", {ScriptValue::fromString("bt6_running")}).asString(), "RUNNING");
 
-    // cb 返回未知字符串 → NodeStatus::FAILURE（此前零覆盖）
+    // cb returns an unknown string -> NodeStatus::FAILURE (previously zero coverage)
     ASSERT_TRUE(call(mod, "create", {ScriptValue::fromString("bt6_garbage")}).asBool());
     const auto badNode = call(mod, "action",
                               {ScriptValue::fromString("bad_act"),
@@ -191,38 +195,38 @@ TEST(BehaviorTreeModuleGlueTest, ActionCallableStatusMappingsAndMissingTree) {
                                       ScriptValue::fromInt(badNode)}).asBool());
     EXPECT_EQ(call(mod, "tick", {ScriptValue::fromString("bt6_garbage")}).asString(), "FAILURE");
 
-    // bt.action 缺 callable → handle 0
+    // bt.action with no callable -> handle 0
     EXPECT_EQ(call(mod, "action", {ScriptValue::fromString("no_cb")}).asInt(), 0);
 
-    // tick 未知树 → "FAILURE"（getTree 失败的 default 尾此前零覆盖）
+    // tick on an unknown tree -> "FAILURE" (getTree failure default tail previously uncovered)
     EXPECT_EQ(call(mod, "tick", {ScriptValue::fromString("no_such_tree_bt6")}).asString(), "FAILURE");
 
-    // bt.remove：未知树也安全返回 null
+    // bt.remove: safely returns null for an unknown tree too
     EXPECT_TRUE(call(mod, "remove", {ScriptValue::fromString("no_such_tree_bt6")}).isNull());
 
     call(mod, "remove", {ScriptValue::fromString("bt6_running")});
     call(mod, "remove", {ScriptValue::fromString("bt6_garbage")});
 }
 
-// ========== smarttrigger：setCheckInterval 对存在触发器生效（147-148 行）==========
+// ========== smarttrigger: setCheckInterval takes effect on an existing trigger (lines 147-148) ==========
 
 TEST(SmartTriggerModuleGlueTest, SetCheckIntervalOnExistingTriggerSucceeds) {
     const auto mod = getModule("smarttrigger");
     ASSERT_EQ(mod.name, "smarttrigger");
 
     ASSERT_TRUE(call(mod, "create", {ScriptValue::fromString("sci6_trigger")}).asBool());
-    // 存在路径 → true（此前仅覆盖 missing → false）
+    // existing path -> true (previously only missing -> false was covered)
     EXPECT_EQ(call(mod, "setCheckInterval",
                    {ScriptValue::fromString("sci6_trigger"), ScriptValue::fromInt(250)}).asBool(), true);
-    // 缺参防御
+    // missing-arg defense
     EXPECT_EQ(call(mod, "setCheckInterval", {ScriptValue::fromString("sci6_trigger")}).asBool(), false);
-    // 清理（remove 复用既有覆盖）
+    // cleanup (remove reuses existing coverage)
     call(mod, "remove", {ScriptValue::fromString("sci6_trigger")});
     EXPECT_EQ(call(mod, "setCheckInterval",
                    {ScriptValue::fromString("sci6_trigger"), ScriptValue::fromInt(250)}).asBool(), false);
 }
 
-// ========== node：sendHeartbeat 胶水（327 行）==========
+// ========== node: sendHeartbeat glue (line 327) ==========
 
 TEST(NodeModuleGlueTest, SendHeartbeatReturnsNull) {
     const auto mod = getModule("node");
@@ -232,10 +236,10 @@ TEST(NodeModuleGlueTest, SendHeartbeatReturnsNull) {
     hb["nodeId"] = ScriptValue::fromString("node-6");
     hb["version"] = ScriptValue::fromString("1.0.0");
     EXPECT_TRUE(call(mod, "sendHeartbeat", {ScriptValue::fromObject(std::move(hb))}).isNull());
-    EXPECT_TRUE(call(mod, "sendHeartbeat").isNull()); // 缺参也安全
+    EXPECT_TRUE(call(mod, "sendHeartbeat").isNull()); // missing arg is also safe
 }
 
-// ========== ocr：recognize 返回对象含 text 字段（26 行）==========
+// ========== ocr: recognize result object includes a text field (line 26) ==========
 
 TEST(OcrModuleGlueTest, RecognizeResultIncludesTextField) {
     const auto mod = getModule("ocr");
@@ -248,11 +252,11 @@ TEST(OcrModuleGlueTest, RecognizeResultIncludesTextField) {
     region["height"] = ScriptValue::fromInt(8);
     const auto result = call(mod, "recognize", {ScriptValue::fromObject(std::move(region))});
     ASSERT_TRUE(result.isObject());
-    ASSERT_NE(result.get("text"), nullptr); // text 字段构造行（stub 与真实实现均稳定）
+    ASSERT_NE(result.get("text"), nullptr); // text field construction line (stable in both stub and real implementations)
     EXPECT_TRUE(result.get("success") != nullptr);
 }
 
-// ========== uia：tree 树导出（P3「UI 树」条目；Linux stub 下覆盖降级契约）==========
+// ========== uia: tree export (P3 "UI tree" item; degraded contract covered under the Linux stub) ==========
 
 TEST(UiaModuleGlueTest, TreeRegisteredWithSignature) {
     const auto mod = getModule("uia");
@@ -263,9 +267,10 @@ TEST(UiaModuleGlueTest, TreeRegisteredWithSignature) {
 }
 
 TEST(UiaModuleGlueTest, TreeUnknownHandleReturnsNull) {
-    // 元素注册表查无此 handle：Linux stub 下根回退焦点也不可得 → null；
-    // Windows 真后端下回退前台焦点可得真实树（2026-11-08 CI 实测非空），
-    // 故仅断言形态合法
+    // The element registry has no such handle: under the Linux stub the root
+    // fallback to focus is also unavailable -> null; with a real Windows
+    // backend the foreground-focus fallback can yield a real tree (2026-11-08
+    // CI observed non-null), so only assert well-formedness
     const auto mod = getModule("uia");
     ASSERT_EQ(mod.name, "uia");
     std::unordered_map<std::string, ScriptValue> fake;
@@ -280,13 +285,14 @@ TEST(UiaModuleGlueTest, TreeUnknownHandleReturnsNull) {
 
 TEST(UiaModuleGlueTest, TreeReturnsNullWithoutBackend) {
 #ifdef _WIN32
-    // Windows 有真实 UIA 后端，tree() 返回真实树——「无后端返回 null」
-    // 语义仅在 Linux stub 下成立（同 AllFindFunctionsReturnNullWithoutBackend 口径）
+    // Windows has a real UIA backend, so tree() returns a real tree -- the "no
+    // backend returns null" semantics hold only under the Linux stub (same
+    // convention as AllFindFunctionsReturnNullWithoutBackend)
     GTEST_SKIP() << "UIA backend exists on Windows; null-return semantics are Linux-stub only";
 #endif
     const auto mod = getModule("uia");
     ASSERT_EQ(mod.name, "uia");
     EXPECT_TRUE(call(mod, "tree").isNull());
-    EXPECT_TRUE(call(mod, "tree", {ScriptValue::fromInt(3)}).isNull()); // 首参深度形
-    EXPECT_TRUE(call(mod, "tree", {ScriptValue::fromInt(0)}).isNull()); // 深度钳制后仍 null（无后端）
+    EXPECT_TRUE(call(mod, "tree", {ScriptValue::fromInt(3)}).isNull()); // first arg is a depth
+    EXPECT_TRUE(call(mod, "tree", {ScriptValue::fromInt(0)}).isNull()); // still null after depth clamping (no backend)
 }

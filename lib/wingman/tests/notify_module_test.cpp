@@ -507,9 +507,10 @@ TEST(NotifyModuleTest, ErrorWithNonStringArgReturnsNull) {
 	EXPECT_TRUE(result.isNull());
 }
 
-// ========== bridge lambda 真驱动（2026-09-22 覆盖率第六批）==========
-// 此前 bridge 用例只断言注册返回 null，订阅回调从未被 emit 触发；
-// 此处经 EventHub 发源事件使 http:// 分支与 event:// 转发分支真实执行。
+// ========== bridge lambda actually driven (2026-09-22 sixth coverage batch) ==========
+// Previously the bridge cases only asserted that registration returned null;
+// the subscribed callback was never triggered by an emit. Here an EventHub
+// source event really executes the http:// branch and the event:// forwarding branch.
 
 TEST(NotifyModuleTest, BridgeForwardsToEventTargetOnEmit) {
 	auto mod = createNotifyModule();
@@ -544,9 +545,12 @@ TEST(NotifyModuleTest, BridgeForwardsToEventTargetOnEmit) {
 }
 
 TEST(NotifyModuleTest, BridgeSameTargetReplacesOldSubscription) {
-	// 第十批订阅泄漏修复回归：同 target 重复建桥先摘旧订阅。EventHub 对
-	// 同名订阅不去重，旧实现下脚本每次重跑都新增一份订阅 → 同一事件被
-	// 转发 N 次（与第九批 db 句柄泄漏同型：胶水层只增不减）。
+	// Tenth-batch subscription leak fix regression: building a bridge twice to
+	// the same target first removes the old subscription. EventHub does not
+	// deduplicate same-name subscriptions, so under the old implementation each
+	// script rerun added another subscription -> the same event was forwarded N
+	// times (same pattern as the ninth-batch db handle leak: the glue layer only
+	// grew and never shrank).
 	auto mod = createNotifyModule();
 	auto fn = findNotifyFunction(mod, "bridge");
 	ASSERT_FALSE(fn.name.empty());
@@ -560,7 +564,7 @@ TEST(NotifyModuleTest, BridgeSameTargetReplacesOldSubscription) {
 	auto subId = wingman::EventHub::instance().subscribe(dst,
 		[&hits](const wingman::EventMessage&) { ++hits; });
 
-	// 同 (src → event://dst) 连建两桥：第二次应摘除第一次的订阅
+	// build two bridges to the same (src -> event://dst): the second should remove the first subscription
 	for (int i = 0; i < 2; ++i) {
 		auto result = fn({
 			ScriptValue::fromString(src),
@@ -572,7 +576,7 @@ TEST(NotifyModuleTest, BridgeSameTargetReplacesOldSubscription) {
 	}
 
 	wingman::EventHub::instance().emit(src, {{"k", "v"}}, "test");
-	// 修复前此处为 2（两份订阅各投递一次）；修复后恰 1
+	// before the fix this was 2 (two subscriptions each delivering once); after the fix, exactly 1
 	EXPECT_EQ(hits.load(), 1);
 
 	wingman::EventHub::instance().unsubscribe(subId);
@@ -586,9 +590,11 @@ TEST(NotifyModuleTest, BridgeHttpTargetRoutesThroughWebhookSenderOnEmit) {
 	static std::atomic<int> seq2{0};
 	const std::string src = "bridge6.http." + std::to_string(seq2++);
 
-	// 捕获 webhook 被拒后的 notify.webhook.blocked 事件（白名单默认空 → send 拒绝路径；
-	// 注意 bridge 直连 g_webhookSender.send 且 callback 为空，不经 NotifyManager 的
-	// notify.failed 转发——拒绝路径的对外信号只有 blocked 事件）
+	// capture the notify.webhook.blocked event emitted after a webhook rejection
+	// (empty default whitelist -> send rejection path; note that bridge calls
+	// g_webhookSender.send directly with an empty callback, bypassing
+	// NotifyManager's notify.failed forwarding -- the blocked event is the only
+	// outward signal of the rejection path)
 	nlohmann::json blocked;
 	auto subId = wingman::EventHub::instance().subscribe("notify.webhook.blocked",
 		[&blocked](const wingman::EventMessage& msg) { blocked = msg.payload; });
@@ -603,16 +609,18 @@ TEST(NotifyModuleTest, BridgeHttpTargetRoutesThroughWebhookSenderOnEmit) {
 
 	wingman::EventHub::instance().emit(src, {{"n", 1}}, "test");
 
-	// 同步拒绝路径：send 在锁内检查白名单即 emit blocked
+	// synchronous rejection path: send checks the whitelist under the lock and emits blocked immediately
 	EXPECT_EQ(blocked.value("url", ""), "https://127.0.0.1:9/hook");
 	EXPECT_EQ(blocked.value("reason", ""), "URL not in whitelist or webhooks disabled");
 
 	wingman::EventHub::instance().unsubscribe(subId);
 }
 
-// ========== 托盘意图（todo 2026-10-04 P1-6）==========
-// tray.* 不直达系统托盘：只向 EventHub 发 notify.tray.* 意图事件，由 runtime
-// notify_bridge 转投 EventBuffer、GUI 落 TrayIcon。此处验证意图发射与参数门控。
+// ========== tray intents (todo 2026-10-04 P1-6) ==========
+// tray.* does not reach the system tray directly: it only emits notify.tray.*
+// intent events to EventHub, which the runtime notify_bridge forwards to
+// EventBuffer and the GUI lands in TrayIcon. This verifies intent emission and
+// argument gating.
 
 TEST(NotifyModuleTest, TrayShowEmitsIntentEvent) {
 	auto mod = createNotifyModule();
@@ -666,21 +674,21 @@ TEST(NotifyModuleTest, TraySetBadgeTextAndClear) {
 			++hits;
 		});
 
-	// 文本角标
+	// text badge
 	auto result = fn({ScriptValue::fromString("3")});
 	EXPECT_TRUE(result.isBool());
 	EXPECT_TRUE(result.asBool());
 	EXPECT_EQ(received.value("text", ""), "3");
 	EXPECT_TRUE(received["timestamp"].is_number());
 
-	// 无参 = 清除角标（text null），事件照发（GUI 端 set_badge_label(None)）
+	// no args = clear the badge (text null), event still emitted (GUI side calls set_badge_label(None))
 	result = fn({});
 	EXPECT_TRUE(result.asBool());
 	EXPECT_EQ(hits.load(), 2);
 	ASSERT_TRUE(received.contains("text"));
 	EXPECT_TRUE(received["text"].is_null());
 
-	// 非法参数拒绝：不发射、返回 false
+	// invalid argument rejected: no emission, returns false
 	result = fn({ScriptValue::fromInt(3)});
 	EXPECT_TRUE(result.isBool());
 	EXPECT_FALSE(result.asBool());
@@ -707,13 +715,13 @@ TEST(NotifyModuleTest, TraySetTooltipTextAndClear) {
 	EXPECT_TRUE(result.asBool());
 	EXPECT_EQ(received.value("text", ""), "Running: backup");
 
-	// 非法参数拒绝
+	// invalid argument rejected
 	result = fn({ScriptValue::fromBool(true)});
 	EXPECT_TRUE(result.isBool());
 	EXPECT_FALSE(result.asBool());
 	EXPECT_EQ(hits.load(), 1);
 
-	// 无参清除
+	// clear with no args
 	result = fn({});
 	EXPECT_TRUE(result.asBool());
 	EXPECT_EQ(hits.load(), 2);

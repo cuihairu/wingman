@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "test_helpers.hpp" // 静态初始化 WINGMAN_CONFIG_DIR -> 临时目录，避免污染真实 config
+#include "test_helpers.hpp" // statically initializes WINGMAN_CONFIG_DIR -> temp dir, avoiding real config pollution
 #include "wingman/script_manager.hpp"
 #include <atomic>
 #include <chrono>
@@ -13,17 +13,22 @@
 
 using namespace wingman;
 
-// script_manager.cpp 真实执行路径补测（2026-09-22 覆盖率第三批）：现有
-// script_manager_test.cpp 全部为"不存在脚本"防御分支，runScriptInternal 的
-// 引擎创建/线程执行/超时/错误路径与事件回调分发此前零覆盖。
-// 本文件以临时 Lua 脚本文件走完整生命周期。引擎注册隐式契约：Lua 引擎由
-// registerLuaEngine() 注册进 ScriptEngineFactory（runtime 在 main 里调用），
-// 测试进程须同样注册——见 tests/CMakeLists.txt 对 wingman::lua 的可选链接。
-// 2026-10-01 状态机修复后：pause/resume 的成功腿与 running/paused 态已可达
-// （runScriptInternal 在执行线程起动后迁 running，此前唯一赋值点在
-// resumeScript——死锁环）；仍不测 callFunction 的 running 路径：同步模型下
-// running 窗口引擎正被执行线程独占，跨线程调用即数据竞争（无生产调用方，
-// 见 script_manager.cpp 注释与 todo 登记）。
+// Gap-filling for script_manager.cpp real execution paths (2026-09-22, third
+// coverage batch): script_manager_test.cpp only covers "script not found"
+// defensive branches; runScriptInternal's engine creation, thread execution,
+// timeout/error paths and event callback dispatch had zero coverage.
+// This file takes temporary Lua script files through the full lifecycle.
+// Implicit engine-registration contract: the Lua engine is registered into
+// ScriptEngineFactory by registerLuaEngine() (called by runtime main), and the
+// test process must register it too -- see tests/CMakeLists.txt for optional
+// linking of wingman::lua. After the 2026-10-01 state-machine fix, the
+// success legs of pause/resume and the running/paused states are reachable
+// (runScriptInternal moves to running after the execution thread starts;
+// previously the only assignment was in resumeScript -- a deadlock cycle).
+// Still not testing callFunction's running path: under the synchronous model,
+// during the running window the engine is owned by the execution thread, so a
+// cross-thread call would be a data race (no production caller; see comments
+// in script_manager.cpp and the todo entry).
 
 namespace {
 
@@ -38,7 +43,7 @@ class ScriptManagerExecTest : public ::testing::Test {
 protected:
     void SetUp() override {
 #ifdef WINGMAN_HAS_LUA
-        // 幂等（内部 static registrar），与 runtime main 的调用等价
+        // Idempotent (internal static registrar), equivalent to the call in runtime main
         wingman::lua::registerLuaEngine();
 #endif
         mgr_.setOutputCallback([](const std::string&, const std::string&) {});
@@ -47,7 +52,7 @@ protected:
     ScriptManager mgr_;
 };
 
-// ========== runScript 完整执行路径 ==========
+// ========== runScript full execution path ==========
 
 TEST_F(ScriptManagerExecTest, RunSimpleScriptCompletes) {
     std::string path = writeScript("cov_ok.lua", "local x = 40\nreturn x + 2\n");
@@ -60,7 +65,7 @@ TEST_F(ScriptManagerExecTest, RunSimpleScriptCompletes) {
     EXPECT_EQ(info->state, ScriptState::completed);
     EXPECT_TRUE(info->lastError.empty());
 
-    // 完成后再次运行：engine 已存在则复用，不重建
+    // Run again after completion: reuse the existing engine, do not rebuild
     EXPECT_TRUE(mgr_.runScript("cov_ok"));
 }
 
@@ -80,7 +85,7 @@ TEST_F(ScriptManagerExecTest, RunScriptRoutesOutputAndEnv) {
 
     ASSERT_TRUE(mgr_.runScript("cov_env"));
     std::lock_guard lock(mu);
-    // env 变量经 setGlobal 注入为字符串，print 路由到 outputCallback
+    // env vars are injected as strings via setGlobal; print routes to outputCallback
     EXPECT_NE(collected.find("hello-cov"), std::string::npos);
     EXPECT_NE(collected.find("second line"), std::string::npos);
 }
@@ -98,8 +103,9 @@ TEST_F(ScriptManagerExecTest, RunScriptSyntaxErrorCapturesError) {
 }
 
 TEST_F(ScriptManagerExecTest, RunScriptTimeoutMarksErrorAndReturnsFalse) {
-    // 有限长循环（约数秒）+ 100ms 超时 → 超时路径触达且 detached 线程自然结束，
-    // 不用 while true do end（detached 忙等线程会拖累全量测试）
+    // Finite loop (~seconds) + 100ms timeout -> timeout path reached and the
+    // detached thread ends naturally; avoid `while true do end` (a detached
+    // busy-wait thread would slow down the whole test suite)
     std::string path = writeScript("cov_slow.lua",
         "local n = 0\nfor i = 1, 500000000 do n = n + i end\nreturn n\n");
     ScriptConfig config;
@@ -140,7 +146,7 @@ TEST_F(ScriptManagerExecTest, EventCallbackFiresOnRunResults) {
     EXPECT_TRUE(sawError);
 }
 
-// ========== reload 与生命周期 ==========
+// ========== reload and lifecycle ==========
 
 TEST_F(ScriptManagerExecTest, ReloadScriptResetsStateAndReruns) {
     std::string path = writeScript("cov_reload.lua", "return 7\n");
@@ -155,14 +161,14 @@ TEST_F(ScriptManagerExecTest, ReloadScriptResetsStateAndReruns) {
     EXPECT_EQ(info->state, ScriptState::completed);
 
     EXPECT_TRUE(mgr_.unloadScript("cov_reload"));
-    EXPECT_FALSE(mgr_.runScript("cov_reload")); // 卸载后运行拒绝
+    EXPECT_FALSE(mgr_.runScript("cov_reload")); // running an unloaded script is rejected
 }
 
-// ========== 状态机全链（2026-10-01 死锁环修复回归钉）==========
+// ========== full state-machine chain (regression pin for 2026-10-01 deadlock fix) ==========
 
 namespace {
 
-// 轮询等待脚本进入期望状态（等待循环以 50ms 为周期收尾，超时上界只作失败时限）
+// Poll until the script reaches the expected state (the wait loop settles in 50ms cycles; timeout is just the failure cap)
 bool waitForState(ScriptManager& mgr, const std::string& name, ScriptState expected,
                   int timeoutMs = 5000) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
@@ -178,7 +184,7 @@ bool waitForState(ScriptManager& mgr, const std::string& name, ScriptState expec
 
 } // namespace
 
-// ========== 执行统计（261 性能统计：per-script 进程内计数） ==========
+// ========== execution stats (261 performance stats: per-script in-process counters) ==========
 
 TEST_F(ScriptManagerExecTest, StatsAccumulateAcrossRuns) {
     std::string path = writeScript("cov_stat_ok.lua", "return 1\n");
@@ -192,8 +198,8 @@ TEST_F(ScriptManagerExecTest, StatsAccumulateAcrossRuns) {
     EXPECT_EQ(info->stats.runCount, 2u);
     EXPECT_EQ(info->stats.successCount, 2u);
     EXPECT_EQ(info->stats.failCount, 0u);
-    EXPECT_GE(info->stats.lastRunAt, 1u);  // epoch ms 启动时刻已记录
-    // 成功终局累计耗时 >= 最近一次耗时
+    EXPECT_GE(info->stats.lastRunAt, 1u);  // start time recorded as epoch ms
+    // cumulative duration on success >= most recent duration
     EXPECT_GE(info->stats.totalDurationMs, info->stats.lastDurationMs);
 }
 
@@ -208,8 +214,9 @@ TEST_F(ScriptManagerExecTest, StatsCountFailuresNotStops) {
     EXPECT_EQ(info->stats.successCount, 0u);
     EXPECT_EQ(info->stats.failCount, 1u);
 
-    // 用户主动 stop：计 runCount 不计成败（长脚本 + 运行中停止；
-    // 用 sleep 循环脚本，stop 后 detached 线程自然结束不占 CPU）
+    // User-initiated stop: counts in runCount but not success/fail (long script
+    // stopped while running; a sleep-loop script lets the detached thread end
+    // naturally after stop without burning CPU)
     std::string slowPath = writeScript("cov_stat_stop.lua",
         "for i = 1, 40 do wingman.timer.sleep(25) end\n");
     ScriptConfig config;
@@ -229,14 +236,18 @@ TEST_F(ScriptManagerExecTest, StatsCountFailuresNotStops) {
     EXPECT_EQ(stopInfo->stats.failCount, 0u);
 }
 
-// wingman.timer.sleep 全平台可用（wingman 全局表不受沙箱 strip 影响），让脚本
-// 驻留足够久以观察/操作中间态；被 stop 后执行线程睡完剩余时长自然退出，不烧 CPU。
+// wingman.timer.sleep works on all platforms (the wingman global table is not
+// affected by sandbox stripping), keeping the script alive long enough to
+// observe/manipulate intermediate states; after stop, the execution thread
+// sleeps off the remaining time and exits naturally without burning CPU.
 TEST_F(ScriptManagerExecTest, PauseResumeStopFullChainIsReachable) {
-    // 2026-09-29 登记的结构性缺陷回归钉：running 从不可达（唯一赋值点在
-    // resumeScript，resume 前置 paused、pause 前置 running——死锁环），全链
-    // start→running→pause→paused→resume→running→stop 不可达。修复：执行
-    // 线程起动后迁 running；stop 改协作停止（stopRequested，不再 shutdown
-    // 执行线程正在使用的引擎），终态 loaded。
+    // Regression pin for the structural defect logged 2026-09-29: running was
+    // unreachable (the only assignment was in resumeScript, resume requires
+    // paused, pause requires running -- a deadlock cycle), so the full chain
+    // start->running->pause->paused->resume->running->stop was unreachable.
+    // Fix: move to running after the execution thread starts; stop is now
+    // cooperative (stopRequested, no longer shutting down the engine the
+    // execution thread is using), final state loaded.
     std::string path = writeScript("cov_chain.lua",
         "for i = 1, 150 do wingman.timer.sleep(20) end\n");
     ASSERT_TRUE(mgr_.loadScript("cov_chain", path));
@@ -247,39 +258,40 @@ TEST_F(ScriptManagerExecTest, PauseResumeStopFullChainIsReachable) {
     ASSERT_TRUE(waitForState(mgr_, "cov_chain", ScriptState::running));
     EXPECT_EQ(mgr_.getRunningScripts(), std::vector<std::string>({"cov_chain"}));
 
-    // 重入防护：running 期间再次 run 拒绝（旧实现先 stop 再重启，会与执行
-    // 线程并发复用同一引擎）
+    // Reentrancy guard: another run while running is rejected (the old
+    // implementation stopped then restarted, concurrently reusing the same
+    // engine as the execution thread)
     EXPECT_FALSE(mgr_.runScript("cov_chain"));
     EXPECT_NE(mgr_.getScriptInfo("cov_chain")->lastError.find("already running"),
               std::string::npos);
 
-    // pause：running → paused（簿记态；底层执行继续）
+    // pause: running -> paused (bookkeeping state; underlying execution continues)
     EXPECT_TRUE(mgr_.pauseScript("cov_chain"));
     EXPECT_EQ(mgr_.getScriptInfo("cov_chain")->state, ScriptState::paused);
     EXPECT_TRUE(mgr_.getRunningScripts().empty());
-    EXPECT_FALSE(mgr_.pauseScript("cov_chain")); // 重复 pause 拒绝
-    // callFunction 前置 running：paused 态直接拒绝（不触碰引擎）
+    EXPECT_FALSE(mgr_.pauseScript("cov_chain")); // duplicate pause rejected
+    // callFunction requires running: rejected outright while paused (engine untouched)
     EXPECT_FALSE(mgr_.callFunction("cov_chain", "nosuch"));
 
     // resume：paused → running
     EXPECT_TRUE(mgr_.resumeScript("cov_chain"));
     EXPECT_EQ(mgr_.getScriptInfo("cov_chain")->state, ScriptState::running);
-    EXPECT_FALSE(mgr_.resumeScript("cov_chain")); // 重复 resume 拒绝
+    EXPECT_FALSE(mgr_.resumeScript("cov_chain")); // duplicate resume rejected
 
-    // stop：running → stopping（等待循环 ≤50ms 内收尾）→ loaded
+    // stop: running -> stopping (wait loop settles within <=50ms) -> loaded
     EXPECT_TRUE(mgr_.stopScript("cov_chain"));
     const auto midState = mgr_.getScriptInfo("cov_chain")->state;
     EXPECT_TRUE(midState == ScriptState::stopping || midState == ScriptState::loaded);
     ASSERT_TRUE(waitForState(mgr_, "cov_chain", ScriptState::loaded, 2000));
 
     runner.join();
-    EXPECT_FALSE(runResult.load()); // 被停止的运行不报成功
+    EXPECT_FALSE(runResult.load()); // a stopped run does not report success
 
     const auto info = mgr_.getScriptInfo("cov_chain");
     ASSERT_NE(info, nullptr);
-    EXPECT_EQ(info->state, ScriptState::loaded); // 停止终态：区别于 completed/error
-    EXPECT_TRUE(info->lastError.empty());        // 停止不是错误
-    EXPECT_EQ(info->engine, nullptr);            // manager 侧引擎引用已释放
+    EXPECT_EQ(info->state, ScriptState::loaded); // stop terminal state: distinct from completed/error
+    EXPECT_TRUE(info->lastError.empty());        // stopping is not an error
+    EXPECT_EQ(info->engine, nullptr);            // manager-side engine reference released
 }
 
 TEST_F(ScriptManagerExecTest, RerunAfterStopCreatesFreshRun) {
@@ -295,14 +307,16 @@ TEST_F(ScriptManagerExecTest, RerunAfterStopCreatesFreshRun) {
     runner.join();
     EXPECT_FALSE(firstRun.load());
 
-    // 停止收尾后重跑：loaded 不在重入防护集合内；旧引擎已由 detached 线程
-    // 持有，新运行创建新引擎并完整执行至 completed
+    // Rerun after stop settles: loaded is not in the reentrancy guard set; the
+    // old engine is held by the detached thread, so the new run creates a fresh
+    // engine and executes fully to completed
     EXPECT_TRUE(mgr_.runScript("cov_rerun"));
     EXPECT_EQ(mgr_.getScriptInfo("cov_rerun")->state, ScriptState::completed);
 }
 
-// 用户主动 stop 触达 stopScript 的 stopped 事件回调腿（自然完结的运行只发
-// started/completed/error，stopped 仅在协作停止时发出）
+// A user-initiated stop reaches stopScript's stopped event callback leg
+// (naturally finished runs only emit started/completed/error; stopped is only
+// emitted on cooperative stop)
 TEST_F(ScriptManagerExecTest, StopScriptFiresStoppedEventCallback) {
     std::string path = writeScript("cov_ev_stop.lua",
         "for i = 1, 40 do wingman.timer.sleep(25) end\n");
@@ -324,8 +338,9 @@ TEST_F(ScriptManagerExecTest, StopScriptFiresStoppedEventCallback) {
     EXPECT_FALSE(runResult.load());
 
     std::lock_guard lock(mu);
-    // 被停止的运行不产生 started 事件（runScript 仅在 result==true 时补发
-    // started，见 runScript 包装层），stopped 事件来自 stopScript 本体
+    // A stopped run emits no started event (runScript only sends started when
+    // result==true, see the runScript wrapper); the stopped event comes from
+    // stopScript itself
     bool sawStarted = false, sawStopped = false;
     for (auto& [name, ev] : events) {
         if (name == "cov_ev_stop" && ev == ScriptEvent::started) sawStarted = true;
@@ -335,8 +350,9 @@ TEST_F(ScriptManagerExecTest, StopScriptFiresStoppedEventCallback) {
     EXPECT_TRUE(sawStopped);
 }
 
-// 运行中卸载：unloadScript 先走 stopScript_Locked 收尾再 erase 注册表，
-// detached 执行线程以 stale 句柄检出收尾（返回 false），不悬挂不崩溃
+// Unloading while running: unloadScript first settles via stopScript_Locked
+// then erases the registry entry; the detached execution thread detects the
+// stale handle and settles (returns false), no dangling state or crash
 TEST_F(ScriptManagerExecTest, UnloadRunningScriptStopsAndRemoves) {
     std::string path = writeScript("cov_unload_run.lua",
         "for i = 1, 40 do wingman.timer.sleep(25) end\n");

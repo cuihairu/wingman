@@ -15,7 +15,7 @@ TEST(OrchestrationModuleTest, IndependentWorkflowsRunConcurrently) {
 	}, true);
 	auto second = callable([] { return ScriptValue::null(); });
 
-	// 第二个工作流不得被第一个的驻留阻塞：各自独立调度线程
+	// the second workflow must not be blocked by the first's hold: each has its own scheduling thread
 	auto wf1 = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({ScriptValue::fromObject({
 			{"id", ScriptValue::fromString("a")},
@@ -48,7 +48,7 @@ TEST(OrchestrationModuleTest, IndependentWorkflowsRunConcurrently) {
 }
 
 
-// ========== 并发控制（maxParallel） ==========
+// ========== concurrency control (maxParallel) ==========
 
 TEST(OrchestrationModuleTest, MaxParallelTwoRunsIndependentTasksConcurrently) {
 	auto mod = createOrchestrationModule();
@@ -71,7 +71,7 @@ TEST(OrchestrationModuleTest, MaxParallelTwoRunsIndependentTasksConcurrently) {
 		return ScriptValue::null();
 	}, true);
 
-	// maxParallel=2：a 驻留时独立任务 b 必须已开工（无依赖即可并行）
+	// maxParallel=2: while a holds, the independent task b must have started (no dependency means it can run in parallel)
 	auto workflowId = submit({ScriptValue::fromObject({
 		{"maxParallel", ScriptValue::fromInt(2)},
 		{"tasks", ScriptValue::fromArray({
@@ -107,8 +107,9 @@ TEST(OrchestrationModuleTest, MaxParallelCapsConcurrentTasks) {
 	ASSERT_FALSE(submit.name.empty());
 	ASSERT_FALSE(get.name.empty());
 
-	// a、b 驻留占满额度；c 必须等空位——c 未开工是不依赖时序的不变量
-	// （调度线程只在 runningCount < maxParallel 时选任务）
+	// a and b hold the quota; c must wait for a free slot -- c not started is a
+	// timing-independent invariant (the scheduler picks tasks only when
+	// runningCount < maxParallel)
 	std::atomic<bool> aStarted{false}, bStarted{false}, cStarted{false};
 	std::atomic<bool> aRelease{false}, bRelease{false};
 	ScopedFlag releaseA{aRelease}, releaseB{bRelease};
@@ -135,11 +136,11 @@ TEST(OrchestrationModuleTest, MaxParallelCapsConcurrentTasks) {
 	ASSERT_TRUE(workflowId.isString());
 
 	ASSERT_TRUE(spinUntil([&] { return aStarted.load() && bStarted.load(); }));
-	// 额度已满：给足调度机会后 c 仍不得开工
+	// quota is full: even with ample scheduling opportunities, c must not start
 	std::this_thread::sleep_for(std::chrono::milliseconds(150));
 	EXPECT_FALSE(cStarted.load());
 
-	// 释放一个任务腾出空位 → c 开工
+	// release one task to open a slot -> c starts
 	aRelease = true;
 	ASSERT_TRUE(spinUntil([&] { return cStarted.load(); }));
 	bRelease = true;
@@ -159,8 +160,8 @@ TEST(OrchestrationModuleTest, MaxParallelDefaultKeepsSerialExecution) {
 	ASSERT_FALSE(submit.name.empty());
 	ASSERT_FALSE(get.name.empty());
 
-	// 不给 maxParallel（默认 1）：独立任务 b 在 a 驻留期间不得开工——
-	// v1 串行语义保持不变
+	// without maxParallel (default 1): the independent task b must not start while
+	// a holds -- the v1 serial semantics are preserved
 	std::atomic<bool> aStarted{false}, bStarted{false};
 	std::atomic<bool> aRelease{false};
 	ScopedFlag releaseA{aRelease};
@@ -216,12 +217,12 @@ TEST(OrchestrationModuleTest, SubmitRejectsInvalidMaxParallel) {
 			})})}
 		});
 	};
-	// 0 与负数拒绝（非整数类型经 asInt 落 0，同路拒绝）
+	// 0 and negatives rejected (non-integer types become 0 via asInt, same rejection path)
 	ASSERT_TRUE(submit({makeWf(ScriptValue::fromInt(0))}).isNull());
 	ASSERT_TRUE(submit({makeWf(ScriptValue::fromInt(-1))}).isNull());
 	ASSERT_EQ(errorEvents.load(), 2);
 
-	// 显式 maxParallel=1 合法且照常调度
+	// explicit maxParallel=1 is legal and schedules as usual
 	auto id = submit({makeWf(ScriptValue::fromInt(1))});
 	ASSERT_TRUE(id.isString());
 
@@ -235,8 +236,9 @@ TEST(OrchestrationModuleTest, ParallelExecutionRespectsDependencies) {
 	ASSERT_FALSE(submit.name.empty());
 	ASSERT_FALSE(get.name.empty());
 
-	// maxParallel=2 的菱形依赖图：并发只作用于无依赖关系的任务，
-	// 依赖边约束不变（b/c 都必须晚于 a、早于 d）
+	// diamond dependency graph with maxParallel=2: concurrency applies only to
+	// tasks without dependency relations, dependency-edge constraints are
+	// unchanged (b/c must both start after a and before d)
 	EventLog log;
 	auto recorded = [&](const std::string& event) {
 		return ScriptValue::fromCallable([&log, event](const std::vector<ScriptValue>&) -> ScriptValue {
@@ -279,7 +281,7 @@ TEST(OrchestrationModuleTest, ParallelExecutionRespectsDependencies) {
 		return status && status->isString() && status->asString() == "succeeded";
 	}));
 
-	// 依赖序不变量：a 收尾先于 b/c 开工，b、c 收尾都先于 d 开工
+	// dependency-order invariants: a finishes before b/c start, and both b and c finish before d starts
 	EXPECT_LT(log.index("a"), log.index("b"));
 	EXPECT_LT(log.index("a"), log.index("c"));
 	EXPECT_LT(log.index("b"), log.index("d"));
@@ -295,7 +297,8 @@ TEST(OrchestrationModuleTest, CancelWorkflowWithParallelTasksRunning) {
 	ASSERT_FALSE(cancel.name.empty());
 	ASSERT_FALSE(get.name.empty());
 
-	// 两个任务同时执行中，取消把两个都协作取消，调度线程定稿 canceled
+	// with two tasks executing concurrently, cancellation cooperatively cancels
+	// both and the scheduling thread finalizes as canceled
 	std::atomic<bool> aRelease{false}, bRelease{false};
 	ScopedFlag releaseA{aRelease}, releaseB{bRelease};
 	auto blocked = [](std::atomic<bool>& release) {
@@ -326,7 +329,8 @@ TEST(OrchestrationModuleTest, CancelWorkflowWithParallelTasksRunning) {
 	ASSERT_EQ(taskStatus(workflow, "a"), "canceled");
 	ASSERT_EQ(taskStatus(workflow, "b"), "canceled");
 
-	// 放行驻留 worker（协作式取消不打断执行体，测试须保证工作体有限）
+	// release the held workers (cooperative cancel does not interrupt the callable
+	// body, so the test must keep the work body finite)
 	aRelease = true;
 	bRelease = true;
 	ASSERT_TRUE(spinUntil([&] {

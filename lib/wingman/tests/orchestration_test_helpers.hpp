@@ -42,7 +42,7 @@ ModuleDescriptor::FunctionEntry findFn(const ModuleDescriptor& mod, const std::s
 	return {};
 }
 
-// 轮询等待谓词为真（时限内），替代固定 sleep 以吸收共享机负载时序
+// Poll until the predicate is true (within the deadline), replacing a fixed sleep to absorb shared-machine load timing
 bool spinUntil(const std::function<bool()>& pred, int timeoutMs = 5000) {
 	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
 	while (std::chrono::steady_clock::now() < deadline) {
@@ -52,7 +52,7 @@ bool spinUntil(const std::function<bool()>& pred, int timeoutMs = 5000) {
 	return pred();
 }
 
-// 事件记录器：任务可调用体运行在调度线程，日志经互斥保护
+// Event recorder: task callables run on the scheduler thread, logging is mutex-protected
 struct EventLog {
 	void push(const std::string& event) {
 		std::lock_guard<std::mutex> lock(mutex_);
@@ -83,7 +83,7 @@ private:
 	std::vector<std::string> events_;
 };
 
-// 从工作流快照里取任务状态（get_workflow 返回对象，按 id 查找）
+// Gets a task status from a workflow snapshot (get_workflow returns an object; look up by id)
 std::string taskStatus(const ScriptValue& workflow, const std::string& taskId) {
 	const ScriptValue* tasks = workflow.get("tasks");
 	if (!tasks || !tasks->isArray()) return "";
@@ -98,16 +98,16 @@ std::string taskStatus(const ScriptValue& workflow, const std::string& taskId) {
 	return "";
 }
 
-// 线程安全可调用体工厂（Scheduler 线程调用；测试里用 fromCallable 的
-// threadSafe=true 模拟 Python 可调用体）
+// Thread-safe callable factory (called on the Scheduler thread; tests use
+// fromCallable with threadSafe=true to simulate Python callables)
 ScriptValue callable(std::function<ScriptValue()> body) {
 	return ScriptValue::fromCallable([body](const std::vector<ScriptValue>&) -> ScriptValue {
 		return body();
 	}, true);
 }
 
-// 作用域结束时强制放行驻留 worker（含断言失败提前返回的路径）——
-// 静态 WorkflowManager 析构会 join 全部 worker，卡死会掩盖真实失败
+// Force-resolves resident workers on scope exit (including early returns on assertion failure) —
+// the static WorkflowManager destructor joins all workers, and a hang would mask the real failure
 struct ScopedFlag {
 	std::atomic<bool>& flag;
 	explicit ScopedFlag(std::atomic<bool>& f) : flag(f) {}

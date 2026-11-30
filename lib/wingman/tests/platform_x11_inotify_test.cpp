@@ -6,8 +6,8 @@ TEST_F(X11PlatformTest, InotifyBackendNameAndFileRecursiveEarlyOut) {
     auto& watcher = wingman::FileWatcher::instance();
     EXPECT_EQ(watcher.getBackendName(), "inotify");
 
-    // 对普通文件 recursive=true：递归遍历发现根路径非目录即早退（163），
-    // 文件自身的 watch 仍正常建立，随后清理
+    // recursive=true on a regular file: the recursive walk exits early when the root is not a directory (line 163),
+    // while the watch on the file itself is still set up, then cleaned up
     const std::string filePath = "/tmp/wingman_batch11_inotify_probe.txt";
     {
         std::ofstream file(filePath);
@@ -20,12 +20,12 @@ TEST_F(X11PlatformTest, InotifyBackendNameAndFileRecursiveEarlyOut) {
     std::remove(filePath.c_str());
 }
 
-// 独立 inotify 实例：递归遍历权限跳过 + 回调异常吞噬 + shutdown 清理
+// Standalone inotify instance: recursive-walk permission skip + callback exception swallowing + shutdown cleanup
 TEST_F(X11PlatformTest, InotifyCallbackExceptionRecursivePermissionAndShutdownCleanup) {
     auto watcher = wingman::platform::linux::createInotifyFileWatcher();
     ASSERT_NE(watcher, nullptr);
-    // 工厂内部已完成 initialize（x11_factory.cpp createInotifyFileWatcher）；
-    // 幂等防护下二次调用安全返回 true，不重建 pollThread_
+    // The factory already calls initialize internally (x11_factory.cpp createInotifyFileWatcher);
+    // the idempotent guard makes a second call safely return true without rebuilding pollThread_
     EXPECT_TRUE(watcher->initialize());
     EXPECT_TRUE(watcher->getBackendInfo().isInitialized);
 
@@ -33,12 +33,12 @@ TEST_F(X11PlatformTest, InotifyCallbackExceptionRecursivePermissionAndShutdownCl
     const std::string root = "/tmp/wingman_batch11_inotify_" + std::to_string(::getpid());
     fs::remove_all(root);
     fs::create_directories(root + "/sub");
-    // 递归遍历权限错误分支（170-173）：blocked 无读权限，iterator increment
-    // 报错被逐条跳过（root 用户下权限检查旁路，不触发但不影响用例语义）
+    // Recursive-walk permission-error branch (lines 170-173): blocked has no read permission, so iterator
+    // increment errors are skipped one by one (bypassed under root, not triggered but harmless to the case's semantics)
     fs::create_directories(root + "/blocked");
     ::chmod((root + "/blocked").c_str(), 0000);
 
-    // 回调先计数再抛异常 → pollThread catch 吞噬（289-293），watcher 不受影响
+    // The callback counts first, then throws → swallowed by pollThread's catch (lines 289-293); watcher is unaffected
     std::atomic<int> callbackCalls{0};
     const uint64_t id = watcher->watch(root, /*recursive=*/true,
         [&callbackCalls](const wingman::platform::FileChange&) {
@@ -46,21 +46,21 @@ TEST_F(X11PlatformTest, InotifyCallbackExceptionRecursivePermissionAndShutdownCl
             throw std::runtime_error("batch11 inotify callback boom");
         });
     ASSERT_NE(id, 0u);
-    ::chmod((root + "/blocked").c_str(), 0755); // 遍历完成即恢复，避免残留
+    ::chmod((root + "/blocked").c_str(), 0755); // restore once the walk is done, avoid leftovers
 
     {
         std::ofstream f(root + "/sub/probe.txt");
         f << "batch11";
     }
-    // 事件派发是 pollThread 异步的，轮询等待（至多 ~3s）
+    // Event dispatch is asynchronous on pollThread, so poll and wait (up to ~3s)
     bool sawCallback = false;
     for (int i = 0; i < 30 && !sawCallback; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         sawCallback = callbackCalls.load() > 0;
     }
-    EXPECT_TRUE(sawCallback); // 回调确曾执行且异常被吞噬（watcher 存活可 shutdown）
+    EXPECT_TRUE(sawCallback); // the callback did run and the exception was swallowed (watcher survives for shutdown)
 
-    // shutdown 对活跃 watch 执行 inotify_rm_watch 清理循环（38-44）
+    // shutdown runs the inotify_rm_watch cleanup loop over active watches (lines 38-44)
     watcher->shutdown();
     watcher.reset();
     std::error_code ec;

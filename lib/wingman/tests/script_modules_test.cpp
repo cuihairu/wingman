@@ -1,10 +1,10 @@
 #include <gtest/gtest.h>
-#include "test_helpers.hpp" // 静态初始化 WINGMAN_CONFIG_DIR -> 临时目录，避免污染真实 config
+#include "test_helpers.hpp" // statically initializes WINGMAN_CONFIG_DIR -> temp dir, avoiding real config pollution
 #include "wingman/script/module_registry.hpp"
 #include "wingman/script/iscript_engine.hpp"
 #include "wingman/game_profile.hpp"
 
-// cleanupMlModule 声明（ml_module.hpp 位于 src 内部，不对外暴露）
+// cleanupMlModule declaration (ml_module.hpp is internal to src, not exposed publicly)
 namespace wingman::script::modules {
 void cleanupMlModule();
 }
@@ -355,8 +355,8 @@ TEST(MlModuleTest, RunIsRegistered) {
 
 namespace {
 
-// run() 失败时统一返回 {success=false, error, outputs=[], timeMs}；
-// errorFragment 非空时额外断言 error 文本包含该片段
+// A failed run() consistently returns {success=false, error, outputs=[], timeMs};
+// when errorFragment is non-empty, also assert the error text contains that fragment
 void expectRunFailure(const ModuleDescriptor::FunctionEntry& runFn,
                       const std::vector<ScriptValue>& args,
                       const std::string& errorFragment = "") {
@@ -380,8 +380,9 @@ void expectRunFailure(const ModuleDescriptor::FunctionEntry& runFn,
 
 } // anonymous namespace
 
-// 未加载任何模型时 run 必须失败并给出原因（stub 与真引擎行为一致：
-// stub 下 loadModel 恒为 nil，真引擎下未知 ID 同样不在注册表中）
+// run must fail with a reason when no model is loaded (stub and real engine
+// behave alike: under the stub loadModel is always nil, and in the real engine
+// an unknown ID is likewise absent from the registry)
 TEST(MlModuleTest, RunWithoutLoadedModelFails) {
     auto mod = getMlModule();
     ASSERT_FALSE(mod.name.empty());
@@ -402,7 +403,7 @@ TEST(MlModuleTest, RunValidatesArguments) {
     const auto* runFn = findFunction(mod, "run");
     ASSERT_NE(runFn, nullptr);
 
-    // 无参数 / 缺 inputs / modelId 非字符串 / inputs 非数组
+    // no args / missing inputs / non-string modelId / non-array inputs
     expectRunFailure(*runFn, {});
     expectRunFailure(*runFn, {ScriptValue::fromString("ml-1")});
     expectRunFailure(*runFn, {ScriptValue::fromInt(1), ScriptValue::fromArray({})});
@@ -418,7 +419,7 @@ TEST(MlModuleTest, RunValidatesTensorSpecs) {
 
     const auto modelId = ScriptValue::fromString("ml-1");
 
-    // 张量项缺 data / data 为空 / data 非数组 / 未知 dtype / shape 非数组
+    // tensor items missing data / empty data / non-array data / unknown dtype / non-array shape
     expectRunFailure(*runFn, {modelId, ScriptValue::fromArray({
         ScriptValue::fromObject({{"name", ScriptValue::fromString("images")}})
     })});
@@ -439,8 +440,9 @@ TEST(MlModuleTest, RunValidatesTensorSpecs) {
     })});
 }
 
-// loadModel 失败（stub 构建恒失败；真引擎下坏路径也失败）后模型不入注册表，
-// run 同样必须失败——两种编译模式下的行为保持一致
+// After a failed loadModel (always fails in stub builds; a bad path also fails
+// in the real engine), the model is not registered and run must fail too --
+// behavior stays consistent across both build modes
 TEST(MlModuleTest, RunAfterFailedLoadFailsConsistently) {
     auto mod = getMlModule();
     ASSERT_FALSE(mod.name.empty());
@@ -470,7 +472,7 @@ TEST(MlModuleTest, ProvidersReturnsStringArray) {
 
     const auto result = (*providersFn)({});
     EXPECT_TRUE(result.isArray()) << "providers should return an array";
-    // stub 下至少返回 cpu；真引擎返回可用执行提供者列表
+    // the stub returns at least cpu; the real engine returns the available provider list
     EXPECT_GT(result.size(), 0u) << "providers list should not be empty";
 }
 
@@ -481,7 +483,7 @@ TEST(MlModuleTest, UnloadReturnsFalseForMissingModel) {
     const auto* unloadFn = findFunction(mod, "unload");
     ASSERT_NE(unloadFn, nullptr);
 
-    // 卸载从未加载的模型应返回 false
+    // unloading a model that was never loaded should return false
     const auto result = (*unloadFn)({ScriptValue::fromString("ml-never-existed")});
     EXPECT_FALSE(result.asBool()) << "unload of missing model should return false";
 }
@@ -522,7 +524,7 @@ TEST(MlModuleTest, OutputsReturnsEmptyArrayForMissingModel) {
 }
 
 TEST(MlModuleTest, CleanupDoesNotCrash) {
-    // cleanupMlModule 应在任何状态下安全调用（全局模型映射为空时也是空操作）
+    // cleanupMlModule should be safe to call in any state (a no-op even when the global model map is empty)
     EXPECT_NO_THROW(cleanupMlModule());
 }
 
@@ -530,7 +532,7 @@ TEST(MlModuleTest, ModuleHasExpectedFunctionSet) {
     auto mod = getMlModule();
     ASSERT_FALSE(mod.name.empty());
 
-    // ml 模块必须暴露 7 个函数：providers / loadModel / unload / isLoaded / inputs / outputs / run
+    // The ml module must expose 7 functions: providers / loadModel / unload / isLoaded / inputs / outputs / run
     const std::vector<std::string> expected = {
         "providers", "loadModel", "unload", "isLoaded", "inputs", "outputs", "run",
     };

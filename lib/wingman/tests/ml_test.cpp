@@ -202,8 +202,8 @@ TEST(ModelHelpersTest, ClassifyImageWithUnloadedEngineReturnsEmpty) {
 }
 
 TEST(ModelHelpersTest, DetectObjectsWithUnloadedEngineReturnsEmpty) {
-    // 未加载模型的引擎在 detectObjects 入口被防护拦截（真实推理路径依赖
-    // 模型文件，不在门禁内）
+    // An engine with no model loaded is guarded at the detectObjects entry
+    // (the real inference path depends on a model file and is out of scope here)
     ModelEngine engine;
     uint8_t img[] = {0, 0, 0};
     auto detections = ModelHelpers::detectObjects(engine, "input", img, 1, 1);
@@ -323,7 +323,7 @@ TEST(InferenceResultTest, SuccessWithOutputs) {
 // ========== ModelHelpers::segment (not implemented) ==========
 
 TEST(ModelHelpersTest, SegmentNotImplementedReturnsEmptyBitmap) {
-    // 分割 decode 未实现：诚实报错返回空位图，不做静默降级
+    // Segmentation decode is not implemented: report an honest error and return an empty bitmap, no silent fallback
     ModelEngine engine;
     uint8_t img[] = {128, 128, 128};
     Bitmap bm(0, 0);
@@ -397,14 +397,14 @@ TEST(TensorConversionTest, FromScriptValueDefaultsToFloat32And1DShape) {
 
     EXPECT_EQ(tensor.dataType, TensorDataType::FLOAT32);
     ASSERT_EQ(tensor.shape.size(), 1u);
-    EXPECT_EQ(tensor.shape[0], 2);  // 缺省 shape = [len(data)]
+    EXPECT_EQ(tensor.shape[0], 2);  // default shape = [len(data)]
     ASSERT_EQ(tensor.data.size(), 2u * sizeof(float));
 
     float value = 0.0f;
     std::memcpy(&value, tensor.data.data(), sizeof(value));
     EXPECT_FLOAT_EQ(value, 1.5f);
     std::memcpy(&value, tensor.data.data() + sizeof(value), sizeof(value));
-    EXPECT_FLOAT_EQ(value, 2.0f);  // Int 输入按 dtype 转换
+    EXPECT_FLOAT_EQ(value, 2.0f);  // Int input converted according to dtype
 }
 
 TEST(TensorConversionTest, FromScriptValueWithShapeAndDtype) {
@@ -437,13 +437,13 @@ TEST(TensorConversionTest, FromScriptValueRejectsInvalidSpecs) {
     EXPECT_FALSE(tensorFromScriptValue(ScriptValue::fromInt(1), tensor, error));
     EXPECT_FALSE(tensorFromScriptValue(ScriptValue::fromObject({}), tensor, error));
     EXPECT_FALSE(tensorFromScriptValue(
-        makeTensorSpec("in", {}), tensor, error));  // 空 data
+        makeTensorSpec("in", {}), tensor, error));  // empty data
     EXPECT_FALSE(tensorFromScriptValue(
         makeTensorSpec("in", {ScriptValue::fromFloat(1.0)}, ScriptValue::null(), "bfloat16"),
-        tensor, error));  // 未知 dtype
+        tensor, error));  // unknown dtype
     EXPECT_FALSE(tensorFromScriptValue(
         makeTensorSpec("in", {ScriptValue::fromFloat(1.0)}, ScriptValue::fromInt(4)),
-        tensor, error));  // shape 非数组
+        tensor, error));  // shape is not an array
 }
 
 TEST(TensorConversionTest, BoolAndInt8Roundtrip) {
@@ -508,11 +508,12 @@ TEST(TensorConversionTest, ModelOutputInt32DecodesToInts) {
     EXPECT_EQ(data->at(3).asInt(), -1);
 }
 
-// ========== YOLO 输出解码与 NMS（检测后处理纯函数） ==========
+// ========== YOLO output decoding and NMS (pure detection post-processing functions) ==========
 //
-// decodeYoloOutput/nmsBoxes 全档编译（不依赖 onnxruntime 会话），合成张量
-// 直接验证；detectObjects 真实推理路径依赖模型文件，不在门禁内（与
-// vision_ai_test 的 HTTP provider 同口径）。
+// decodeYoloOutput/nmsBoxes compile in all configurations (no onnxruntime
+// session dependency) and are verified directly with synthetic tensors; the
+// real inference path of detectObjects depends on a model file and is out of
+// gate scope (same convention as the HTTP provider in vision_ai_test).
 
 TEST(YoloDecodeTest, RejectsNonFloat32OrBadShape) {
     TensorData nonFloat;
@@ -521,15 +522,15 @@ TEST(YoloDecodeTest, RejectsNonFloat32OrBadShape) {
     EXPECT_TRUE(ModelHelpers::decodeYoloOutput(nonFloat, 0.5f).empty());
     EXPECT_TRUE(ModelHelpers::decodeYoloOutput(
                     Tensor::createFloat32({1, 2}, {0.0f}), 0.5f)
-                    .empty()); // 2 维非 [1,N,K]
+                    .empty()); // 2D, not [1,N,K]
     EXPECT_TRUE(ModelHelpers::decodeYoloOutput(
                     Tensor::createFloat32({2, 2, 3}, {0.0f}), 0.5f)
-                    .empty()); // batch 维非 1
+                    .empty()); // batch dimension is not 1
 }
 
 TEST(YoloDecodeTest, DecodesV5LayoutWithObjTimesClassConfidence) {
-    // [1,100,7]：v5 布局 N=100 > stride=7；首候选 cx,cy,w,h,obj,cls0,cls1
-    // obj=0.9 × cls1=0.8 → 0.72，其余候选全 0 被滤
+    // [1,100,7]: v5 layout N=100 > stride=7; first candidate cx,cy,w,h,obj,cls0,cls1
+    // obj=0.9 * cls1=0.8 -> 0.72; all other candidates are zero and filtered out
     std::vector<float> data(100 * 7, 0.0f);
     data[0] = 50.0f; data[1] = 60.0f; data[2] = 20.0f; data[3] = 10.0f;
     data[4] = 0.9f; data[5] = 0.1f; data[6] = 0.8f;
@@ -545,8 +546,9 @@ TEST(YoloDecodeTest, DecodesV5LayoutWithObjTimesClassConfidence) {
 }
 
 TEST(YoloDecodeTest, DecodesV8LayoutWithoutObjectness) {
-    // [1,6,10]：v8 布局 4+C=6 通道、N=10 > 通道维；通道 4/5 为 cls scores
-    //（CHW 排布）候选 0：cls1=0.8 命中；候选 7：cx=40,cy=50、cls1=0.7 命中
+    // [1,6,10]: v8 layout 4+C=6 channels, N=10 > channel dimension; channels 4/5
+    // are cls scores (CHW layout). Candidate 0: cls1=0.8 hits; candidate 7:
+    // cx=40, cy=50, cls1=0.7 hits
     std::vector<float> data(6 * 10, 0.0f);
     auto at = [&data](int64_t ch, int64_t i) -> float& { return data[ch * 10 + i]; };
     at(0, 0) = 50.0f; at(1, 0) = 60.0f; at(2, 0) = 20.0f; at(3, 0) = 10.0f;
@@ -573,12 +575,12 @@ TEST(YoloDecodeTest, FiltersBelowConfidenceThreshold) {
 }
 
 TEST(YoloDecodeTest, AmbiguousShapeReturnsEmpty) {
-    // 方形 [1,7,7]：v5/v8 判别均不成立（N 维与类别维无法区分）
+    // Square [1,7,7]: neither v5 nor v8 discrimination applies (the N dimension and class dimension are indistinguishable)
     EXPECT_TRUE(ModelHelpers::decodeYoloOutput(
                     Tensor::createFloat32({1, 7, 7}, std::vector<float>(49, 0.5f)),
                     0.5f)
                     .empty());
-    // 单候选 [1,1,7]：v5 判别要求 N > stride，同样不可判
+    // Single candidate [1,1,7]: v5 discrimination requires N > stride, likewise undecidable
     EXPECT_TRUE(ModelHelpers::decodeYoloOutput(
                     Tensor::createFloat32({1, 1, 7}, std::vector<float>(7, 0.5f)),
                     0.5f)
@@ -588,8 +590,8 @@ TEST(YoloDecodeTest, AmbiguousShapeReturnsEmpty) {
 TEST(NmsTest, SuppressesOverlapKeepsHighestConfidence) {
     std::vector<ModelHelpers::Detection> dets = {
         {10, 10, 20, 20, 0, 0.9f},
-        {12, 12, 20, 20, 0, 0.8f}, // 与首框 IoU 高 → 抑制
-        {100, 100, 20, 20, 1, 0.7f}, // 无重叠 → 保留
+        {12, 12, 20, 20, 0, 0.8f}, // high IoU with the first box -> suppressed
+        {100, 100, 20, 20, 1, 0.7f}, // no overlap -> kept
     };
     const auto kept = ModelHelpers::nmsBoxes(dets, 0.45f);
     ASSERT_EQ(kept.size(), 2u);
@@ -608,7 +610,7 @@ TEST(NmsTest, KeepsDisjointBoxesRegardlessOfOrder) {
 }
 
 TEST(NmsTest, BorderTouchingBoxesAreKept) {
-    // IoU=0（仅边界相触）不算重叠
+    // IoU=0 (touching edges only) does not count as overlap
     std::vector<ModelHelpers::Detection> dets = {
         {0, 0, 10, 10, 0, 0.9f},
         {10, 0, 10, 10, 0, 0.8f},

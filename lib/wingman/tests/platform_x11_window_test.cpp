@@ -2,11 +2,11 @@
 
 #include "platform_x11_test_common.hpp"
 
-// ========== 窗口（顶层 Window 装配断链回归守卫 + X11 窗口管理） ==========
+// ========== Windows (top-level Window assembly regression guard + X11 window management) ==========
 
 TEST_F(X11PlatformTest, WindowEnumerateFindTitle) {
-    // 装配断链回归守卫：顶层 Window 在非 Windows 曾恒空 stub，
-    // X11Window 全库零消费者；有 X 时 enumerate/find 必须真出结果。
+    // Assembly regression guard: the top-level Window was an always-empty stub on non-Windows platforms,
+    // with zero consumers of X11Window repo-wide; with X present enumerate/find must yield real results.
     X11ServerLockGuard x11Lock;
     TestX11Window win(30, 40, 220, 150, "Wingman Test Window");
     ASSERT_TRUE(win.valid());
@@ -32,13 +32,13 @@ TEST_F(X11PlatformTest, WindowEnumerateFindTitle) {
     EXPECT_EQ(matches.size(), 1u);
     EXPECT_EQ(wingman::Window::getTitle(win.handle()), "Wingman Test Window");
     EXPECT_EQ(wingman::Window::getForeground(), win.handle());
-    // 已存在 → waitFor 立即真，不耗超时
+    // Already present → waitFor is immediately true, no timeout spent
     EXPECT_TRUE(wingman::Window::waitFor("Test Window", 500));
 }
 
-// node 模块 getWindows 胶水（misc_modules.cpp）的窗口枚举循环体：
-// 无 X 时 Window::enumerate() 返回空数组、循环体零覆盖；此处借 TestX11Window
-// 模拟 _NET_CLIENT_LIST 使胶水循环体真实执行（2026-09-22 覆盖率第六批）。
+// The window-enumeration loop body of the node module's getWindows glue (misc_modules.cpp):
+// without X, Window::enumerate() returns an empty array and the loop body has zero coverage; here
+// TestX11Window simulates _NET_CLIENT_LIST so the glue loop really executes (2026-09-22 coverage batch 6).
 TEST_F(X11PlatformTest, NodeGlueGetWindowsEnumeratesCreatedWindow) {
     X11ServerLockGuard x11Lock;
     TestX11Window win(50, 60, 180, 120, "Wingman Glue GetWindows");
@@ -80,7 +80,7 @@ TEST_F(X11PlatformTest, WindowBoundsMoveResize) {
     EXPECT_TRUE(wingman::Window::isValid(win.handle()));
     EXPECT_TRUE(wingman::Window::isVisible(win.handle()));
 
-    // XMoveWindow/XResizeWindow 直接生效，无需窗口管理器（Xvfb 可验证）
+    // XMoveWindow/XResizeWindow take effect directly without a WM (verifiable on Xvfb)
     EXPECT_TRUE(wingman::Window::move(win.handle(), 77, 88));
     auto b = wingman::Window::getBounds(win.handle());
     EXPECT_EQ(b.x, 77);
@@ -104,9 +104,9 @@ TEST_F(X11PlatformTest, WindowBoundsMoveResize) {
 }
 
 TEST_F(X11PlatformTest, WindowInvalidHandleIsSafe) {
-    // 回归守卫：无效句柄曾触发 BadWindow → Xlib 默认 error handler exit()
-    // 杀死整个进程；现在以空值/false 优雅呈现（宽容 handler，同 x11_capture），
-    // 且写操作经顶层 isValid 前置不再假成功。
+    // Regression guard: an invalid handle used to trigger BadWindow → the Xlib default error handler would
+    // exit() and kill the whole process; now it fails gracefully with empty values/false (tolerant handler,
+    // same as x11_capture), and writes no longer falsely succeed thanks to the top-level isValid precondition.
     X11ServerLockGuard x11Lock;
     const wingman::WindowHandle dead = 0xDEADBEEF;
 
@@ -140,9 +140,9 @@ TEST_F(X11PlatformTest, X11WindowPlatformFeatures) {
     TestX11Window win(0, 0, 100, 80, "Wingman Platform Window");
     ASSERT_TRUE(win.valid());
 
-    // WM_CLASS（res_name / res_class 任一匹配）。全量运行时前面的用例
-    // 使 X server 侧属性同步偶发滞后，findByClassName 的枚举快照可能
-    // 短暂看不到新窗口——轮询等待（至多 ~2s）
+    // WM_CLASS (either res_name or res_class matches). In full runs, earlier cases occasionally cause
+    // a lag in X server property synchronization, so findByClassName's enumeration snapshot may briefly
+    // miss the new window — poll and wait (up to ~2s)
     auto findByClass = [&window]() {
         return window->findByClassName("wingman-test");
     };
@@ -153,7 +153,7 @@ TEST_F(X11PlatformTest, X11WindowPlatformFeatures) {
     }
     EXPECT_EQ(byClass, win.handle());
     EXPECT_EQ(window->findByClassName("WingmanTest"), win.handle());
-    // 无命中类名：枚举耗尽后返回 NullWindowHandle（既有用例只测过命中腿）
+    // No matching class: returns NullWindowHandle after exhausting the enumeration (existing cases only tested the hit branch)
     EXPECT_EQ(window->findByClassName("definitely-no-such-class"), wingman::platform::NullWindowHandle);
 
     // _NET_WM_PID
@@ -163,81 +163,81 @@ TEST_F(X11PlatformTest, X11WindowPlatformFeatures) {
     ASSERT_TRUE(pid.has_value());
     EXPECT_EQ(*pid, static_cast<uint32_t>(::getpid()));
 
-    // hide/show 翻转：XUnmapWindow/XMapWindow 直接生效，无需窗口管理器
+    // hide/show flips: XUnmapWindow/XMapWindow take effect directly, no WM needed
     EXPECT_TRUE(window->hide(win.handle()));
     EXPECT_FALSE(window->isVisible(win.handle()));
     EXPECT_TRUE(window->show(win.handle()));
     EXPECT_TRUE(window->isVisible(win.handle()));
 
-    // activate：XRaiseWindow + XSetInputFocus 真执行（无 WM 时
-    // _NET_ACTIVE_WINDOW 无人维护，只断言请求本身成功）
+    // activate: really runs XRaiseWindow + XSetInputFocus (without a WM,
+    // nobody maintains _NET_ACTIVE_WINDOW, so only assert the request itself succeeds)
     EXPECT_TRUE(window->activate(win.handle()));
 }
 
 TEST_F(X11PlatformTest, X11WindowCloseCenterAndWaitFamily) {
-    // 第十批补测：close/forceClose/center 与 wait 家族的轮询/超时路径——
-    // 顶层 facade 既有用例只覆盖过 waitFor 立即命中与 waitClose 立即真，
-    // 后端 waitFor 轮询循环、waitClose 超时 false、waitForForeground 与
-    // close/forceClose/center 从未触达。
+    // Batch-10 top-ups: the polling/timeout paths of close/forceClose/center and the wait family —
+    // existing top-level facade cases only covered waitFor's immediate hit and waitClose's immediate true;
+    // the backend waitFor polling loop, waitClose timeout false, waitForForeground, and
+    // close/forceClose/center were never reached.
     X11ServerLockGuard x11Lock;
     auto window = wingman::platform::linux::createX11Window();
     ASSERT_NE(window, nullptr);
 
-    // 标题进程唯一：X server 的窗口枚举是全局的，ctest --parallel 下其他
-    // 测试进程的同名窗口会被标题匹配类断言（waitFor/waitClose）互相串扰
+    // Process-unique title: X server window enumeration is global, so under ctest --parallel
+    // same-titled windows from other test processes could cross-interfere with title-matching assertions (waitFor/waitClose)
     const std::string uniqueTitle = std::string("Wingman Close Center Window #") +
         std::to_string(static_cast<long>(::getpid()));
     TestX11Window win(0, 0, 120, 90, uniqueTitle.c_str());
     ASSERT_TRUE(win.valid());
     win.setActive();
 
-    // center：DefaultScreenOfDisplay 尺寸居中（XGetWindowAttributes + XMoveWindow）
+    // center: centers against DefaultScreenOfDisplay dimensions (XGetWindowAttributes + XMoveWindow)
     EXPECT_TRUE(window->center(win.handle(), 0));
 
-    // wait 家族：250ms 轮询窗口足以覆盖 sleep 循环体
+    // Wait family: a 250ms polling window is enough to cover the sleep loop body
     EXPECT_FALSE(window->waitFor("no-such-title-anywhere", 250));
-    EXPECT_FALSE(window->waitClose(uniqueTitle, 250));   // 窗口在 → 轮询至超时
-    EXPECT_TRUE(window->waitClose("no-such-title-anywhere", 250)); // 无匹配 → 立即真
-    EXPECT_FALSE(window->waitForForeground(0xDEADBEEF, 250));      // 死句柄非前台
-    EXPECT_TRUE(window->waitForForeground(win.handle(), 2000));    // setActive 已写 _NET_ACTIVE_WINDOW
+    EXPECT_FALSE(window->waitClose(uniqueTitle, 250));   // window exists → poll until timeout
+    EXPECT_TRUE(window->waitClose("no-such-title-anywhere", 250)); // no match → immediately true
+    EXPECT_FALSE(window->waitForForeground(0xDEADBEEF, 250));      // dead handle is not foreground
+    EXPECT_TRUE(window->waitForForeground(win.handle(), 2000));    // setActive already wrote _NET_ACTIVE_WINDOW
 
     const auto info = window->getBackendInfo();
     EXPECT_EQ(info.name, "X11");
     EXPECT_TRUE(info.isInitialized);
 
-    // close：WM_PROTOCOLS/WM_DELETE_WINDOW ClientMessage 发送成功（无 WM 时
-    // 无人响应，断言请求本身即可）
+    // close: the WM_PROTOCOLS/WM_DELETE_WINDOW ClientMessage is sent successfully (without a WM,
+    // nobody responds, so asserting on the request itself is enough)
     EXPECT_TRUE(window->close(win.handle()));
 
-    // forceClose（XKillClient）必须打在“别的客户端”的窗口上：XKillClient
-    // 会终结拥有该资源的连接——win 由本进程 display_ 创建，杀它等于切断
-    // 自己的 X 连接（后续任何 Xlib 调用触发 fatal IO error 整进程退出）。
-    // 真实场景是强杀外部进程的窗口，故 fork 子进程扮演外部客户端持窗。
+    // forceClose (XKillClient) must target a window owned by "another client": XKillClient
+    // terminates the connection owning the resource — win was created by this process's display_, so killing it
+    // would cut our own X connection (any later Xlib call triggers a fatal IO error and exits the process).
+    // The real scenario force-kills an external process's window, so a forked child plays that role.
     int fds[2];
     ASSERT_EQ(pipe(fds), 0);
     const pid_t holder = fork();
     ASSERT_GE(holder, 0);
     if (holder == 0) {
-        // 子进程：开独立 X 连接建窗，句柄经管道交给父进程；连接被杀
-        // （EOF 可读）后 _exit 跳过 gcov flush，避免与父进程 gcda 合并竞争
+        // Child: opens its own X connection, creates a window, and passes the handle to the parent via a pipe;
+        // after the connection is killed (EOF readable), _exit skips the gcov flush to avoid gcda merge contention with the parent
         close(fds[0]);
         Display* d = openX11Display(nullptr);
         if (!d) _exit(1);
         Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 10, 10, 80, 60, 0, 0, 0);
-        if (w == 0) _exit(3); // 窗口创建失败时父侧 forceClose(0) 必落空
+        if (w == 0) _exit(3); // if window creation fails, the parent's forceClose(0) is guaranteed to fail
         XMapWindow(d, w);
-        // XSync 而非 XFlush：句柄交给父进程之前，CreateWindow/MapWindow 必须
-        // 已被 server 处理。XFlush 只保证发出——父进程可能抢在 server 建窗之前
-        // XKillClient，杀不到还不存在的资源，子进程困在 select 里直到父侧 5s
-        // 护栏报警（2026-09-27 flake 登记项之一）
+        // XSync rather than XFlush: before handing the handle to the parent, CreateWindow/MapWindow
+        // must be processed by the server. XFlush only guarantees dispatch — the parent could XKillClient
+        // before the server creates the window, killing a resource that does not exist yet and leaving the child
+        // stuck in select until the parent's 5s guard fires (one of the registered flakes on 2026-09-27)
         XSync(d, False);
         if (::write(fds[1], &w, sizeof(w)) != static_cast<ssize_t>(sizeof(w))) _exit(2);
         close(fds[1]);
         fd_set rfds;
         FD_ZERO(&rfds);
         FD_SET(ConnectionNumber(d), &rfds);
-        // 限时 select：XKillClient 送达失败时 EOF 永不到来，无超时会让
-        // 父进程 waitpid 挂死整个运行（v18 基线采集实测一次）
+        // Time-limited select: if XKillClient fails to arrive, EOF never comes, and without a timeout
+        // the parent's waitpid would hang the whole run (observed once during v18 baseline collection)
         struct timeval tv = {10, 0};
         select(ConnectionNumber(d) + 1, &rfds, nullptr, nullptr, &tv);
         _exit(0);
@@ -250,11 +250,11 @@ TEST_F(X11PlatformTest, X11WindowCloseCenterAndWaitFamily) {
 
     EXPECT_TRUE(window->forceClose(foreignWin));
     int holderStatus = 0;
-    // 防挂死护栏：正常路径连接被杀、select 命中 EOF 立即退出；极端时序下
-    // （XKillClient 落空）子进程会困在 select 里，waitpid(0) 阻塞式等待将
-    // 挂死整个运行——限时轮询，超时 SIGKILL 收尸并如实报失败。基线 5s 随 CPU
-    // 超售缩放：共享机 load 数倍于核数时，子进程从 EOF 到被收割全程都可能被
-    // 调度饿死，固定窗口报警的是负载不是被测行为
+    // Anti-hang guard: normally the connection is killed and select sees EOF immediately; in extreme timing
+    // (XKillClient misses), the child stays in select and a blocking waitpid(0) would hang the entire run —
+    // so poll with a limit, then SIGKILL and reap on timeout while reporting the failure honestly. The baseline
+    // 5s scales with CPU oversubscription: when a shared machine's load is several times its core count, the child
+    // can be scheduling-starved from EOF to reaping, and a fixed window reports load rather than the behavior under test
     const double oversell = x11OversubscriptionFactor();
     const int reapIterations = static_cast<int>(100 * oversell);
     bool holderGone = false;
@@ -275,20 +275,20 @@ TEST_F(X11PlatformTest, X11WindowCloseCenterAndWaitFamily) {
     for (int i = 0; i < 20 && window->isValid(foreignWin); ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
     }
-    EXPECT_FALSE(window->isValid(foreignWin));  // 杀连接连带销毁其全部资源
+    EXPECT_FALSE(window->isValid(foreignWin));  // killing the connection also destroys all its resources
 }
 
-// 回归钉（2026-09-27 flake 根治轮）：X server 对「前一个本地连接刚断开 → 新
-// 连接立即到达」会在 accept 阶段瞬态掐断新连接——strace 双侧实证：server 读完
-// SO_PEERCRED 与 /proc/<pid>/cmdline 后连 setup 请求都不读就 shutdown，客户端
-// XOpenDisplay 返回 NULL，紧接着再 open 立即成功（裸 open→close 循环 load≈40
-// 实测 11/3000 失败、11/11 重试即成功）。当时单用例在 xvfb-run 下 ~1/4 红：
-// 门面 initialize 撞上一次拒绝 → initialized_=false → center/close/
-// isInitialized 成片 false、forceClose 落空、holder 护栏报警，整条多米诺都源自
-// 这一次 open。修复 = 生产侧 openX11Display 重试（x11_display.hpp）。
-// 每轮 = 「探测连接 open→close」紧接「门面 open」——复刻实证的竞态形状。轮数
-// 25：负载高时每次 open ~75ms，整测 ~6s；瞬态拒绝本身不作断言（裸 open 失败是
-// 预期压力），钉死的是门面必须靠重试站起来，以及末轮门面功能可用。
+// Regression pin (2026-09-27 flake root-cause round): when a previous local connection has just disconnected
+// and a new connection arrives immediately, the X server transiently cuts the new one during accept — confirmed on
+// both sides by strace: after reading SO_PEERCRED and /proc/<pid>/cmdline the server shuts down without even reading
+// the setup request, XOpenDisplay returns NULL, and an immediate reopen succeeds (a bare open→close loop at load≈40
+// failed 11/3000 times, and all 11 retries succeeded). Back then ~1/4 of single-case runs were red under xvfb-run:
+// facade initialize hit one rejection → initialized_=false → center/close/isInitialized all false, forceClose
+// missed, and the holder guard fired — the whole domino traced back to that one open. Fix = production-side
+// openX11Display retry (x11_display.hpp). Each round = a probe connection open→close immediately followed by
+// the facade open, reproducing the observed race shape. 25 rounds: under high load each open takes ~75ms, so the
+// test runs ~6s; the transient rejection itself is not asserted (bare open failures are the expected stress) — what
+// is pinned is that the facade must survive via retry and remain functional in the last round.
 TEST_F(X11PlatformTest, WindowInitializeSurvivesConnectionChurn) {
     X11ServerLockGuard x11Lock;
     for (int i = 0; i < 25; ++i) {
@@ -301,7 +301,7 @@ TEST_F(X11PlatformTest, WindowInitializeSurvivesConnectionChurn) {
         EXPECT_TRUE(window->getBackendInfo().isInitialized)
             << "iter " << i << ": facade initialize() succumbed to transient churn";
     }
-    // 末轮门面功能可用（churn 后不是只剩空壳）
+    // The facade remains functional in the last round (after churn it is not just an empty shell)
     auto window = wingman::platform::linux::createX11Window();
     ASSERT_NE(window, nullptr);
     TestX11Window win(0, 0, 120, 90, "Wingman Churn Window");
@@ -316,7 +316,7 @@ TEST_F(X11PlatformTest, WindowCenterInvalidHandleReturnsFalse) {
     X11ServerLockGuard x11Lock;
     auto window = wingman::platform::linux::createX11Window();
     ASSERT_NE(window, nullptr);
-    // XGetWindowAttributes(死句柄) 失败 → false（290）
+    // XGetWindowAttributes(dead handle) fails → false (line 290)
     EXPECT_FALSE(window->center(0xDEADBEEF, 0));
 }
 

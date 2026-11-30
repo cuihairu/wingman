@@ -1,6 +1,6 @@
 #include "orchestration_test_helpers.hpp"
 
-// ========== 条件分支（when） ==========
+// ========== conditional branches (when) ==========
 
 TEST(OrchestrationModuleTest, WhenTrueRunsTaskAndEvaluatesOnce) {
 	auto mod = createOrchestrationModule();
@@ -34,7 +34,7 @@ TEST(OrchestrationModuleTest, WhenTrueRunsTaskAndEvaluatesOnce) {
 	}));
 	ASSERT_EQ(taskStatus(workflow, "a"), "succeeded");
 	EXPECT_TRUE(ran.load());
-	// 条件在调度点求值一次，不随调度循环重复
+	// the condition is evaluated once at the scheduling point, not repeatedly in the scheduling loop
 	EXPECT_EQ(whenCalls.load(), 1);
 }
 
@@ -64,7 +64,7 @@ TEST(OrchestrationModuleTest, WhenFalseSkipsWithoutFailingWorkflow) {
 	})});
 	ASSERT_TRUE(workflowId.isString());
 
-	// 关键语义：条件跳过是正常分支过滤，工作流不判失败
+	// key semantic: a condition skip is normal branch filtering, not a workflow failure
 	auto workflow = get({workflowId});
 	ASSERT_TRUE(spinUntil([&] {
 		workflow = get({workflowId});
@@ -83,7 +83,7 @@ TEST(OrchestrationModuleTest, BranchConditionPicksExactlyOneSide) {
 	ASSERT_FALSE(submit.name.empty());
 	ASSERT_FALSE(get.name.empty());
 
-	// 同一 flag 驱动两个工作流，验证二选一在两个方向都成立
+	// the same flag drives two workflows, verifying both directions of the either-or choice
 	for (int round = 0; round < 2; ++round) {
 		std::atomic<bool> flag{round == 0};
 		std::atomic<bool> bRan{false};
@@ -140,8 +140,9 @@ TEST(OrchestrationModuleTest, ConditionSkipChainDoesNotFailWorkflow) {
 	ASSERT_FALSE(submit.name.empty());
 	ASSERT_FALSE(get.name.empty());
 
-	// a 条件跳过 → b（依赖 a）→ c（依赖 b）连锁按条件链跳过；
-	// 独立任务 d 照常执行；全链条件跳过不判工作流失败
+	// a skipped by condition -> b (depends on a) -> c (depends on b) all skip
+	// along the condition chain; independent task d runs normally; a whole-chain
+	// condition skip does not fail the workflow
 	std::atomic<bool> downstreamRan{false};
 	auto workflowId = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({
@@ -194,8 +195,9 @@ TEST(OrchestrationModuleTest, FailureChainDominatesConditionSkip) {
 	ASSERT_FALSE(submit.name.empty());
 	ASSERT_FALSE(get.name.empty());
 
-	// a 失败：b（依赖 a，when=true）按失败链跳过且判工作流失败；
-	// x 条件跳过；y 混合前置 [a, x] 失败链优先于条件链
+	// a fails: b (depends on a, when=true) skips along the failure chain and
+	// the workflow is failed; x skips by condition; y has mixed predecessors
+	// [a, x] -- the failure chain takes priority over the condition chain
 	std::atomic<bool> bRan{false};
 	std::atomic<bool> yRan{false};
 	auto workflowId = submit({ScriptValue::fromObject({
@@ -257,8 +259,9 @@ TEST(OrchestrationModuleTest, WhenPredicateThrowsFailsTask) {
 	ASSERT_FALSE(submit.name.empty());
 	ASSERT_FALSE(get.name.empty());
 
-	// 条件求值异常沿用 task 模块失败语义：任务落 failed 携带错误信息，
-	// 后置任务按失败链跳过；run 不得被调用
+	// An exception from condition evaluation follows the task module's failure
+	// semantics: the task lands as failed with an error message, downstream
+	// tasks skip along the failure chain, and run must not be called
 	std::atomic<bool> runCalled{false};
 	auto workflowId = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({
@@ -290,7 +293,7 @@ TEST(OrchestrationModuleTest, WhenPredicateThrowsFailsTask) {
 	ASSERT_EQ(taskStatus(workflow, "a"), "failed");
 	ASSERT_EQ(taskStatus(workflow, "b"), "skipped");
 	EXPECT_FALSE(runCalled.load());
-	// 失败任务携带条件异常信息
+	// the failed task carries the condition exception message
 	const ScriptValue* tasks = workflow.get("tasks");
 	ASSERT_TRUE(tasks && tasks->isArray());
 	for (size_t i = 0; i < tasks->size(); ++i) {
@@ -311,8 +314,9 @@ TEST(OrchestrationModuleTest, WhenTruthinessFollowsValueSemantics) {
 	ASSERT_FALSE(submit.name.empty());
 	ASSERT_FALSE(get.name.empty());
 
-	// 真值口径：Int/Float 非 0 为真、String 非空为真（Bool 在其余用例覆盖；
-	// Null 走不到此处——提交层要求 when 必须是可调用体）
+	// truthiness convention: nonzero Int/Float is true, non-empty String is true
+	// (Bool is covered by other cases; Null cannot reach here -- the submit
+	// layer requires when to be callable)
 	auto makeTask = [](const std::string& id, const ScriptValue& cond,
 		std::atomic<bool>& ran) {
 		return ScriptValue::fromObject({
@@ -338,7 +342,7 @@ TEST(OrchestrationModuleTest, WhenTruthinessFollowsValueSemantics) {
 	})});
 	ASSERT_TRUE(workflowId.isString());
 
-	// 条件跳过不判失败：6 个任务 3 skipped 3 succeeded，工作流 succeeded
+	// condition skips do not fail the workflow: 6 tasks, 3 skipped and 3 succeeded, workflow succeeded
 	auto workflow = get({workflowId});
 	ASSERT_TRUE(spinUntil([&] {
 		workflow = get({workflowId});
@@ -364,7 +368,7 @@ TEST(OrchestrationModuleTest, SubmitRejectsBadWhenCallables) {
 	auto submit = findFn(mod, "submit_workflow");
 	ASSERT_FALSE(submit.name.empty());
 
-	// 订阅 orchestration.error 拒绝事件（事件负载 {"error": reason}）
+	// subscribe to orchestration.error rejection events (payload {"error": reason})
 	std::atomic<int> errorEvents{0};
 	std::mutex errorMutex;
 	std::vector<std::string> errors;
@@ -377,7 +381,7 @@ TEST(OrchestrationModuleTest, SubmitRejectsBadWhenCallables) {
 		"orchestration-test");
 
 	auto goodRun = callable([] { return ScriptValue::null(); });
-	// when 非可调用体
+	// when is not callable
 	auto id1 = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({ScriptValue::fromObject({
 			{"id", ScriptValue::fromString("a")},
@@ -385,7 +389,7 @@ TEST(OrchestrationModuleTest, SubmitRejectsBadWhenCallables) {
 			{"when", ScriptValue::fromInt(42)}
 		})})}
 	})});
-	// when 非线程安全可调用体（threadSafe=false 模拟 Lua）
+	// when is a non-thread-safe callable (threadSafe=false simulates Lua)
 	auto id2 = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({ScriptValue::fromObject({
 			{"id", ScriptValue::fromString("a")},
@@ -415,7 +419,8 @@ TEST(OrchestrationModuleTest, WhenEvaluatedOnceAcrossRetries) {
 	ASSERT_FALSE(submit.name.empty());
 	ASSERT_FALSE(get.name.empty());
 
-	// 条件求值一次，与重试无关；重试语义属于 run（沿用 task 模块）
+	// the condition is evaluated once, independent of retries; retry semantics
+	// belong to run (following the task module)
 	std::atomic<int> whenCalls{0};
 	std::atomic<int> attempts{0};
 	auto workflowId = submit({ScriptValue::fromObject({
@@ -443,7 +448,7 @@ TEST(OrchestrationModuleTest, WhenEvaluatedOnceAcrossRetries) {
 	}));
 	ASSERT_EQ(workflow.get("status")->asString(), "failed");
 	ASSERT_EQ(taskStatus(workflow, "a"), "failed");
-	ASSERT_EQ(attempts.load(), 2);  // 首次 + 1 次重试
+	ASSERT_EQ(attempts.load(), 2);  // first try + 1 retry
 	EXPECT_EQ(whenCalls.load(), 1);
 }
 

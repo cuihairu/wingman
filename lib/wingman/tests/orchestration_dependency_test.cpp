@@ -1,6 +1,6 @@
 #include "orchestration_test_helpers.hpp"
 
-// ========== 依赖图调度 ==========
+// ========== dependency graph scheduling ==========
 
 TEST(OrchestrationModuleTest, LinearChainRunsInDependencyOrder) {
 	auto mod = createOrchestrationModule();
@@ -41,7 +41,7 @@ TEST(OrchestrationModuleTest, LinearChainRunsInDependencyOrder) {
 	})});
 	ASSERT_TRUE(workflowId.isString());
 
-	// 轮询直到工作流终局
+	// poll until the workflow reaches a terminal state
 	auto workflow = get({workflowId});
 	ASSERT_TRUE(spinUntil([&] {
 		workflow = get({workflowId});
@@ -54,7 +54,7 @@ TEST(OrchestrationModuleTest, LinearChainRunsInDependencyOrder) {
 	ASSERT_EQ(taskStatus(workflow, "b"), "succeeded");
 	ASSERT_EQ(taskStatus(workflow, "c"), "succeeded");
 
-	// 事件序列钉死依赖顺序：a 完整结束才开工 b，b 结束才开工 c
+	// the event sequence pins the dependency order: b starts only after a fully ends, c starts only after b ends
 	const auto events = log.snapshot();
 	ASSERT_EQ(events.size(), 6u);
 	ASSERT_EQ(log.index("a-end"), 1u);
@@ -111,7 +111,7 @@ TEST(OrchestrationModuleTest, DiamondFanOutFanInRespectsDependencies) {
 	}));
 	ASSERT_EQ(workflow.get("status")->asString(), "succeeded");
 
-	// a 先于 b/c；b、c 双双结束后才轮到 d
+	// a precedes b/c; d runs only after both b and c have ended
 	const auto events = log.snapshot();
 	ASSERT_EQ(log.index("a-end"), 1u);
 	ASSERT_LT(log.index("a-end"), log.index("b-start"));
@@ -151,14 +151,14 @@ TEST(OrchestrationModuleTest, BlockedStatusObservableWhileDependencyRunning) {
 	})});
 	ASSERT_TRUE(workflowId.isString());
 
-	// 依赖阻塞态可观测：a running、b blocked、工作流 running
+	// dependency blocking is observable: a running, b blocked, workflow running
 	ASSERT_TRUE(spinUntil([&] { return aStarted.load(); }));
 	auto workflow = get({workflowId});
 	ASSERT_EQ(workflow.get("status")->asString(), "running");
 	ASSERT_EQ(taskStatus(workflow, "a"), "running");
 	ASSERT_EQ(taskStatus(workflow, "b"), "blocked");
 
-	// 放行 a 后全链成功
+	// after releasing a, the whole chain succeeds
 	aRelease = true;
 	ASSERT_TRUE(spinUntil([&] {
 		workflow = get({workflowId});
@@ -168,7 +168,7 @@ TEST(OrchestrationModuleTest, BlockedStatusObservableWhileDependencyRunning) {
 	ASSERT_EQ(taskStatus(workflow, "b"), "succeeded");
 }
 
-// ========== 传播矩阵（前置失败/取消/超时 → 后置跳过）==========
+// ========== propagation matrix (predecessor failure/cancel/timeout -> dependent skip) ==========
 
 TEST(OrchestrationModuleTest, FailedPredecessorSkipsDependents) {
 	auto mod = createOrchestrationModule();
@@ -211,9 +211,9 @@ TEST(OrchestrationModuleTest, FailedPredecessorSkipsDependents) {
 	ASSERT_EQ(workflow.get("status")->asString(), "failed");
 	ASSERT_EQ(taskStatus(workflow, "a"), "failed");
 	ASSERT_EQ(taskStatus(workflow, "b"), "skipped");
-	// 被跳过的任务不得开工
+	// a skipped task must not start
 	ASSERT_EQ(bAttempts.load(), 0);
-	// 失败任务携带错误信息（task 模块语义）
+	// the failed task carries an error message (task module semantics)
 	const ScriptValue* aErr = nullptr;
 	const ScriptValue* tasks = workflow.get("tasks");
 	ASSERT_TRUE(tasks && tasks->isArray());
@@ -244,7 +244,7 @@ TEST(OrchestrationModuleTest, IndependentBranchRunsWhenSiblingFails) {
 		return ScriptValue::null();
 	}, true);
 
-	// a 失败、与 a 无依赖的 c 必须照常执行——失败只沿依赖边传播
+	// a fails; c, which has no dependency on a, must still run -- failure propagates only along dependency edges
 	auto workflowId = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({
 			ScriptValue::fromObject({
@@ -283,7 +283,7 @@ TEST(OrchestrationModuleTest, SkipPropagatesTransitively) {
 	});
 	auto run = callable([] { return ScriptValue::null(); });
 
-	// a 失败 → b 跳过 → c（依赖 b）连锁跳过
+	// a fails -> b skips -> c (depends on b) skips in a chain
 	auto workflowId = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({
 			ScriptValue::fromObject({
@@ -328,7 +328,7 @@ TEST(OrchestrationModuleTest, TimeoutPredecessorSkipsDependents) {
 	}, true);
 	auto run = callable([] { return ScriptValue::null(); });
 
-	// a 超时（80ms < 400ms）→ 后置 b 跳过；状态沿用 task 模块 timeout 语义
+	// a times out (80ms < 400ms) -> downstream b skips; status follows the task module's timeout semantics
 	auto workflowId = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({
 			ScriptValue::fromObject({
@@ -373,7 +373,8 @@ TEST(OrchestrationModuleTest, RetryWithinBudgetRecoversBeforePropagation) {
 	}, true);
 	auto b = callable([] { return ScriptValue::null(); });
 
-	// 失败语义沿用 task 模块：重试额度内的失败不传播，恢复后照常调度后置
+	// failure semantics follow the task module: a failure within the retry budget
+	// does not propagate, and downstream tasks are scheduled normally after recovery
 	auto workflowId = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({
 			ScriptValue::fromObject({
@@ -402,7 +403,7 @@ TEST(OrchestrationModuleTest, RetryWithinBudgetRecoversBeforePropagation) {
 	ASSERT_EQ(taskStatus(workflow, "b"), "succeeded");
 }
 
-// ========== 取消 ==========
+// ========== cancellation ==========
 
 TEST(OrchestrationModuleTest, CancelWorkflowCancelsDependents) {
 	auto mod = createOrchestrationModule();
@@ -414,8 +415,9 @@ TEST(OrchestrationModuleTest, CancelWorkflowCancelsDependents) {
 	ASSERT_FALSE(get.name.empty());
 
 	std::atomic<bool> aStarted{false};
-	// 协作式取消无法打断执行中的可调用体：work 固定驻留 300ms 后自然返回，
-	// cancel 置 Task canceled 后工作流定稿（不依赖 work 观察取消）
+	// cooperative cancellation cannot interrupt a running callable: work stays
+	// resident for a fixed 300ms and returns naturally; cancel marks the task
+	// canceled and finalizes the workflow (does not rely on work observing cancellation)
 	auto a = ScriptValue::fromCallable([&](const std::vector<ScriptValue>&) -> ScriptValue {
 		aStarted = true;
 		std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -438,7 +440,7 @@ TEST(OrchestrationModuleTest, CancelWorkflowCancelsDependents) {
 	})});
 	ASSERT_TRUE(workflowId.isString());
 
-	// 执行中取消：返回 true，随后全链 canceled
+	// cancel while running: returns true, then the whole chain is canceled
 	ASSERT_TRUE(spinUntil([&] { return aStarted.load(); }));
 	ASSERT_TRUE(cancel({workflowId}).asBool());
 
@@ -450,7 +452,8 @@ TEST(OrchestrationModuleTest, CancelWorkflowCancelsDependents) {
 	}));
 	ASSERT_EQ(workflow.get("status")->asString(), "canceled");
 	ASSERT_EQ(taskStatus(workflow, "a"), "canceled");
-	// 未开工的后置任务是 canceled（用户取消语义），而非依赖失败的 skipped
+	// downstream tasks that never started are canceled (user-cancellation
+	// semantics), not skipped as with a dependency failure
 	ASSERT_EQ(taskStatus(workflow, "b"), "canceled");
 }
 
@@ -461,12 +464,12 @@ TEST(OrchestrationModuleTest, CancelUnknownOrTerminalWorkflowReturnsFalse) {
 	auto get = findFn(mod, "get_workflow");
 	ASSERT_FALSE(cancel.name.empty());
 
-	// 未知 ID
+	// unknown ID
 	ASSERT_FALSE(cancel({ScriptValue::fromString("no-such-workflow")}).asBool());
 	ASSERT_FALSE(cancel({ScriptValue::fromInt(42)}).asBool());
 	ASSERT_FALSE(cancel({}).asBool());
 
-	// 已终局的工作流：恒 false
+	// a workflow already in a terminal state: always false
 	auto workflowId = submit({ScriptValue::fromObject({
 		{"tasks", ScriptValue::fromArray({ScriptValue::fromObject({
 			{"id", ScriptValue::fromString("a")},
@@ -481,7 +484,7 @@ TEST(OrchestrationModuleTest, CancelUnknownOrTerminalWorkflowReturnsFalse) {
 		return status && status->isString() && status->asString() == "succeeded";
 	}));
 	ASSERT_FALSE(cancel({workflowId}).asBool());
-	// 取消拒绝不得改写已完成的工作流
+	// a rejected cancel must not overwrite a completed workflow
 	ASSERT_EQ(get({workflowId}).get("status")->asString(), "succeeded");
 }
 

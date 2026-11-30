@@ -1,15 +1,18 @@
 /**
- * module_helpers 张量转换层缺口补测。
+ * Gap-filling tests for the module_helpers tensor conversion layer.
  *
- * 此前该头文件 68% 覆盖，缺的 58 行几乎全部是张量 dtype 矩阵：11 个枚举值
- * 里只有 FLOAT32/FLOAT64/INT8/BOOL 被既有 ml/misc 用例顺带踩过，其余
- * dtype 的 elementSize / 类型名解析 / tensorAppendBytes<T> 各实例化 /
- * tensorAppendElement / tensorElementToScriptValue 分支全零覆盖。
+ * This header was previously 68% covered; the missing 58 lines were almost all
+ * the tensor dtype matrix: of the 11 enum values only FLOAT32/FLOAT64/INT8/BOOL
+ * were incidentally touched by existing ml/misc cases, while the elementSize /
+ * type-name parsing / tensorAppendBytes<T> instantiations / tensorAppendElement /
+ * tensorElementToScriptValue branches for every other dtype had zero coverage.
  *
- * 覆盖即契约：一个 dtype 全矩阵往返（ScriptValue spec → tensorFromScriptValue
- * → TensorData → modelOutputToScriptValue → ScriptValue）同时驱动所有 dtype
- * 分支，再补错误矩阵（非对象/缺 data/空 data/非数组 data/未知与非字符串
- * dtype/shape 非数组）与未知 dtype 兜底（elementSize==0 → 空数据、直读 → null）。
+ * Coverage is contract: a full-matrix dtype round-trip (ScriptValue spec ->
+ * tensorFromScriptValue -> TensorData -> modelOutputToScriptValue ->
+ * ScriptValue) drives all dtype branches at once, then supplements the error
+ * matrix (non-object / missing data / empty data / non-array data / unknown and
+ * non-string dtype / non-array shape) and the unknown-dtype fallback
+ * (elementSize==0 -> empty data, direct read -> null).
  */
 #include <gtest/gtest.h>
 
@@ -24,7 +27,7 @@ using namespace wingman::script::modules;
 
 namespace {
 
-// 全部 11 个 dtype（无值域外兜底），按枚举声明序
+// All 11 dtypes (no out-of-range fallback), in enum declaration order
 constexpr TensorDataType kAllDtypes[] = {
 	TensorDataType::FLOAT32, TensorDataType::FLOAT64,
 	TensorDataType::INT8,    TensorDataType::INT16,
@@ -51,7 +54,7 @@ const char* dtypeName(TensorDataType t) {
 	return "?";
 }
 
-// 构造 {data:[...], dtype:"x"} 规格（shape 缺省 → 一维）
+// Build a {data:[...], dtype:"x"} spec (shape omitted -> one-dimensional)
 ScriptValue specWithDtype(std::vector<ScriptValue> data, const char* dtype) {
 	return ScriptValue::fromObject(std::unordered_map<std::string, ScriptValue>{
 		{"data", ScriptValue::fromArray(std::move(data))},
@@ -61,7 +64,7 @@ ScriptValue specWithDtype(std::vector<ScriptValue> data, const char* dtype) {
 
 } // namespace
 
-// ========== tensorElementSize / tensorTypeFromString 全枚举 ==========
+// ========== tensorElementSize / tensorTypeFromString full enum matrix ==========
 
 TEST(ModuleHelpersTensorTest, ElementSizeCoversAllElevenDtypes) {
 	EXPECT_EQ(tensorElementSize(TensorDataType::FLOAT32), 4u);
@@ -75,7 +78,7 @@ TEST(ModuleHelpersTensorTest, ElementSizeCoversAllElevenDtypes) {
 	EXPECT_EQ(tensorElementSize(TensorDataType::UINT32), 4u);
 	EXPECT_EQ(tensorElementSize(TensorDataType::UINT64), 8u);
 	EXPECT_EQ(tensorElementSize(TensorDataType::BOOL), 1u);
-	// 未知 dtype 兜底 0（驱动 modelOutputToScriptValue 的空数据腿）
+	// unknown dtype falls back to 0 (drives the empty-data leg of modelOutputToScriptValue)
 	EXPECT_EQ(tensorElementSize(static_cast<TensorDataType>(99)), 0u);
 }
 
@@ -89,13 +92,13 @@ TEST(ModuleHelpersTensorTest, TypeFromStringAcceptsAllElevenNames) {
 
 TEST(ModuleHelpersTensorTest, TypeFromStringRejectsUnknownNamesCaseSensitively) {
 	for (const char* bad : {"float16", "FLOAT32", "int", "", "uint128"}) {
-		TensorDataType out = TensorDataType::INT64; // 哨兵：失败时必须保持不动
+		TensorDataType out = TensorDataType::INT64; // sentinel: must remain unchanged on failure
 		EXPECT_FALSE(tensorTypeFromString(bad, out)) << bad;
 		EXPECT_EQ(out, TensorDataType::INT64) << bad;
 	}
 }
 
-// ========== dtype 全矩阵往返：spec → TensorData → ModelOutput → ScriptValue ==========
+// ========== full dtype matrix round-trip: spec -> TensorData -> ModelOutput -> ScriptValue ==========
 
 TEST(ModuleHelpersTensorTest, RoundTripAllDtypesThroughModelOutput) {
 	struct Case {
@@ -103,7 +106,7 @@ TEST(ModuleHelpersTensorTest, RoundTripAllDtypesThroughModelOutput) {
 		ScriptValue input;
 	};
 	const std::vector<Case> cases = {
-		{TensorDataType::FLOAT32, ScriptValue::fromFloat(0.5)},   // float32 精确可表示
+		{TensorDataType::FLOAT32, ScriptValue::fromFloat(0.5)},   // float32 represents 0.5 exactly
 		{TensorDataType::FLOAT64, ScriptValue::fromFloat(3.25)},
 		{TensorDataType::INT8,    ScriptValue::fromInt(-42)},
 		{TensorDataType::INT16,   ScriptValue::fromInt(-300)},
@@ -169,7 +172,7 @@ TEST(ModuleHelpersTensorTest, BoolZeroEncodesFalse) {
 }
 
 TEST(ModuleHelpersTensorTest, IntSpecValuesCoerceThroughAsFloat) {
-	// 实参统一走 asFloat()：整数 2 → 2.0 → 各 dtype 截断/转换路径
+	// Arguments all go through asFloat(): integer 2 -> 2.0 -> per-dtype truncation/conversion paths
 	TensorData td;
 	std::string err;
 	ASSERT_TRUE(tensorFromScriptValue(
@@ -185,7 +188,7 @@ TEST(ModuleHelpersTensorTest, IntSpecValuesCoerceThroughAsFloat) {
 	EXPECT_EQ(back.get("data")->arrayVal[1].asInt(), -1);
 }
 
-// ========== tensorFromScriptValue 错误矩阵 ==========
+// ========== tensorFromScriptValue error matrix ==========
 
 TEST(ModuleHelpersTensorTest, RejectsNonObjectSpec) {
 	TensorData td;
@@ -197,16 +200,16 @@ TEST(ModuleHelpersTensorTest, RejectsNonObjectSpec) {
 TEST(ModuleHelpersTensorTest, RejectsMissingOrEmptyOrNonArrayData) {
 	TensorData td;
 	std::string err;
-	// 缺 data
+	// missing data
 	EXPECT_FALSE(tensorFromScriptValue(ScriptValue::fromObject(
 		std::unordered_map<std::string, ScriptValue>{
 			{"dtype", ScriptValue::fromString("float32")}}), td, err));
 	EXPECT_EQ(err, "tensor input requires non-empty 'data' array");
-	// 空 data 数组
+	// empty data array
 	err.clear();
 	EXPECT_FALSE(tensorFromScriptValue(specWithDtype({}, "float32"), td, err));
 	EXPECT_EQ(err, "tensor input requires non-empty 'data' array");
-	// data 非数组
+	// data is not an array
 	err.clear();
 	EXPECT_FALSE(tensorFromScriptValue(ScriptValue::fromObject(
 		std::unordered_map<std::string, ScriptValue>{
@@ -217,10 +220,10 @@ TEST(ModuleHelpersTensorTest, RejectsMissingOrEmptyOrNonArrayData) {
 TEST(ModuleHelpersTensorTest, RejectsUnknownAndNonStringDtype) {
 	TensorData td;
 	std::string err;
-	// 未知 dtype 名
+	// unknown dtype name
 	EXPECT_FALSE(tensorFromScriptValue(specWithDtype({ScriptValue::fromInt(1)}, "float16"), td, err));
 	EXPECT_EQ(err, "unknown tensor dtype: float16");
-	// dtype 非字符串：asString() 走默认值（空串）拼进错误信息（按现状钉）
+	// non-string dtype: asString() yields the default (empty string) in the error message (pinned to current behavior)
 	err.clear();
 	EXPECT_FALSE(tensorFromScriptValue(ScriptValue::fromObject(
 		std::unordered_map<std::string, ScriptValue>{
@@ -239,7 +242,7 @@ TEST(ModuleHelpersTensorTest, RejectsNonArrayShape) {
 	EXPECT_EQ(err, "tensor 'shape' must be an int array");
 }
 
-// ========== shape 语义 ==========
+// ========== shape semantics ==========
 
 TEST(ModuleHelpersTensorTest, DefaultShapeIsOneDimensionOfDataLength) {
 	TensorData td;
@@ -267,10 +270,10 @@ TEST(ModuleHelpersTensorTest, ExplicitShapeIsHonoredVerbatim) {
 	EXPECT_EQ(td.data.size(), 24u);
 }
 
-// ========== 未知 dtype 兜底 ==========
+// ========== unknown dtype fallback ==========
 
 TEST(ModuleHelpersTensorTest, UnknownDtypeYieldsEmptyDataInModelOutput) {
-	// elementSize==0 → modelOutputToScriptValue 不产出任何元素（守卫腿），shape 照常
+	// elementSize==0 -> modelOutputToScriptValue produces no elements (guard leg), shape as usual
 	ModelOutput out;
 	out.name = "weird";
 	out.tensor.dataType = static_cast<TensorDataType>(99);
@@ -290,7 +293,7 @@ TEST(ModuleHelpersTensorTest, UnknownDtypeDirectElementReadYieldsNull) {
 }
 
 TEST(ModuleHelpersTensorTest, AppendElementUnknownDtypeAppendsNothing) {
-	// tensorFromScriptValue 入口拦住了未知 dtype，default:break 只有直调可达
+	// tensorFromScriptValue blocks unknown dtype at the entry, so default:break is reachable only via a direct call
 	std::vector<uint8_t> bytes = {0x11};
 	tensorAppendElement(bytes, static_cast<TensorDataType>(99), 1.0);
 	EXPECT_EQ(bytes.size(), 1u);

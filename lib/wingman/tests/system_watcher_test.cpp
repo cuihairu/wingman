@@ -1,13 +1,18 @@
-// SystemWatcher 统一系统事件源测试（development-todo「进程/窗口/文件变化统一
-// 事件源」进程/窗口两腿）：真实子进程驱动 started/exited diff（受控自退子进程，
-// 与 posix_process_coverage_test 同套路）；窗口腿无 X/有 X/无桌面会话皆只断言
-// primed 基线与不崩（窗口集随环境漂移，不做事件数断言）。
-// 脚本模块面（门控/查询/注销）经 ModuleDescriptor 函数直调（同
-// script_modules_test 模式）。watch() 自动起 worker 轮询（500ms），与测试
-// 主线程的手动 pollOnce 并发——断言一律正向轮询「出现过」，不假设恰一次。
-// 2026-11-08 起跨平台编译：受控子进程改平台分支工厂（Linux=唯一名 shebang
-// 脚本；Windows=复制 ping.exe 为唯一名后 -n 自退），文件本体无平台分歧，
-// 原 POSIX-only 门禁使 Windows CI 覆盖率口径漏掉 SystemWatcher 全部主体。
+// SystemWatcher unified system-event-source test (development-todo "unified
+// process/window/file change event source", process/window legs): real child
+// processes drive the started/exited diff (controlled self-exiting children,
+// same approach as posix_process_coverage_test); the window leg only asserts the
+// primed baseline and no-crash with no X / with X / no desktop session (the
+// window set drifts with the environment, so no event-count assertions).
+// The script-module surface (gating/query/unregister) is called directly via
+// ModuleDescriptor functions (same pattern as script_modules_test). watch()
+// auto-starts a worker thread polling (500ms), concurrent with the test main
+// thread's manual pollOnce -- assertions always poll forward for "appeared",
+// never assuming exactly once. Cross-platform compilation since 2026-11-08:
+// the controlled child is now a platform-branched factory (Linux = unique-name
+// shebang script; Windows = copy ping.exe to a unique name and self-exit via
+// -n), with no platform divergence in the file itself; the original POSIX-only
+// gate made Windows CI coverage miss all of SystemWatcher's substance.
 #include <gtest/gtest.h>
 #include "wingman/system_watcher.hpp"
 #include "wingman/process.hpp"
@@ -34,16 +39,19 @@ using wingman::script::ScriptValue;
 
 namespace {
 
-// 受控子进程工厂：生成唯一名子进程（掺本进程 pid + 计数）——目标进程名每用例
-// 独占，ctest -j 并行下同家族用例的子进程互不触发对方的 diff 事件（共享
-// "sleep"/"ping" 名会互踩）。
-// Linux：/bin/sleep 是 coreutils 多路复用符号链接，复制文件内容后 argv[0] 按
-//   basename 分发会 "unknown program" 直接退出，故用 execvp 直跑 shebang 脚本
-//   （comm = 脚本名 = 目标名）。唯一名受 comm 15 字符截断限制：
-//   前缀 4 + tag 1 + pid ≤7 + 分隔 1 + seq 1 = 14。
-// Windows：复制系统 ping.exe 为唯一名（进程名 = 镜像文件名含 .exe），
-//   `-n <kSeconds+1>` 约每秒一拍自退，等效受控 sleep。
-// 子进程到期自退；析构先宽限 TERM 再兜底强杀，不泄漏。
+// Controlled child-process factory: generates uniquely-named children (mixing
+// the process pid + a counter) -- each target process name is exclusive to a
+// case, so under ctest -j parallel same-family cases' children do not trigger
+// each other's diff events (sharing "sleep"/"ping" names would step on each
+// other). Linux: /bin/sleep is a coreutils multiplexer symlink, and after
+// copying file contents argv[0] dispatch by basename would exit immediately with
+// "unknown program", so execvp runs the shebang script directly (comm = script
+// name = target name). The unique name is limited by the 15-char comm
+// truncation: prefix 4 + tag 1 + pid <= 7 + separator 1 + seq 1 = 14. Windows:
+// copy system ping.exe to a unique name (process name = image filename including
+// .exe); `-n <kSeconds+1>` self-exits about once per second, equivalent to a
+// controlled sleep. The child self-exits on expiry; destruction first sends a
+// TERM grace period then falls back to a force kill, so nothing leaks.
 class UniqueSleepChild {
 public:
     explicit UniqueSleepChild(const std::string& tag) {
@@ -55,7 +63,7 @@ public:
             ("wmw-bin-" + name);
         std::filesystem::create_directories(binDir_);
 #ifdef _WIN32
-        // 名称含 .exe（GetModuleFileNameExA basename 语义，两处一致即可互认）
+        // The name includes .exe (GetModuleFileNameExA basename semantics; matching across both sites is enough)
         name_ = name + ".exe";
         bin_ = binDir_ / name_;
         char sysDir[MAX_PATH] = {};
@@ -88,9 +96,9 @@ public:
     }
     ~UniqueSleepChild() {
         if (pid_ > 0 && Process::exists(pid_)) {
-            Process::terminate(pid_, false); // 宽限终止
+            Process::terminate(pid_, false); // grace termination
             Process::wait(pid_, 3000);
-            if (Process::exists(pid_)) { // 兜底强杀
+            if (Process::exists(pid_)) { // fallback force kill
                 Process::terminate(pid_, true);
                 Process::wait(pid_, 3000);
             }
@@ -102,11 +110,11 @@ public:
     UniqueSleepChild& operator=(const UniqueSleepChild&) = delete;
 
     ProcessId pid() const { return pid_; }
-    // 目标进程名（唯一名；Windows 侧含 .exe）；启动失败为空
+    // Target process name (unique name; includes .exe on Windows); empty if start failed
     const std::string& name() const { return name_; }
     bool ok() const { return pid_ > 0 && !name_.empty(); }
 private:
-    static constexpr int kSeconds = 4; // 子进程自退时长：覆盖基线建立窗口
+    static constexpr int kSeconds = 4; // self-exit duration for the child: covers the baseline-establishment window
     ProcessId pid_ = 0;
     std::string name_;
     std::filesystem::path binDir_;
@@ -119,8 +127,9 @@ struct ProcEvent {
     std::string name;
 };
 
-// 手动 pollOnce 驱动直到谓词成立（fork 返回 ≠ 已 exec：enumerate 里 comm
-// 从 core_tests 变 sleep 有窗口，正向轮询纪律同 posix_process 测试）
+// Drive with manual pollOnce until the predicate holds (fork returning does
+// not mean exec'd yet: there is a window where enumerate's comm changes from
+// core_tests to sleep; the poll-forward discipline matches the posix_process tests)
 template <typename Pred>
 bool pollUntil(SystemWatcher& watcher, Pred pred, int maxMs = 3000) {
     for (int waited = 0; waited < maxMs; waited += 20) {
@@ -132,9 +141,10 @@ bool pollUntil(SystemWatcher& watcher, Pred pred, int maxMs = 3000) {
     return pred();
 }
 
-// 按值拷贝模块到稳定对象（getAllModules() 返回临时 vector——返回其元素
-// 取址即悬垂；Linux 堆侥幸未复用时才会读到看似正常的数据，见模块胶水
-// getModule-by-value 既有纪律）
+// Copy the module by value into a stable object (getAllModules() returns a
+// temporary vector -- taking the address of an element there would dangle; the
+// data only looks valid by luck when the Linux heap is not reused; see the
+// existing module-glue getModule-by-value discipline)
 bool findModule(const char* name, ModuleDescriptor& out) {
     for (const auto& mod : wingman::script::modules::getAllModules()) {
         if (mod.name == name) {
@@ -158,8 +168,10 @@ const ModuleDescriptor::FunctionEntry* findFunction(
 TEST(SystemWatcherTest, ProcessStartedAndExitedEvents) {
     UniqueSleepChild child("a");
     ASSERT_TRUE(child.ok());
-    // 等进程名稳定为唯一名（Linux fork 返回 ≠ 已 exec；Windows 侧模块表初始化
-    // 期 getName 可能短暂为空——两边都需要名称稳定后再建立基线）
+    // Wait for the process name to settle to the unique name (Linux fork
+    // returning does not mean exec'd yet; on Windows getName may be briefly
+    // empty during module-table init -- both sides need a stable name before
+    // establishing the baseline)
     for (int i = 0; i < 30; ++i) {
         if (Process::getName(child.pid()) == child.name()) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -175,14 +187,14 @@ TEST(SystemWatcherTest, ProcessStartedAndExitedEvents) {
     });
     ASSERT_NE(id, 0u);
 
-    // 首拍只建立基线：目标进程已启动但被基线吸收，不得触发任何事件
+    // The first poll only establishes the baseline: the target is already running but absorbed by it, so no events may fire
     watcher.pollOnce();
     {
         std::lock_guard<std::mutex> lock(mutex);
         EXPECT_TRUE(events.empty());
     }
 
-    // 目标进程退出 → exited 事件
+    // Target process exits -> exited event
     ASSERT_TRUE(Process::wait(child.pid(), 8000));
 
     ASSERT_TRUE(pollUntil(watcher, [&] {
@@ -197,7 +209,7 @@ TEST(SystemWatcherTest, ProcessStartedAndExitedEvents) {
 TEST(SystemWatcherTest, PrimedBaselineSuppressesExistingProcesses) {
     UniqueSleepChild child("b");
     ASSERT_TRUE(child.ok());
-    // 等进程名稳定为唯一名（同上，平台两侧启动窗口纪律）
+    // Wait for the process name to settle to the unique name (same startup-window discipline on both platforms)
     for (int i = 0; i < 30; ++i) {
         if (Process::getName(child.pid()) == child.name()) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -211,13 +223,13 @@ TEST(SystemWatcherTest, PrimedBaselineSuppressesExistingProcesses) {
         std::lock_guard<std::mutex> lock(mutex);
         events.push_back({action, pid, name});
     });
-    // 首拍：sleep 进程已在跑 → 建立基线，不触发 started
+    // First poll: the sleep process is already running -> baseline established, no started event
     watcher.pollOnce();
     {
         std::lock_guard<std::mutex> lock(mutex);
         EXPECT_TRUE(events.empty());
     }
-    // 第二拍：目标进程仍在 → 仍无事件
+    // Second poll: the target is still running -> still no events
     watcher.pollOnce();
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -229,7 +241,7 @@ TEST(SystemWatcherTest, UnwatchStopsEvents) {
     SystemWatcher watcher;
     std::mutex mutex;
     int startedCount = 0;
-    // 目标名本用例独占：并行同家族用例的子进程不触发本观察
+    // The target name is exclusive to this case: children of parallel same-family cases do not trigger this observation
     const std::string target = "wmwatch_none_" + std::to_string(Process::getCurrentId());
     const uint64_t id = watcher.watchProcess(target, [&](const std::string& action,
                                                           int64_t pid, const std::string& name) {
@@ -242,12 +254,12 @@ TEST(SystemWatcherTest, UnwatchStopsEvents) {
     watcher.pollOnce();
 
     EXPECT_TRUE(watcher.unwatch(id));
-    EXPECT_FALSE(watcher.unwatch(id)); // 二次注销 false
+    EXPECT_FALSE(watcher.unwatch(id)); // second unregister returns false
     EXPECT_EQ(watcher.count(), 0u);
 
     UniqueSleepChild child("c");
     ASSERT_TRUE(child.ok());
-    // 注销后多拍扫描：无订阅条目，不产生事件
+    // Multiple polls after unregister: no subscription entry, no events
     for (int i = 0; i < 10; ++i) {
         watcher.pollOnce();
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -281,19 +293,20 @@ TEST(SystemWatcherTest, WindowWatchPrimedBaselineNoEvents) {
         actions.push_back(action);
     });
     ASSERT_NE(id, 0u);
-    // 首拍 primed：无论窗口枚举结果如何（无 X 空列表 / xvfb 有窗口），
-    // 建立基线不触发任何事件
+    // First poll primed: regardless of window enumeration results (empty list
+    // with no X / windows present under xvfb), baseline establishment fires no events
     watcher.pollOnce();
     {
         std::lock_guard<std::mutex> lock(mutex);
         EXPECT_TRUE(actions.empty());
     }
-    // 第二拍：窗口集稳定环境下无事件；并行环境窗口集漂移可能出事件——
-    // 只断言不崩（注册语义正确性由 count/注销用例钉住）
+    // Second poll: no events in a stable window environment; in parallel runs
+    // window-set drift may produce events -- only assert no crash (registration
+    // semantics are pinned by the count/unregister cases)
     watcher.pollOnce();
 }
 
-// ========== 脚本模块面（ModuleDescriptor 函数直调） ==========
+// ========== script-module surface (ModuleDescriptor direct calls) ==========
 
 TEST(SystemWatchModuleTest, RegisteredInRegistry) {
     ModuleDescriptor mod;
@@ -311,7 +324,7 @@ TEST(SystemWatchModuleTest, NonThreadSafeCallableRejected) {
     const auto* processWatch = findFunction(mod, "processWatch");
     ASSERT_NE(processWatch, nullptr);
 
-    // 清理默认实例残留，再订阅错误事件验证门控拒绝
+    // Clear leftovers from the default instance, then subscribe to the error event to verify the gate rejects
     SystemWatcher::defaultInstance().unwatchAll();
     std::string errorText;
     const uint64_t sub = EventHub::instance().subscribe("systemwatch.error",
@@ -323,8 +336,8 @@ TEST(SystemWatchModuleTest, NonThreadSafeCallableRejected) {
     ScriptValue badCallable = ScriptValue::fromCallable(
         [](const std::vector<ScriptValue>&) { return ScriptValue::null(); }, false);
     const ScriptValue result = (*processWatch)({badCallable});
-    EXPECT_EQ(result.asInt(), 0); // 0 = 注册失败
-    EXPECT_FALSE(errorText.empty()); // 门控错误事件已携带文案
+    EXPECT_EQ(result.asInt(), 0); // 0 = registration failed
+    EXPECT_FALSE(errorText.empty()); // the gate error event carries a message
 
     EventHub::instance().unsubscribe(sub);
     SystemWatcher::defaultInstance().unwatchAll();
@@ -357,6 +370,6 @@ TEST(SystemWatchModuleTest, UnwatchInvalidIdFails) {
     const auto* unwatch = findFunction(mod, "unwatch");
     ASSERT_NE(unwatch, nullptr);
     EXPECT_EQ((*unwatch)({ScriptValue::fromInt(99999999)}).asBool(), false);
-    // 非整数参数拒绝
+    // Non-integer arguments are rejected
     EXPECT_EQ((*unwatch)({ScriptValue::fromString("x")}).asBool(), false);
 }

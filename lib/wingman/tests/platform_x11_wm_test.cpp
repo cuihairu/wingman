@@ -2,16 +2,17 @@
 
 #include "platform_x11_test_common.hpp"
 
-// ========== 真实 WM 集成（自起 Xvfb + openbox 子进程） ==========
+// ========== Real WM integration (self-started Xvfb + openbox child) ==========
 //
-// 上面的窗口用例在无 WM 的 Xvfb 上由测试进程直写根属性模拟 WM；本节起独立的
-// Xvfb + openbox，验证必须由真实 WM 异步兑现的路径：XIconifyWindow 图标化
-// （unmap + _NET_WM_STATE_HIDDEN）、_NET_WM_STATE 消息（maximize/restore 状态
-// 原子翻转）、_NET_ACTIVE_WINDOW 消息（activate → 前台焦点）、WM 自维护的
-// _NET_CLIENT_LIST（enumerate 无需手写属性）。Xvfb / openbox 任一缺失时优雅
-// skip（运行期可选依赖，同 xclip 先例）。
-// 环境完全自起自毁：专用 display 号（持 flock 串行化，防 ctest -j 并行互抢）+
-// 子进程 PDEATHSIG 随测试进程陪葬，不触碰共享 DISPLAY 上的其他 X11 用例。
+// The window cases above run on a WM-less Xvfb and simulate a WM via root-property writes from the test
+// process; from here on an independent Xvfb + openbox verifies paths that must be honored asynchronously by a
+// real WM: XIconifyWindow iconification (unmap + _NET_WM_STATE_HIDDEN), _NET_WM_STATE messages (atomic maximize/
+// restore state toggling), _NET_ACTIVE_WINDOW messages (activate → foreground focus), and the WM's own
+// _NET_CLIENT_LIST (enumerate without manual property writes). If Xvfb / openbox are missing it skips
+// gracefully (runtime optional dependency, same as the xclip precedent).
+// The environment fully spins up and tears itself down: a dedicated display number (serialized with flock,
+// preventing ctest -j parallel collisions) + child PDEATHSIG kills with the test process, without touching
+// other X11 cases on the shared DISPLAY.
 
 namespace {
 
@@ -25,7 +26,7 @@ bool openboxAvailable() {
     return cached;
 }
 
-// 轮询等待异步条件成立（真实 WM 对图标化/最大化/激活都是异步兑现的）
+// Polls until the asynchronous condition holds (a real WM honors iconification/maximization/activate asynchronously)
 bool pollUntil(const std::function<bool()>& predicate, int timeoutMs, int intervalMs = 50) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     while (std::chrono::steady_clock::now() < deadline) {
@@ -35,16 +36,16 @@ bool pollUntil(const std::function<bool()>& predicate, int timeoutMs, int interv
     return predicate();
 }
 
-// 自起 Xvfb + openbox 的 RAII 环境。display 号探测与子进程生命周期全程持有
-// 专用 flock（与窗口/剪贴板锁同一模式，锁面不同），ctest -j 并行的 WM 用例
-// 进程间串行化。析构按 WM → server 顺序回收（先 TERM 给 Xvfb 清理 socket 的
-// 机会，1s 未退再 SIGKILL 兜底）。
+// RAII environment for the self-started Xvfb + openbox. The display-number probe and child-process lifetime
+// hold a dedicated flock (the same pattern as the window/clipboard locks but a different lock face) for the
+// whole time, serializing WM cases running ctest -j across processes. The destructor tears down WM → server
+// (TERM first to give Xvfb a chance to clean up its socket, then SIGKILL as a fallback after 1s).
 //
-// 自愈重试：openbox 启动窗口内的外来连接竞态（见 trySetup 注释）高负载下
-// 偶发且不可根治，静默沉降 + 低频探测已把概率压到接近零，残余失败由整体
-// 重建兜底——搭建链路任一环失败都拆干净、换 display 号重来；归属校验
-// （lock 文件 pid 比对）把「display 实际由残留 server 应答」在起 openbox
-// 之前就掐断。
+// Self-healing retry: the foreign-connection race inside openbox's startup window (see trySetup) is occasional
+// under high load and cannot be root-caused away, but a quiet settling period plus low-frequency probing has
+// driven the probability close to zero, with residual failures handled by a full rebuild — any link in the
+// setup chain is torn down cleanly and retried with a new display number; an ownership check (lock-file pid
+// comparison) cuts off the "display is actually answered by a stale server" case before openbox starts.
 class WmEnvironment {
 public:
     WmEnvironment() {
@@ -78,11 +79,11 @@ public:
     const std::string& failReason() const { return failReason_; }
 
 private:
-    // 一次完整搭建：选 display → 起 Xvfb → 校验归属 → 起 openbox → canary 验证
-    // WM 已真正管理窗口。任一环失败即返回（子进程由构造函数拆干净后重试）。
-    // exclude 为上一轮失败的 display 号，重试时避开。
+    // One full setup: pick display → start Xvfb → verify ownership → start openbox → canary verifies
+    // the WM truly manages windows. Any link failing returns immediately (the child is torn down by the
+    // ctor before retry). exclude is the display number that failed last round and is avoided on retry.
     void trySetup(int exclude) {
-        teardownChildren();  // 重试路径先拆上一轮残留（首轮为 no-op）
+        teardownChildren();  // on the retry path, first clear last round's leftovers (no-op on the first round)
         displayNumber_ = probeDisplayNumber(exclude);
         if (displayNumber_ < 0) {
             failReason_ = "no free X display number in 20..90";
@@ -104,9 +105,9 @@ private:
             failReason_ = "Xvfb did not become ready within 5s";
             return;
         }
-        // 归属校验：lock 文件由 X server 自己写 pid。若 :N 实际由残留的旧
-        // server 应答（displayAccepts 连上的是它），本子进程的 Xvfb 必然绑定
-        // 失败——pid 对不上则换号重来，避免 openbox 连上垂死连接
+        // Ownership check: the lock file holds the pid written by the X server itself. If :N is actually answered
+        // by a stale old server (the one displayAccepts connected to), this process's Xvfb will fail to bind —
+        // if the pid does not match, switch numbers and retry, so openbox never connects to a dying connection
         if (!displayOwnedBy(xvfbPid_)) {
             failReason_ = "display answered by a stale X server (lock pid mismatch)";
             return;
@@ -119,14 +120,15 @@ private:
             failReason_ = "openbox failed to start";
             return;
         }
-        // openbox 启动窗口（connect + EWMH 注册 + grab 初始化，亚秒级）对
-        // server 上的外来连接/断开敏感：高负载下探测连接的断开与其连接建立
-        // 竞态，openbox 要么 setup 即死（"Failed to open the display"），要么
-        // 连接被 server 摘出事件分发——进程存活、_NET_SUPPORTING_WM_CHECK 已
-        // 写，但 MapRequest 永不投递（root 重定向空闲、socket Recv-Q=0），
-        // canary 卡 IsUnmapped 直到超时。实测 50ms 间隔连断轮询 ~40% 失败，
-        // spawn 后静默 600ms 再低频探测 0/45：先沉降覆盖启动窗口，探测间隔
-        // 拉到 500ms 降低残余竞态面；openbox 中途死亡也在此被识别换轮重建
+        // openbox's startup window (connect + EWMH registration + grab init, sub-second) is
+        // sensitive to foreign connections/disconnects on the server: under high load a probe connection's
+        // disconnect races its re-establishment, so openbox either dies at setup ("Failed to open the display")
+        // or the server drops it out of event dispatch — the process lives, _NET_SUPPORTING_WM_CHECK is written,
+        // but MapRequest is never delivered (idle root redirection, socket Recv-Q=0), and the canary hangs at
+        // IsUnmapped until timeout. Measured: polling with disconnects at a 50ms interval fails ~40% of the time;
+        // now it sleeps 600ms after spawn, then probes at 0/45 with a 500ms interval — first settle over the startup
+        // window, and widen the interval to shrink the residual race surface; an openbox that dies mid-startup is also
+        // detected here and triggers a swap-to-a-new-round rebuild
         std::this_thread::sleep_for(std::chrono::milliseconds(600));
         if (!pollUntil([this] { return wmRegistered(); }, 5000, 500)) {
             failReason_ = childAlive(openboxPid_)
@@ -135,17 +137,18 @@ private:
             return;
         }
 
-        // canary 窗口：openbox 写 _NET_SUPPORTING_WM_CHECK（EWMH 初始化）与真正
-        // 进入事件循环之间还有字体/Xft 加载等尾部启动工作——期间 MapRequest
-        // 无人处理，首个映射的窗口会悬着。用 canary 把这段预热吸收进环境构造，
-        // 测试窗口随后的映射即时被处理，断言轮询保持紧凑。健康环境亚秒完成；
-        // 8s 仍未管理说明 WM 已卡死（守死连接），交给上层换号重建
+        // Canary window: between openbox writing _NET_SUPPORTING_WM_CHECK (EWMH init) and
+        // actually entering the event loop there is trailing startup work like font/Xft loading — during
+        // which MapRequest goes unhandled and the first mapped window hangs. The canary absorbs this warmup
+        // into the environment construction, so test windows mapped afterward are handled immediately and
+        // assertion polls stay tight. A healthy environment finishes in under a second; failure to manage
+        // within 8s means the WM is wedged (holding a dead connection), so hand it to the upper layer to swap numbers and rebuild
         if (!waitForWmManaging()) {
             failReason_ = "openbox did not start managing windows within 8s";
             return;
         }
 
-        // 测试体与 wingman 后端经 DISPLAY 环境发现本环境；析构时还原
+        // Test body and the wingman backend discover this environment via the DISPLAY env var; it is restored at destruction
         if (const char* old = ::getenv("DISPLAY")) oldDisplay_ = old;
         ::setenv("DISPLAY", display_, 1);
         displaySet_ = true;
@@ -154,8 +157,9 @@ private:
         ready_ = true;
     }
 
-    // 选一个空闲 display 号（socket 与 lock 文件都不存在才算空闲；lock 是 X
-    // server 的互斥凭据，早于 socket 存在，只探 socket 会漏掉占号未监听的 server）
+    // Pick a free display number (free requires both the socket and lock file to be absent; the lock is the X
+    // server's mutual-exclusion credential and exists before the socket, so probing only the socket would miss
+    // a server that holds the number but is not listening)
     int probeDisplayNumber(int exclude) const {
         for (int candidate = 90; candidate >= 20; --candidate) {
             if (candidate == exclude) continue;
@@ -169,8 +173,8 @@ private:
         return -1;
     }
 
-    // /tmp/.X<n>-lock 由 X server 启动时写入自身 pid（先于监听 socket）。
-    // 读取并比对 pid，确认当前应答 :N 的 server 就是本子进程
+    // /tmp/.X<n>-lock has the X server write its own pid at startup (before the listening socket).
+    // Read and compare pids to confirm the server currently answering :N is this process
     bool displayOwnedBy(pid_t expected) const {
         char lockPath[32];
         std::snprintf(lockPath, sizeof(lockPath), "/tmp/.X%d-lock", displayNumber_);
@@ -189,13 +193,13 @@ private:
         xvfbPid_ = -1;
     }
 
-    // fork + exec：子进程 PDEATHSIG 随父陪葬（防测试崩溃泄漏 Xvfb/openbox），
-    // 输出重定向日志文件（WM 启动失败时可查 /tmp/wingman_wm_child.log）
+    // fork + exec: the child's PDEATHSIG dies with the parent (so a test crash cannot leak Xvfb/openbox),
+    // and output is redirected to a log file (inspectable at /tmp/wingman_wm_child.log on WM startup failure)
     pid_t spawn(char* const argv[], const char* childDisplay) {
         pid_t pid = ::fork();
-        if (pid != 0) return pid;  // 父进程；-1 由 childAlive 上抛
+        if (pid != 0) return pid;  // parent process; -1 is surfaced by childAlive
         prctl(PR_SET_PDEATHSIG, SIGKILL);
-        if (::getppid() == 1) ::_exit(127);  // prctl 前父已亡的窗口期
+        if (::getppid() == 1) ::_exit(127);  // window where the parent died before prctl ran
         if (childDisplay) ::setenv("DISPLAY", childDisplay, 1);
         const int log = ::open("/tmp/wingman_wm_child.log", O_WRONLY | O_CREAT | O_TRUNC, 0666);
         if (log != -1) {
@@ -214,7 +218,7 @@ private:
     static void terminateChild(pid_t pid) {
         if (pid <= 0) return;
         ::kill(pid, SIGTERM);
-        for (int i = 0; i < 20; ++i) {  // 最多 1s 等 TERM 兑现（Xvfb 清理 socket）
+        for (int i = 0; i < 20; ++i) {  // wait up to 1s for TERM to take effect (Xvfb cleans up its socket)
             if (::waitpid(pid, nullptr, WNOHANG) == pid) return;
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
@@ -229,8 +233,8 @@ private:
         return true;
     }
 
-    // openbox 就绪标志：接管 SubstructureRedirect 的 WM 会在根窗口写入
-    // _NET_SUPPORTING_WM_CHECK（探测用独立连接，不动测试进程环境）
+    // openbox readiness flag: a WM that takes over SubstructureRedirect writes
+    // _NET_SUPPORTING_WM_CHECK on the root window (probed on a separate connection, without touching the test process environment)
     bool wmRegistered() const {
         Display* d = XOpenDisplay(display_);
         if (!d) return false;
@@ -250,9 +254,9 @@ private:
         return registered;
     }
 
-    // 映射 canary 窗口并等它进入 WM 维护的 _NET_CLIENT_LIST（专用探测连接，
-    // 不污染测试进程环境；canary 用后即毁）。与 WmTestWindow 相同的 ICCCM
-    // 合规属性——openbox 会怠慢缺 WM_HINTS/WM_NORMAL_HINTS 的裸窗口
+    // Map a canary window and wait for it to appear in the WM-maintained _NET_CLIENT_LIST (dedicated probe
+    // connection, so the test process environment stays clean; the canary is destroyed after use). Same ICCCM-compliant
+    // properties as WmTestWindow — openbox neglects bare windows lacking WM_HINTS/WM_NORMAL_HINTS
     bool waitForWmManaging() {
         Display* d = XOpenDisplay(display_);
         if (!d) return false;
@@ -312,12 +316,12 @@ private:
     std::optional<std::string> oldDisplay_;
 };
 
-// 真实 WM 下的测试窗口：只创建/命名/映射，不写任何根属性——WM 自己维护
-// _NET_CLIENT_LIST / _NET_ACTIVE_WINDOW，手写反而与 WM 状态打架。
+// Test window under a real WM: only create/name/map it, no root-property writes — the WM maintains
+// _NET_CLIENT_LIST / _NET_ACTIVE_WINDOW itself, and manual writes would conflict with WM state.
 class WmTestWindow {
 public:
     WmTestWindow(int x, int y, int width, int height, const char* title) {
-        display_ = openX11Display(nullptr);  // WmEnvironment 已设 DISPLAY
+        display_ = openX11Display(nullptr);  // WmEnvironment has already set DISPLAY
         if (!display_) return;
         window_ = XCreateSimpleWindow(display_, DefaultRootWindow(display_),
                                       x, y, width, height, 0, 0, 0);
@@ -326,8 +330,8 @@ public:
         hint.res_name = const_cast<char*>("wingman-wm-test");
         hint.res_class = const_cast<char*>("WingmanWmTest");
         XSetClassHint(display_, window_, &hint);
-        // ICCCM 合规：openbox 会怠慢缺 WM_HINTS（initial state）/WM_NORMAL_HINTS
-        // 的裸 Xlib 窗口（实测 15s+ 不管理；xmessage 等合规客户端即时管理）
+        // ICCCM compliance: openbox neglects bare Xlib windows lacking WM_HINTS (initial state) / WM_NORMAL_HINTS
+        // (observed unmanaged for 15s+; compliant clients like xmessage are managed immediately)
         XWMHints wmHints{};
         wmHints.flags = InputHint | StateHint;
         wmHints.input = True;
@@ -368,25 +372,25 @@ private:
 
 TEST(X11WmIntegrationTest, MinimizeAndShowRoundtrip) {
     if (!xvfbAvailable() || !openboxAvailable()) {
-        GTEST_SKIP() << "Xvfb/openbox not installed — 真实 WM 集成为运行期可选依赖";
+        GTEST_SKIP() << "Xvfb/openbox not installed — real WM integration is a runtime optional dependency";
     }
     WmEnvironment env;
     ASSERT_TRUE(env.valid()) << env.failReason();
-    // isMinimized 在顶层 facade 未导出，经平台后端直查（同 X11WindowPlatformFeatures 先例）
+    // isMinimized is not exported by the top-level facade, so query the platform backend directly (as in X11WindowPlatformFeatures)
     auto backend = wingman::platform::linux::createX11Window();
 
     WmTestWindow win(30, 40, 300, 200, "Wingman WM Minimize Window");
     ASSERT_TRUE(win.valid());
-    // 映射经 WM 兑现为 viewable（异步）
+    // The WM honors the map asynchronously, making the window viewable
     ASSERT_TRUE(pollUntil([&] { return wingman::Window::isVisible(win.handle()); }, 3000));
     EXPECT_FALSE(backend->isMinimized(win.handle()));
 
-    // XIconifyWindow → WM 图标化：unmap + 写 _NET_WM_STATE_HIDDEN
+    // XIconifyWindow → WM iconifies: unmap + write _NET_WM_STATE_HIDDEN
     EXPECT_TRUE(wingman::Window::minimize(win.handle()));
     EXPECT_TRUE(pollUntil([&] { return !wingman::Window::isVisible(win.handle()); }, 3000));
     EXPECT_TRUE(backend->isMinimized(win.handle()));
 
-    // XMapWindow → WM 取消图标化（show/hide 为后端方法，facade 未导出）
+    // XMapWindow → WM de-iconifies (show/hide are backend methods, not exported by the facade)
     EXPECT_TRUE(backend->show(win.handle()));
     EXPECT_TRUE(pollUntil([&] { return wingman::Window::isVisible(win.handle()); }, 3000));
     EXPECT_FALSE(backend->isMinimized(win.handle()));
@@ -394,7 +398,7 @@ TEST(X11WmIntegrationTest, MinimizeAndShowRoundtrip) {
 
 TEST(X11WmIntegrationTest, MaximizeRestoreRoundtrip) {
     if (!xvfbAvailable() || !openboxAvailable()) {
-        GTEST_SKIP() << "Xvfb/openbox not installed — 真实 WM 集成为运行期可选依赖";
+        GTEST_SKIP() << "Xvfb/openbox not installed — real WM integration is a runtime optional dependency";
     }
     WmEnvironment env;
     ASSERT_TRUE(env.valid()) << env.failReason();
@@ -404,8 +408,8 @@ TEST(X11WmIntegrationTest, MaximizeRestoreRoundtrip) {
     ASSERT_TRUE(win.valid());
     ASSERT_TRUE(pollUntil([&] { return wingman::Window::isVisible(win.handle()); }, 3000));
 
-    // maximize() 发送 _NET_WM_STATE MAXIMIZED_HORZ（产品语义只请求水平方向），
-    // openbox 兑现后写状态原子并加宽窗口到工作区
+    // maximize() sends _NET_WM_STATE MAXIMIZED_HORZ (product semantics request horizontal only),
+    // and openbox writes the state atom and widens the window to the work area once it honors it
     const auto before = wingman::Window::getBounds(win.handle());
     EXPECT_TRUE(wingman::Window::maximize(win.handle()));
     EXPECT_TRUE(pollUntil([&] { return backend->isMaximized(win.handle()); }, 3000));
@@ -418,7 +422,7 @@ TEST(X11WmIntegrationTest, MaximizeRestoreRoundtrip) {
 
 TEST(X11WmIntegrationTest, ActivateForegroundAndEnumerate) {
     if (!xvfbAvailable() || !openboxAvailable()) {
-        GTEST_SKIP() << "Xvfb/openbox not installed — 真实 WM 集成为运行期可选依赖";
+        GTEST_SKIP() << "Xvfb/openbox not installed — real WM integration is a runtime optional dependency";
     }
     WmEnvironment env;
     ASSERT_TRUE(env.valid()) << env.failReason();
@@ -426,12 +430,12 @@ TEST(X11WmIntegrationTest, ActivateForegroundAndEnumerate) {
     WmTestWindow win(10, 10, 220, 140, "Wingman WM Active Window");
     ASSERT_TRUE(win.valid());
 
-    // WM 自维护 _NET_CLIENT_LIST：映射后无需手写属性即可被枚举/查找
+    // The WM maintains _NET_CLIENT_LIST itself: after mapping, the window can be enumerated/found without manual property writes
     ASSERT_TRUE(pollUntil(
         [&] { return wingman::Window::find("WM Active") == win.handle(); }, 3000));
 
-    // _NET_ACTIVE_WINDOW 消息 → WM 设焦点并更新根属性；isForeground/getForeground
-    // 读的就是这份 WM 维护的状态
+    // _NET_ACTIVE_WINDOW message → the WM sets focus and updates the root property; isForeground/getForeground
+    // read exactly this WM-maintained state
     EXPECT_TRUE(wingman::Window::activate(win.handle()));
     EXPECT_TRUE(pollUntil([&] { return wingman::Window::isForeground(win.handle()); }, 3000));
     EXPECT_EQ(wingman::Window::getForeground(), win.handle());
