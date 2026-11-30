@@ -15,9 +15,10 @@
 	});
 	let refreshing = $state(false);
 	let lastUpdated = $state('-');
-	// 防重入护栏必须用普通变量：$effect 内读取 $state 会把它纳入依赖，
-	// 「刷新完成置 false」会反过来重跑 effect → 再次发起刷新，形成自激死循环
-	// （微任务乒乓饿死定时器，持续烧 CPU 并慢泄漏内存）。
+	// The re-entry guard must be a plain variable: reading $state inside $effect makes it a
+	// dependency, and "set false when refresh finishes" would re-run the effect -> trigger
+	// another refresh, forming a self-exciting loop (microtask ping-pong starves the timer,
+	// burning CPU and slowly leaking memory).
 	let refreshInFlight = false;
 
 	let runningScripts = $derived($scripts.filter(script => script.is_running).length);
@@ -29,10 +30,10 @@
 	let activeProfileTriggers = $derived($activeProfile?.triggers?.length ?? 0);
 	let activeProfileHotkeys = $derived($activeProfile
 		? [
-			`启动 ${$activeProfile.hotkeys.start.join('+')}`,
-			`停止 ${$activeProfile.hotkeys.stop.join('+')}`,
-			`暂停 ${$activeProfile.hotkeys.pause.join('+')}`,
-			`急停 ${$activeProfile.hotkeys.emergencyStop.join('+')}`,
+			`启动 ${$activeProfile.hotkeys.start.join('+')}`, // i18n-keep
+			`停止 ${$activeProfile.hotkeys.stop.join('+')}`, // i18n-keep
+			`暂停 ${$activeProfile.hotkeys.pause.join('+')}`, // i18n-keep
+			`急停 ${$activeProfile.hotkeys.emergencyStop.join('+')}`, // i18n-keep
 		]
 		: []);
 
@@ -51,19 +52,19 @@
 
 	function conditionLabel(type: string): string {
 		const labels: Record<string, string> = {
-			color_found: '颜色找到',
-			color_lost: '颜色消失',
-			image_found: '图像匹配',
-			image_lost: '图像消失',
-			time_elapsed: '定时触发',
-			hotkey_pressed: '热键按下',
+			color_found: '颜色找到', // i18n-keep
+			color_lost: '颜色消失', // i18n-keep
+			image_found: '图像匹配', // i18n-keep
+			image_lost: '图像消失', // i18n-keep
+			time_elapsed: '定时触发', // i18n-keep
+			hotkey_pressed: '热键按下', // i18n-keep
 		};
 		return labels[type] || type;
 	}
 
 	function statusLabel(): string {
-		if (!$connection.connected) return '未连接';
-		return $connection.paused || status.paused ? '已暂停' : '运行中';
+		if (!$connection.connected) return '未连接'; // i18n-keep
+		return $connection.paused || status.paused ? '已暂停' : '运行中'; // i18n-keep
 	}
 
 	async function refreshDashboard(showLog = false) {
@@ -82,9 +83,9 @@
 				profiles.loadActive(),
 			]);
 			lastUpdated = new Date().toLocaleTimeString();
-			if (showLog) logs.add('仪表板已刷新', 'info');
+			if (showLog) logs.add('仪表板已刷新', 'info'); // i18n-keep
 		} catch (error: any) {
-			logs.add(`刷新仪表板失败: ${error}`, 'error');
+			logs.add(`刷新仪表板失败: ${error}`, 'error'); // i18n-keep
 		} finally {
 			refreshInFlight = false;
 			refreshing = false;
@@ -93,61 +94,61 @@
 
 	async function startCurrentProfile() {
 		if (!$connection.connected) {
-			logs.add('未连接到 runtime', 'error');
+			logs.add('未连接到 runtime', 'error'); // i18n-keep
 			return;
 		}
 		if (!$activeProfile) {
-			logs.add('未选择当前配置', 'warning');
+			logs.add('未选择当前配置', 'warning'); // i18n-keep
 			return;
 		}
 		try {
 			const started = await connection.startActiveProfile();
-			logs.add(`已启动当前配置脚本: ${started}`, 'success');
+			logs.add(`已启动当前配置脚本: ${started}`, 'success'); // i18n-keep
 			await refreshDashboard();
 		} catch (error: any) {
-			logs.add(`启动当前配置失败: ${error}`, 'error');
+			logs.add(`启动当前配置失败: ${error}`, 'error'); // i18n-keep
 		}
 	}
 
 	async function stopCurrentProfile() {
 		if (!$connection.connected) {
-			logs.add('未连接到 runtime', 'error');
+			logs.add('未连接到 runtime', 'error'); // i18n-keep
 			return;
 		}
 		try {
 			const stopped = await connection.stopActiveProfile();
-			logs.add(`已停止当前配置脚本: ${stopped}`, 'info');
+			logs.add(`已停止当前配置脚本: ${stopped}`, 'info'); // i18n-keep
 			await refreshDashboard();
 		} catch (error: any) {
-			logs.add(`停止当前配置失败: ${error}`, 'error');
+			logs.add(`停止当前配置失败: ${error}`, 'error'); // i18n-keep
 		}
 	}
 
 	async function stopEverything() {
 		if (!$connection.connected) {
-			logs.add('未连接到 runtime', 'error');
+			logs.add('未连接到 runtime', 'error'); // i18n-keep
 			return;
 		}
 		try {
 			const stopped = await connection.stopAll();
-			logs.add(`已停止全部脚本: ${stopped}`, 'warning');
+			logs.add(`已停止全部脚本: ${stopped}`, 'warning'); // i18n-keep
 			await refreshDashboard();
 		} catch (error: any) {
-			logs.add(`停止全部失败: ${error}`, 'error');
+			logs.add(`停止全部失败: ${error}`, 'error'); // i18n-keep
 		}
 	}
 
 	async function togglePause() {
 		if (!$connection.connected) {
-			logs.add('未连接到 runtime', 'error');
+			logs.add('未连接到 runtime', 'error'); // i18n-keep
 			return;
 		}
 		try {
 			await connection.togglePause();
 			await refreshDashboard();
-			logs.add($connection.paused ? '全部脚本已暂停' : '全部脚本已恢复', 'info');
+			logs.add($connection.paused ? '全部脚本已暂停' : '全部脚本已恢复', 'info'); // i18n-keep
 		} catch (error: any) {
-			logs.add(`切换暂停状态失败: ${error}`, 'error');
+			logs.add(`切换暂停状态失败: ${error}`, 'error'); // i18n-keep
 		}
 	}
 
@@ -162,8 +163,8 @@
 <div class="dashboard">
 	<section class="page-header">
 		<div>
-			<h2 class="page-title">仪表板</h2>
-			<p class="page-subtitle">{'本地 runtime 控制台 · 最近刷新 ' + lastUpdated}</p>
+			<h2 class="page-title">仪表板</h2><!-- i18n-keep -->
+			<p class="page-subtitle">{'本地 runtime 控制台 · 最近刷新 ' + lastUpdated}</p><!-- i18n-keep -->
 		</div>
 		<button class="btn" onclick={() => refreshDashboard(true)} disabled={refreshing}>
 			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -171,28 +172,28 @@
 				<polyline points="1 20 1 14 7 14"></polyline>
 				<path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
 			</svg>
-			{refreshing ? '刷新中' : '刷新'}
+			{refreshing ? '刷新中' : '刷新'}<!-- i18n-keep -->
 		</button>
 	</section>
 
 	<section class="status-grid">
 		<div class="metric-panel">
-			<span class="metric-label">系统状态</span>
+			<span class="metric-label">系统状态</span><!-- i18n-keep -->
 			<strong class:green={$connection.connected && !$connection.paused} class:yellow={$connection.paused}>{statusLabel()}</strong>
 			<span class="metric-note">{status.version || $connection.version}</span>
 		</div>
 		<div class="metric-panel">
-			<span class="metric-label">运行脚本</span>
+			<span class="metric-label">运行脚本</span><!-- i18n-keep -->
 			<strong class="green">{status.running_scripts || runningScripts}</strong>
-			<span class="metric-note">{'已停止 ' + stoppedScripts}</span>
+			<span class="metric-note">{'已停止 ' + stoppedScripts}</span><!-- i18n-keep -->
 		</div>
 		<div class="metric-panel">
-			<span class="metric-label">触发器</span>
+			<span class="metric-label">触发器</span><!-- i18n-keep -->
 			<strong class="blue">{enabledTriggers + '/' + $triggers.length}</strong>
-			<span class="metric-note">{'最近命中 ' + triggeredCount}</span>
+			<span class="metric-note">{'最近命中 ' + triggeredCount}</span><!-- i18n-keep -->
 		</div>
 		<div class="metric-panel">
-			<span class="metric-label">运行时间</span>
+			<span class="metric-label">运行时间</span><!-- i18n-keep -->
 			<strong>{formatUptime(status.uptime)}</strong>
 			<span class="metric-note">{'server ' + (status.server || 'wingman')}</span>
 		</div>
@@ -201,28 +202,28 @@
 	<section class="control-panel">
 		<div class="profile-summary">
 			<div class="summary-heading">
-				<span>当前配置</span>
-				<button class="link-btn" onclick={() => router.navigate('settings')}>管理</button>
+				<span>当前配置</span><!-- i18n-keep -->
+				<button class="link-btn" onclick={() => router.navigate('settings')}>管理</button><!-- i18n-keep -->
 			</div>
 			{#if $activeProfile}
 				<h3>{$activeProfile.name}</h3>
-				<p>{$activeProfile.description || '未填写描述'}</p>
+				<p>{$activeProfile.description || '未填写描述'}</p><!-- i18n-keep -->
 				<div class="profile-tags">
-					<span>{activeProfileScripts + ' 个脚本'}</span>
-					<span>{activeProfileTriggers + ' 个触发器'}</span>
+					<span>{activeProfileScripts + ' 个脚本'}</span><!-- i18n-keep -->
+					<span>{activeProfileTriggers + ' 个触发器'}</span><!-- i18n-keep -->
 					{#each activeProfileHotkeys as hotkey}
 						<span>{hotkey}</span>
 					{/each}
 				</div>
 			{:else}
-				<h3>未选择配置</h3>
-				<p>在设置页创建或激活一个游戏配置。</p>
+				<h3>未选择配置</h3><!-- i18n-keep -->
+				<p>在设置页创建或激活一个游戏配置。</p><!-- i18n-keep -->
 			{/if}
 		</div>
 
 		<div class="quick-actions">
 			<div class="summary-heading">
-				<span>快速操作</span>
+				<span>快速操作</span><!-- i18n-keep -->
 				<span class="muted">Local IPC</span>
 			</div>
 			<div class="action-grid">
@@ -230,13 +231,13 @@
 					<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 						<polygon points="5 3 19 12 5 21 5 3"></polygon>
 					</svg>
-					启动当前配置
+					启动当前配置<!-- i18n-keep -->
 				</button>
 				<button class="btn btn-secondary" onclick={stopCurrentProfile} disabled={!$connection.connected}>
 					<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 						<rect x="6" y="6" width="12" height="12"></rect>
 					</svg>
-					停止当前配置
+					停止当前配置<!-- i18n-keep -->
 				</button>
 				<button class="btn btn-warning" onclick={togglePause} disabled={!$connection.connected}>
 					<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -247,14 +248,14 @@
 							<rect x="14" y="4" width="4" height="16"></rect>
 						{/if}
 					</svg>
-					{$connection.paused ? '恢复全部' : '暂停全部'}
+					{$connection.paused ? '恢复全部' : '暂停全部'}<!-- i18n-keep -->
 				</button>
 				<button class="btn btn-danger" onclick={stopEverything} disabled={!$connection.connected}>
 					<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 						<path d="M18 6 6 18"></path>
 						<path d="m6 6 12 12"></path>
 					</svg>
-					停止全部
+					停止全部<!-- i18n-keep -->
 				</button>
 			</div>
 		</div>
@@ -263,11 +264,11 @@
 	<section class="detail-grid">
 		<div class="detail-panel">
 			<div class="summary-heading">
-				<span>脚本</span>
-				<button class="link-btn" onclick={() => router.navigate('scripts')}>打开</button>
+				<span>脚本</span><!-- i18n-keep -->
+				<button class="link-btn" onclick={() => router.navigate('scripts')}>打开</button><!-- i18n-keep -->
 			</div>
 			{#if $scripts.length === 0}
-				<div class="empty-row">暂无脚本</div>
+				<div class="empty-row">暂无脚本</div><!-- i18n-keep -->
 			{:else}
 				<div class="compact-list">
 					{#each $scripts.slice(0, 6) as script}
@@ -276,7 +277,7 @@
 								<strong>{script.name}</strong>
 								<span>{script.path + ' · ' + formatSize(script.size)}</span>
 							</div>
-							<span class="pill" class:green-pill={script.is_running}>{script.is_running ? '运行中' : '已停止'}</span>
+							<span class="pill" class:green-pill={script.is_running}>{script.is_running ? '运行中' : '已停止'}</span><!-- i18n-keep -->
 						</div>
 					{/each}
 				</div>
@@ -285,20 +286,20 @@
 
 		<div class="detail-panel">
 			<div class="summary-heading">
-				<span>触发器</span>
-				<button class="link-btn" onclick={() => router.navigate('triggers')}>打开</button>
+				<span>触发器</span><!-- i18n-keep -->
+				<button class="link-btn" onclick={() => router.navigate('triggers')}>打开</button><!-- i18n-keep -->
 			</div>
 			{#if $triggers.length === 0}
-				<div class="empty-row">暂无触发器</div>
+				<div class="empty-row">暂无触发器</div><!-- i18n-keep -->
 			{:else}
 				<div class="compact-list">
 					{#each $triggers.slice(0, 6) as trigger}
 						<div class="compact-row">
 							<div>
 								<strong>{trigger.name}</strong>
-								<span>{conditionLabel(trigger.condition.type) + ' · ' + trigger.actions.length + ' 个动作'}</span>
+								<span>{conditionLabel(trigger.condition.type) + ' · ' + trigger.actions.length + ' 个动作'}</span><!-- i18n-keep -->
 							</div>
-							<span class="pill" class:green-pill={trigger.enabled}>{trigger.enabled ? '启用' : '停用'}</span>
+							<span class="pill" class:green-pill={trigger.enabled}>{trigger.enabled ? '启用' : '停用'}</span><!-- i18n-keep -->
 						</div>
 					{/each}
 				</div>
@@ -307,11 +308,11 @@
 
 		<div class="detail-panel log-panel">
 			<div class="summary-heading">
-				<span>最近日志</span>
-				<button class="link-btn" onclick={() => router.navigate('logs')}>打开</button>
+				<span>最近日志</span><!-- i18n-keep -->
+				<button class="link-btn" onclick={() => router.navigate('logs')}>打开</button><!-- i18n-keep -->
 			</div>
 			{#if recentLogs.length === 0}
-				<div class="empty-row">暂无日志</div>
+				<div class="empty-row">暂无日志</div><!-- i18n-keep -->
 			{:else}
 				<div class="compact-list">
 					{#each recentLogs as log}
@@ -583,9 +584,10 @@
 		border-color: var(--accent-green);
 	}
 
-	/* 暗色主题：本页主按钮无独立 hover 背景，hover 经 .btn:hover 落入中性
-	   var(--border-color)（#343a43），深色文字仅约 1.64:1；hover 时切回白字
-	   （中性底上约 13.3:1，远高于 AA）。 */
+	/* Dark theme: the primary button here has no dedicated hover background; hover falls
+	   through to .btn:hover's neutral var(--border-color) (#343a43), where dark text only
+	   reaches about 1.64:1. Switch back to white text on hover (about 13.3:1 on the neutral
+	   background, well above AA). */
 	:global(:root:not([data-theme='light'])) .btn-primary:hover {
 		color: white;
 	}

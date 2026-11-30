@@ -2,9 +2,9 @@ import { writable, get } from 'svelte/store';
 import { settings } from './settings';
 import { logs } from './logs';
 
-/// 本地 IPC 链路状态机：
-/// disconnected（初始/手动断开）→ connecting → connected
-/// connected → error（心跳失败）→ reconnecting → connecting → ...
+/// Local IPC link state machine:
+/// disconnected (initial/manual disconnect) → connecting → connected
+/// connected → error (heartbeat failure) → reconnecting → connecting → ...
 export type IpcLinkState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'error';
 
 interface RemoteLinkState {
@@ -13,11 +13,11 @@ interface RemoteLinkState {
 }
 
 export interface IpcStatus {
-	/** 当前链路状态 */
+	/** Current link state */
 	state: IpcLinkState;
-	/** 最近一次错误/状态说明（空串表示无异常） */
+	/** Most recent error/status description (empty string means no issue) */
 	message: string;
-	/** 自动重连连续尝试次数（连接成功后清零） */
+	/** Consecutive automatic reconnect attempts (reset to zero after a successful connection) */
 	attempts: number;
 	lastErrorAt: number | null;
 	lastConnectedAt: number | null;
@@ -28,11 +28,11 @@ interface ConnectionState {
 	version: string;
 	paused: boolean;
 	ipcEndpoint: string;
-	/** 本地 runtime IPC 链路详情 */
+	/** Details of the local runtime IPC link */
 	ipc: IpcStatus;
-	/** runtime → Go server 远程链路状态（事件 + 心跳双重来源） */
+	/** runtime → Go server remote link state (from both events and heartbeats) */
 	remote: RemoteLinkState | null;
-	/** runtime 视角状态（来自 system.getStatus，旧 runtime 为 null） */
+	/** State from the runtime's perspective (from system.getStatus; null on older runtimes) */
 	runtimeView: { ipcClientConnected: boolean | null };
 }
 
@@ -42,18 +42,18 @@ export interface SystemStatus {
 	uptime: number;
 	running_scripts: number;
 	paused: boolean;
-	/** runtime → Go server 远程链路（新 runtime 提供，旧版缺省） */
+	/** runtime → Go server remote link (provided by newer runtimes; absent on older versions) */
 	remote_connected?: boolean;
 	remote_state?: string;
-	/** runtime 视角：本地 IPC 客户端（本 GUI）是否在线 */
+	/** Runtime perspective: whether the local IPC client (this GUI) is online */
 	ipc_client_connected?: boolean;
 	mode?: number;
 }
 
-/// 自动重连退避参数：1s 起步指数退避，30s 封顶
+/// Automatic reconnect backoff parameters: exponential backoff starting at 1s, capped at 30s
 const RECONNECT_BASE_DELAY_MS = 1000;
 const RECONNECT_MAX_DELAY_MS = 30000;
-/// 重连失败日志记录频率：第 1 次与每第 5 次记录，避免刷屏
+/// Reconnect failure logging cadence: log the 1st failure and every 5th after that, to avoid flooding
 const RECONNECT_LOG_INTERVAL = 5;
 
 function errorMessage(error: unknown): string {
@@ -99,14 +99,14 @@ function createConnectionStore() {
 
 	const invoke = (window as any).__TAURI_INVOKE__;
 
-	// ---- 自动重连调度器（闭包状态） ----
+	// ---- Automatic reconnect scheduler (closure state) ----
 	let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 	let reconnectAttempt = 0;
 	let manualDisconnect = false;
 	let connectPromise: Promise<void> | null = null;
 	let reconnectedHook: (() => Promise<void>) | null = null;
 
-	/** 合并 system.getStatus 中的远程链路与 runtime 视角状态（事件驱动的补充，修复徽标陈旧） */
+	/** Merge remote link and runtime-view state from system.getStatus (event-driven supplement, fixes stale badges) */
 	function mergeRemoteFromStatus(status: SystemStatus) {
 		store.update(s => ({
 			...s,
@@ -145,12 +145,12 @@ function createConnectionStore() {
 		return Math.min(RECONNECT_BASE_DELAY_MS * 2 ** attempt, RECONNECT_MAX_DELAY_MS);
 	}
 
-	/** 注入重连成功后的数据重载逻辑（App 启动时调用一次） */
+	/** Inject the data-reload logic to run after a successful reconnect (called once at app startup) */
 	function onReconnected(hook: () => Promise<void>) {
 		reconnectedHook = hook;
 	}
 
-	/** 调度一次自动重连：已调度、手动断开或设置关闭时跳过 */
+	/** Schedule one automatic reconnect; skip if already scheduled, manually disconnected, or disabled in settings */
 	function scheduleReconnect() {
 		if (!invoke || manualDisconnect || reconnectTimer !== null) return;
 		if (!get(settings).autoReconnect) return;
@@ -170,7 +170,7 @@ function createConnectionStore() {
 		} catch {
 			if (reconnectAttempt === 1 || reconnectAttempt % RECONNECT_LOG_INTERVAL === 0) {
 				logs.add(
-					`自动重连失败（第 ${reconnectAttempt} 次）: ${currentState.ipc.message}`,
+					`自动重连失败（第 ${reconnectAttempt} 次）: ${currentState.ipc.message}`, // i18n-keep
 					'warning'
 				);
 			}
@@ -178,21 +178,21 @@ function createConnectionStore() {
 		}
 	}
 
-	/** 心跳失败：标记断线、记录错误并自动调度重连 */
+	/** Heartbeat failure: mark as disconnected, record the error, and schedule an automatic reconnect */
 	function handleConnectionLost(error: unknown) {
 		patchIpc({
 			state: 'error',
 			message: errorMessage(error),
 			lastErrorAt: Date.now(),
 		});
-		// IPC 断线后 runtime 远程链路状态未知，清空避免徽标陈旧误导
+		// After an IPC disconnect the runtime's remote link state is unknown; clear it to avoid a misleading stale badge
 		store.update(s => ({ ...s, remote: null }));
 		scheduleReconnect();
 	}
 
 	async function doConnect(endpoint?: string): Promise<void> {
 		if (!invoke) {
-			// 开发模式：无 Tauri invoke，直接模拟已连接
+			// Development mode: no Tauri invoke available, so just simulate a connected state
 			patchIpc({
 				state: 'connected',
 				message: '',
@@ -233,7 +233,7 @@ function createConnectionStore() {
 				try {
 					await reconnectedHook();
 				} catch (hookError) {
-					logs.add(`连接后数据加载失败: ${errorMessage(hookError)}`, 'warning');
+					logs.add(`连接后数据加载失败: ${errorMessage(hookError)}`, 'warning'); // i18n-keep
 				}
 			}
 		} catch (error) {
@@ -254,9 +254,9 @@ function createConnectionStore() {
 		return connectPromise;
 	}
 
-	/** 连接成功后从 Rust 端读取实际解析的 IPC 端点（如 unix socket 完整路径） */
+	/** Read the actually resolved IPC endpoint from the Rust side after a successful connection (e.g. the full unix socket path) */
 	async function refreshEndpoint(): Promise<void> {
-		/* istanbul ignore next -- 仅由 doConnect 的 invoke 分支调用 */
+		/* istanbul ignore next -- only called from the invoke branch of doConnect */
 		if (!invoke) return;
 		try {
 			const state = await invoke('get_ipc_state') as { connected: boolean; endpoint: string };
@@ -264,7 +264,7 @@ function createConnectionStore() {
 				store.update(s => ({ ...s, ipcEndpoint: state.endpoint }));
 			}
 		} catch {
-			// 仅诊断信息，失败可忽略
+			// Diagnostic information only; failure can be ignored
 		}
 	}
 
@@ -278,7 +278,7 @@ function createConnectionStore() {
 		async connect(endpoint?: string) {
 			await connect(endpoint);
 		},
-		/** 手动重试：清除退避计数与手动断开标记后立即连接 */
+		/** Manual retry: clear the backoff counter and manual-disconnect flag, then connect immediately */
 		async retryNow() {
 			clearReconnectTimer();
 			reconnectAttempt = 0;
@@ -293,7 +293,7 @@ function createConnectionStore() {
 				try {
 					await invoke('disconnect_ipc');
 				} catch {
-					// 主动断开失败不阻塞状态复位
+					// A failed explicit disconnect must not block state reset
 				}
 			}
 			patchIpc({ state: 'disconnected', message: '', attempts: 0 });

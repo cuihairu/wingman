@@ -12,10 +12,10 @@
 
 	let canPlay = $derived(!$macros.recording && $macros.eventCount > 0 && !playing);
 	let timelineSummary = $derived([
-		{ label: '已捕获', value: `${$macros.eventCount}`, hint: '事件' },
-		{ label: '速度', value: `${speed}%`, hint: 'playback' },
-		{ label: '重复', value: `${repeat}`, hint: 'cycles' },
-		{ label: '状态', value: $macros.recording ? '录制中' : playing ? '回放中' : '空闲', hint: 'session' },
+		{ label: '已捕获', value: `${$macros.eventCount}`, hint: '事件' }, // i18n-keep
+		{ label: '速度', value: `${speed}%`, hint: 'playback' }, // i18n-keep
+		{ label: '重复', value: `${repeat}`, hint: 'cycles' }, // i18n-keep
+		{ label: '状态', value: $macros.recording ? '录制中' : playing ? '回放中' : '空闲', hint: 'session' }, // i18n-keep
 	]);
 
 	onMount(() => {
@@ -34,7 +34,7 @@
 
 	async function saveMacro() {
 		if (!savePath.trim()) {
-			logs.add('请输入保存路径', 'warning');
+			logs.add('请输入保存路径', 'warning'); // i18n-keep
 			return;
 		}
 		await macros.save(savePath.trim());
@@ -42,7 +42,7 @@
 
 	async function loadMacro() {
 		if (!loadPath.trim()) {
-			logs.add('请输入载入路径', 'warning');
+			logs.add('请输入载入路径', 'warning'); // i18n-keep
 			return;
 		}
 		await macros.load(loadPath.trim());
@@ -52,13 +52,13 @@
 <div class="macros-page">
 	<section class="page-header">
 		<div>
-			<h2 class="page-title">宏录制</h2>
-			<p class="page-subtitle">捕获全局输入事件，保存、载入并按原始时间轴回放</p>
+			<h2 class="page-title">宏录制</h2><!-- i18n-keep -->
+			<p class="page-subtitle">捕获全局输入事件，保存、载入并按原始时间轴回放</p><!-- i18n-keep -->
 		</div>
 		<div class="header-state">
 			<div class="status-pill" class:recording={$macros.recording} class:offline={!$connection.connected}>
 				<span class="status-dot"></span>
-				{!$connection.connected ? 'runtime IPC 未连接' : $macros.recording ? '录制进行中' : playing ? '宏回放中' : '准备就绪'}
+				{!$connection.connected ? 'runtime IPC 未连接' : $macros.recording ? '录制进行中' : playing ? '宏回放中' : '准备就绪'}<!-- i18n-keep -->
 			</div>
 		</div>
 	</section>
@@ -75,8 +75,8 @@
 
 	{#if !$connection.connected}
 		<div class="notice-card">
-			<strong>宏功能当前不可用</strong>
-			<span>该页依赖 runtime IPC。连接建立后才能开始录制、回放和保存。</span>
+			<strong>宏功能当前不可用</strong><!-- i18n-keep -->
+			<span>该页依赖 runtime IPC。连接建立后才能开始录制、回放和保存。</span><!-- i18n-keep -->
 		</div>
 	{:else}
 		<section class="workspace-grid">
@@ -84,15 +84,15 @@
 				<div class="panel-heading">
 					<div>
 						<span class="eyebrow">Capture</span>
-						<h3>录制控制</h3>
+						<h3>录制控制</h3><!-- i18n-keep -->
 					</div>
 					<span class="inline-count">{$macros.eventCount + ' events'}</span>
 				</div>
 				<div class="recording-banner" class:active={$macros.recording}>
 					<div class="banner-dot"></div>
 					<div>
-						<strong>{$macros.recording ? '正在捕获全局输入' : '当前未录制'}</strong>
-						<span>{$macros.recording ? 'runtime 正在收集鼠标和键盘事件时间戳' : '开始录制后，事件会进入当前会话缓存'}</span>
+						<strong>{$macros.recording ? '正在捕获全局输入' : '当前未录制'}</strong><!-- i18n-keep -->
+						<span>{$macros.recording ? 'runtime 正在收集鼠标和键盘事件时间戳' : '开始录制后，事件会进入当前会话缓存'}</span><!-- i18n-keep -->
 					</div>
 				</div>
 				<div class="action-row">
@@ -101,21 +101,21 @@
 							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
 								<circle cx="12" cy="12" r="8"></circle>
 							</svg>
-							开始录制
+							开始录制<!-- i18n-keep -->
 						</button>
 					{:else}
 						<button class="btn btn-danger" onclick={() => macros.stop()}>
 							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 								<rect x="6" y="6" width="12" height="12"></rect>
 							</svg>
-							停止录制
+							停止录制<!-- i18n-keep -->
 						</button>
 					{/if}
 					<button class="btn" onclick={() => macros.clear()} disabled={$macros.recording || $macros.eventCount === 0}>
-						清空会话
+						清空会话<!-- i18n-keep -->
 					</button>
 					<button class="btn" onclick={() => macros.refresh()}>
-						刷新状态
+						刷新状态<!-- i18n-keep -->
 					</button>
 				</div>
 			</div>
@@ -124,16 +124,16 @@
 				<div class="panel-heading compact">
 					<div>
 						<span class="eyebrow">Playback</span>
-						<h3>回放参数</h3>
+						<h3>回放参数</h3><!-- i18n-keep -->
 					</div>
 				</div>
 				<div class="control-grid">
 					<label class="field">
-						<span>速度 (%)</span>
+						<span>速度 (%)</span><!-- i18n-keep -->
 						<input type="number" bind:value={speed} min="10" max="500" step="10" />
 					</label>
 					<label class="field">
-						<span>重复次数</span>
+						<span>重复次数</span><!-- i18n-keep -->
 						<input type="number" bind:value={repeat} min="1" max="100" />
 					</label>
 				</div>
@@ -141,10 +141,10 @@
 					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 						<polygon points="5 3 19 12 5 21 5 3"></polygon>
 					</svg>
-					{playing ? '回放中' : '开始回放'}
+					{playing ? '回放中' : '开始回放'}<!-- i18n-keep -->
 				</button>
 				<div class="helper-copy">
-					速度小于 `100%` 会放慢时间轴，大于 `100%` 会压缩间隔。重复次数按整轮事件序列执行。
+					速度小于 `100%` 会放慢时间轴，大于 `100%` 会压缩间隔。重复次数按整轮事件序列执行。<!-- i18n-keep -->
 				</div>
 			</div>
 		</section>
@@ -153,26 +153,26 @@
 			<div class="panel-heading">
 				<div>
 					<span class="eyebrow">Storage</span>
-					<h3>保存与载入</h3>
+					<h3>保存与载入</h3><!-- i18n-keep -->
 				</div>
 			</div>
 			<div class="io-grid">
 				<div class="io-block">
 					<label class="field">
-						<span>保存路径</span>
+						<span>保存路径</span><!-- i18n-keep -->
 						<input type="text" bind:value={savePath} placeholder="D:/macros/m1.json" />
 					</label>
 					<button class="btn" onclick={saveMacro} disabled={$macros.eventCount === 0 || $macros.recording}>
-						保存为 JSON
+						保存为 JSON<!-- i18n-keep -->
 					</button>
 				</div>
 				<div class="io-block">
 					<label class="field">
-						<span>载入路径</span>
+						<span>载入路径</span><!-- i18n-keep -->
 						<input type="text" bind:value={loadPath} placeholder="D:/macros/m1.json" />
 					</label>
 					<button class="btn" onclick={loadMacro}>
-						载入宏文件
+						载入宏文件<!-- i18n-keep -->
 					</button>
 				</div>
 			</div>
@@ -180,12 +180,12 @@
 
 		<section class="hint-grid">
 			<div class="hint-card">
-				<strong>录制范围</strong>
-				<span>运行时通过全局钩子捕获鼠标和键盘事件，并保留相邻事件的时间间隔。</span>
+				<strong>录制范围</strong><!-- i18n-keep -->
+				<span>运行时通过全局钩子捕获鼠标和键盘事件，并保留相邻事件的时间间隔。</span><!-- i18n-keep -->
 			</div>
 			<div class="hint-card">
-				<strong>回放模型</strong>
-				<span>回放直接使用 runtime 执行事件队列。需要更复杂的编排时，可转回脚本层使用 `wingman.input`。</span>
+				<strong>回放模型</strong><!-- i18n-keep -->
+				<span>回放直接使用 runtime 执行事件队列。需要更复杂的编排时，可转回脚本层使用 `wingman.input`。</span><!-- i18n-keep -->
 			</div>
 		</section>
 	{/if}
@@ -478,8 +478,9 @@
 		background: var(--accent-red-hover);
 	}
 
-	/* 暗色主题：本页主按钮底色为红，hover 变深红（--accent-red-hover）后深色文字仅
-	   约 4.07:1，跌破 AA；hover 时切回白字（4.61:1，达 AA）。 */
+	/* Dark theme: the primary button on this page is red; on hover it turns darker
+	   (--accent-red-hover), where dark text only reaches about 4.07:1 and misses AA;
+	   switch back to white text on hover (4.61:1, passes AA). */
 	:global(:root:not([data-theme='light'])) .btn-primary:hover {
 		color: white;
 	}

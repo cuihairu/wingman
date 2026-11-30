@@ -30,16 +30,16 @@
 		oninput={handleInput}
 		placeholder="#ff0000"
 	/>
-	<button class="pick-btn" title="从屏幕截图上吸取颜色" onclick={() => showPicker = true}>
+	<button class="pick-btn" title="从屏幕截图上吸取颜色" onclick={() => showPicker = true}><!-- i18n-keep -->
 		<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 			<path d="M11 7l6 6"></path>
 			<path d="M20.71 5.63l-2.34-2.34a1 1 0 0 0-1.41 0l-3.1 3.1 3.75 3.75 3.1-3.1a1 1 0 0 0 0-1.41z"></path>
 			<path d="M4 20l1-4L14.06 6.94l3.75 3.75L8.75 19.75 4 20z"></path>
 		</svg>
-		取色
+		取色<!-- i18n-keep -->
 	</button>
 	<label class="tolerance-label">
-		<span>容差</span>
+		<span>容差</span><!-- i18n-keep -->
 		<input
 			type="range"
 			min="0"
@@ -51,7 +51,7 @@
 	</label>
 </div>
 
-<!-- color 模式 confirm 恒带 color（ScreenPickerModal 保证），非空断言即可 -->
+<!-- In color mode, confirm always carries a color (guaranteed by ScreenPickerModal), so a non-null assertion is fine -->
 {#if showPicker}
 	<ScreenPickerModal
 		mode="color"

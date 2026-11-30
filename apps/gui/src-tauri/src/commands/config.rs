@@ -3,8 +3,8 @@ use crate::state::AppState;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-/// runtime 的远程注册配置（经 config.getRemote / config.setRemote 读写，
-/// 仅本地 IPC——远程配置不允许从 Go server 侧改写，见架构决策文档）。
+/// Runtime's remote registration config (read/written via config.getRemote / config.setRemote,
+/// local IPC only — remote config cannot be changed from the Go server side; see the architecture decision docs).
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteConfig {

@@ -20,7 +20,7 @@
 	import MacrosPage from './routes/macros/+page.svelte';
 	import UpdatesPage from './routes/updates/+page.svelte';
 
-	// 路由 → 页面组件分发表（router.current 类型恒为合法 key）
+	// Route → page component dispatch table (router.current is always a valid key)
 	const pageMap: Record<string, typeof DashboardPage> = {
 		dashboard: DashboardPage,
 		scripts: ScriptsPage,
@@ -37,7 +37,7 @@
 
 	const invoke = (window as any).__TAURI_INVOKE__;
 
-	// runtime → GUI 事件轮询（日志/触发器/截图）
+	// runtime → GUI event polling (logs/triggers/screenshots)
 	const eventPoller = createEventPoller();
 
 	async function loadAllData() {
@@ -55,14 +55,14 @@
 		for (const script of startupScripts) {
 			try {
 				await scripts.start(script.name, script.path);
-				logs.add(`已自动启动脚本: ${script.name}`, 'success');
+				logs.add(`已自动启动脚本: ${script.name}`, 'success'); // i18n-keep: GUI log text, asserted in app-invoke*.test.ts
 			} catch (error: any) {
-				logs.add(`自动启动脚本失败 ${script.name}: ${error}`, 'error');
+				logs.add(`自动启动脚本失败 ${script.name}: ${error}`, 'error'); // i18n-keep: GUI log text, asserted in app-invoke-2.test.ts
 			}
 		}
 	}
 
-	// 重连成功后自动重载数据并恢复自启脚本（初始连接与自动/手动重连共用）
+	// Reload data and restore auto-start scripts after reconnection (shared by initial connect and auto/manual reconnect)
 	connection.onReconnected(async () => {
 		await loadAllData();
 		await autoStartProfileScripts();
@@ -70,41 +70,41 @@
 
 	$effect(() => {
 		if (!invoke) {
-			// 开发模式：加载模拟数据
+			// Dev mode: load mock data
 			void connection.connect();
 			scripts.loadDevData();
 			triggers.loadDevData();
 			profiles.loadDevData();
 			screen.loadDevData();
-			logs.add('开发模式已启动', 'info');
+			logs.add('开发模式已启动', 'info'); // i18n-keep: GUI log text, asserted in app-shell.test.ts / layout-3.test.ts
 		} else {
-			// 生产模式：自动连接；失败则进入指数退避自动重连
+			// Production mode: connect automatically; on failure, enter exponential-backoff auto-reconnect
 			(async () => {
 				try {
 					await connection.connect($settings.ipcEndpoint);
-					logs.add('已自动连接到本地 runtime IPC', 'success');
+					logs.add('已自动连接到本地 runtime IPC', 'success'); // i18n-keep: GUI log text, asserted in app-invoke-2.test.ts
 				} catch (error: any) {
-					logs.add(`自动连接失败: ${error}`, 'warning');
+					logs.add(`自动连接失败: ${error}`, 'warning'); // i18n-keep: GUI log text, asserted in app-invoke*.test.ts
 					connection.scheduleReconnect();
 				}
 			})();
 		}
 	});
 
-	// 已连接时定时心跳：失败即标记断线并触发自动重连（store 内调度）
+	// Periodic heartbeat while connected: on failure mark disconnected and trigger auto-reconnect (scheduled inside the store)
 	$effect(() => {
 		if (!invoke) return;
 		const interval = window.setInterval(async () => {
 			if (!$connection.connected) return;
 			const status = await connection.refresh();
 			if (!status) {
-				logs.add(`与本地 runtime 的连接中断: ${$connection.ipc.message}`, 'warning');
+				logs.add(`与本地 runtime 的连接中断: ${$connection.ipc.message}`, 'warning'); // i18n-keep: GUI log text, asserted in app-invoke-2.test.ts / pages-misc-5.test.ts
 			}
 		}, 5000);
 		return () => window.clearInterval(interval);
 	});
 
-	// 仅在已连接时轮询 runtime 事件；断开时停止以避免无效请求
+	// Poll runtime events only while connected; stop when disconnected to avoid pointless requests
 	$effect(() => {
 		if (!invoke) return;
 		if ($connection.connected) {
@@ -120,8 +120,8 @@
 	<main class="main-content">
 		{#if $connection.paused}
 			<div class="pause-banner">
-				<span>⏸️ 所有功能已暂停</span>
-				<button class="btn btn-primary" onclick={() => connection.togglePause()}>恢复运行</button>
+				<span>⏸️ 所有功能已暂停</span><!-- i18n-keep -->
+				<button class="btn btn-primary" onclick={() => connection.togglePause()}>恢复运行</button><!-- i18n-keep -->
 			</div>
 		{/if}
 

@@ -19,7 +19,7 @@
 	--shadow-color: rgba(0, 0, 0, 0.32);
 }
 
-/* 亮色主题：通过 document.documentElement.dataset.theme = 'light' 切换 */
+/* Light theme: enabled by setting document.documentElement.dataset.theme = 'light' */
 :root[data-theme='light'] {
 	--bg-primary: #ffffff;
 	--bg-secondary: #f6f8fa;
@@ -78,9 +78,9 @@ textarea:disabled {
 	cursor: not-allowed;
 }
 
-/* 暗色主题：明亮 accent 填充按钮需深色文字才达 WCAG AA
-   （白字在 #3fb950 / #58a6ff 上仅约 2.5:1；深字 #101214 上为 5.6–7.4:1）。
-   与 .btn-warning 的深字浅底风格一致。仅在暗色生效，亮色主题白字本就合规。 */
+/* Dark theme: bright accent-filled buttons need dark text to meet WCAG AA
+   (white text on #3fb950 / #58a6ff is only ~2.5:1; dark #101214 text gives 5.6–7.4:1).
+   Consistent with .btn-warning's dark-on-light style. Dark theme only; white text already passes in light theme. */
 :root:not([data-theme='light']) .btn-primary,
 :root:not([data-theme='light']) .btn-success,
 :root:not([data-theme='light']) .btn-secondary,
@@ -88,13 +88,14 @@ textarea:disabled {
 	color: var(--bg-primary);
 }
 
-/* 暗色主题：蓝色/红色按钮 hover 填充变深（#1f6feb / #da3633），深色文字在此上仅约
-   4.05:1 / 4.07:1，跌破 AA；hover 时切回白字（#1f6feb 上 4.63:1、#da3633 上 4.61:1，
-   均达 AA）。绿色 hover（#2ea043 上深字约 5.57:1）合规，保持深字。
-   .btn-primary 的 hover 填充因页面而异（绿/蓝/红/中性），无法全局一刀切：
-   绿 hover 页保持深字；蓝/红 hover 页（macros、ScreenPickerModal、updates）与
-   hover 落入通用 .btn:hover 中性底的页面（screen、dashboard）在各自 scoped
-   样式内加 :global(:root:not([data-theme='light'])) .btn-primary:hover 白字规则。 */
+/* Dark theme: blue/red buttons darken on hover (#1f6feb / #da3633), where dark text is only ~
+   4.05:1 / 4.07:1, below AA; switch back to white text on hover (4.63:1 on #1f6feb, 4.61:1 on #da3633,
+   both meet AA). Green hover (~5.57:1 for dark text on #2ea043) is fine, so keep dark text.
+   .btn-primary hover fill varies by page (green/blue/red/neutral), so no global rule fits all:
+   pages with green hover keep dark text; blue/red hover pages (macros, ScreenPickerModal, updates) and
+   pages whose hover falls back to the generic .btn:hover neutral background (screen, dashboard) add a
+   white-text rule in their own scoped styles:
+   :global(:root:not([data-theme='light'])) .btn-primary:hover. */
 :root:not([data-theme='light']) .btn-secondary:hover,
 :root:not([data-theme='light']) .btn-danger:hover {
 	color: white;
@@ -135,7 +136,7 @@ svg {
 	background-clip: padding-box;
 }
 
-/* 用户偏好减少动态效果时，关闭所有过渡与动画（含组件级 <style> 内的 transition/animation）。 */
+/* When the user prefers reduced motion, disable all transitions and animations (including those in component-level <style> blocks). */
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,

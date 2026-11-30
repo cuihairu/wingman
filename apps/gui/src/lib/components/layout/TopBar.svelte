@@ -11,18 +11,18 @@
 
 	const statusText = $derived.by(() => {
 		switch ($connection.ipc.state) {
-			case 'connected': return '已连接';
-			case 'connecting': return '连接中...';
-			case 'reconnecting': return `重连中 (${$connection.ipc.attempts})`;
-			case 'error': return '连接错误';
-			default: return '未连接';
+			case 'connected': return '已连接'; // i18n-keep
+			case 'connecting': return '连接中...'; // i18n-keep
+			case 'reconnecting': return `重连中 (${$connection.ipc.attempts})`; // i18n-keep
+			case 'error': return '连接错误'; // i18n-keep
+			default: return '未连接'; // i18n-keep
 		}
 	});
 
 	const statusTooltip = $derived.by(() => {
 		const ipc = $connection.ipc;
-		const parts = [`端点: ${$connection.ipcEndpoint}`];
-		if (ipc.state === 'reconnecting') parts.push(`第 ${ipc.attempts} 次重连（指数退避）`);
+		const parts = [`端点: ${$connection.ipcEndpoint}`]; // i18n-keep
+		if (ipc.state === 'reconnecting') parts.push(`第 ${ipc.attempts} 次重连（指数退避）`); // i18n-keep
 		if (ipc.message) parts.push(ipc.message);
 		return parts.join('\n');
 	});
@@ -33,9 +33,9 @@
 		if (!canRetry) return;
 		try {
 			await connection.retryNow();
-			logs.add('已重新连接到本地 runtime IPC', 'success');
+			logs.add('已重新连接到本地 runtime IPC', 'success'); // i18n-keep
 		} catch (error: any) {
-			logs.add(`重连失败: ${error}`, 'error');
+			logs.add(`重连失败: ${error}`, 'error'); // i18n-keep
 		}
 	}
 
@@ -58,27 +58,27 @@
 	async function handleEmergencyStop() {
 		try {
 			const stopped = await connection.stopAll();
-			logs.add(`已急停脚本: ${stopped}`, 'warning');
+			logs.add(`已急停脚本: ${stopped}`, 'warning'); // i18n-keep
 		} catch (error: any) {
-			logs.add(`急停失败: ${error}`, 'error');
+			logs.add(`急停失败: ${error}`, 'error'); // i18n-keep
 		}
 	}
 
 	async function handleStartProfile() {
 		try {
 			const started = await connection.startActiveProfile();
-			logs.add(`已启动当前配置脚本: ${started}`, 'success');
+			logs.add(`已启动当前配置脚本: ${started}`, 'success'); // i18n-keep
 		} catch (error: any) {
-			logs.add(`启动当前配置失败: ${error}`, 'error');
+			logs.add(`启动当前配置失败: ${error}`, 'error'); // i18n-keep
 		}
 	}
 
 	async function handleStopProfile() {
 		try {
 			const stopped = await connection.stopActiveProfile();
-			logs.add(`已停止当前配置脚本: ${stopped}`, 'info');
+			logs.add(`已停止当前配置脚本: ${stopped}`, 'info'); // i18n-keep
 		} catch (error: any) {
-			logs.add(`停止当前配置失败: ${error}`, 'error');
+			logs.add(`停止当前配置失败: ${error}`, 'error'); // i18n-keep
 		}
 	}
 </script>
@@ -103,7 +103,7 @@
 		<span class="version-info" title={$connection.version}>{$connection.version}</span>
 		{#if $connection.remote}
 			<span class={'remote-status remote-' + $connection.remote.state} title={$connection.remote.message}>
-				{$connection.remote.state === 'connected' ? '远程在线' : $connection.remote.state === 'reconnecting' ? '远程重连' : $connection.remote.state === 'connecting' ? '远程连接中' : $connection.remote.state === 'error' ? '远程异常' : '远程离线'}
+				{$connection.remote.state === 'connected' ? '远程在线' : $connection.remote.state === 'reconnecting' ? '远程重连' : $connection.remote.state === 'connecting' ? '远程连接中' : $connection.remote.state === 'error' ? '远程异常' : '远程离线'}<!-- i18n-keep -->
 			</span>
 		{/if}
 		<div class="profile-selector">
@@ -112,7 +112,7 @@
 					<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
 					<circle cx="12" cy="7" r="4"></circle>
 				</svg>
-				<span>{$activeProfile?.name || '选择配置'}</span>
+				<span>{$activeProfile?.name || '选择配置'}</span><!-- i18n-keep -->
 				<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 					<polyline points="6 9 12 15 18 9"></polyline>
 				</svg>
@@ -120,7 +120,7 @@
 			{#if profileOpen}
 				<div class="profile-dropdown">
 					{#if $profiles.length === 0}
-						<div class="profile-empty">暂无配置</div>
+						<div class="profile-empty">暂无配置</div><!-- i18n-keep -->
 					{:else}
 						{#each $profiles as profile}
 							<button
@@ -139,7 +139,7 @@
 							<circle cx="12" cy="12" r="3"></circle>
 							<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
 						</svg>
-						管理配置...
+						管理配置...<!-- i18n-keep -->
 					</button>
 				</div>
 			{/if}
@@ -147,25 +147,25 @@
 	</div>
 	<div class="top-bar-right">
 		{#if $connection.connected}
-			<button class="btn btn-success top-action profile-control" onclick={handleStartProfile} title="启动当前配置">
+			<button class="btn btn-success top-action profile-control" onclick={handleStartProfile} title="启动当前配置"><!-- i18n-keep -->
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 					<polygon points="5 3 19 12 5 21 5 3"></polygon>
 				</svg>
-				<span class="action-text">启动配置</span>
+				<span class="action-text">启动配置</span><!-- i18n-keep -->
 			</button>
-			<button class="btn btn-secondary top-action profile-control" onclick={handleStopProfile} title="停止当前配置">
+			<button class="btn btn-secondary top-action profile-control" onclick={handleStopProfile} title="停止当前配置"><!-- i18n-keep -->
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 					<rect x="6" y="6" width="12" height="12"></rect>
 				</svg>
-				<span class="action-text">停止配置</span>
+				<span class="action-text">停止配置</span><!-- i18n-keep -->
 			</button>
-			<button class="btn btn-danger top-action emergency-control" onclick={handleEmergencyStop} title="急停">
+			<button class="btn btn-danger top-action emergency-control" onclick={handleEmergencyStop} title="急停"><!-- i18n-keep -->
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 					<rect x="6" y="6" width="12" height="12"></rect>
 				</svg>
-				<span class="action-text">急停</span>
+				<span class="action-text">急停</span><!-- i18n-keep -->
 			</button>
-			<button class="btn btn-warning top-action pause-control" onclick={() => connection.togglePause()} title={$connection.paused ? '恢复运行' : '暂停全部'}>
+			<button class="btn btn-warning top-action pause-control" onclick={() => connection.togglePause()} title={$connection.paused ? '恢复运行' : '暂停全部'}><!-- i18n-keep -->
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 					{#if $connection.paused}
 						<polygon points="5 3 19 12 5 21 5 3"></polygon>
@@ -174,10 +174,10 @@
 						<rect x="14" y="4" width="4" height="16"></rect>
 					{/if}
 				</svg>
-				<span class="action-text">{$connection.paused ? '恢复运行' : '暂停全部'}</span>
+				<span class="action-text">{$connection.paused ? '恢复运行' : '暂停全部'}</span><!-- i18n-keep -->
 			</button>
 		{/if}
-		<button class="btn btn-icon" aria-label="切换主题" title={$theme === 'dark' ? '切换到亮色' : '切换到暗色'} onclick={toggleTheme}>
+		<button class="btn btn-icon" aria-label="切换主题" title={$theme === 'dark' ? '切换到亮色' : '切换到暗色'} onclick={toggleTheme}><!-- i18n-keep -->
 			{#if $theme === 'dark'}
 				<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 					<circle cx="12" cy="12" r="5"></circle>
@@ -196,7 +196,7 @@
 				</svg>
 			{/if}
 		</button>
-		<button class="btn btn-icon" aria-label="刷新" title="刷新" onclick={handleRefresh}>
+		<button class="btn btn-icon" aria-label="刷新" title="刷新" onclick={handleRefresh}><!-- i18n-keep -->
 			<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 				<polyline points="23 4 23 10 17 10"></polyline>
 				<polyline points="1 20 1 14 7 14"></polyline>

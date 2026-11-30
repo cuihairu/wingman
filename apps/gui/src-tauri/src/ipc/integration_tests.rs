@@ -1,18 +1,21 @@
-//! GUI↔Runtime 本地 IPC 跨语言集成测试（Linux UDS）。
+//! Cross-language integration tests for GUI↔Runtime local IPC (Linux UDS).
 //!
-//! 每个用例 spawn 真 C++ runtime 子进程（`wingman-agent start --standalone`，
-//! 经 `XDG_RUNTIME_DIR` 指向临时目录注入 socket 路径），用真实 [`IpcClient`]
-//! 走 UDS 帧协议（u32 LE 长度 + JSON envelope）做端到端断言——补上全链路中
-//! Rust 客户端帧读写这一唯一无跨端覆盖的环节。
+//! Each case spawns a real C++ runtime subprocess (`wingman-agent start --standalone`,
+//! with the socket path injected via `XDG_RUNTIME_DIR` pointing to a temp directory), then uses
+//! a real [`IpcClient`] over the UDS framing protocol (u32 LE length + JSON envelope) for
+//! end-to-end assertions — covering the Rust client's frame read/write, the only part of the
+//! full chain without cross-language coverage.
 //!
-//! runtime 二进制缺失时打印 `SKIP:` 并跳过（CI Linux job 不构建 runtime，属预期；
-//! 本地先 `cmake --build build-runtime --target wingman-agent`，或设
-//! `WINGMAN_AGENT_BIN` 指向已构建产物）。
+//! If the runtime binary is missing, print `SKIP:` and skip (the CI Linux job does not build
+//! the runtime, which is expected; locally run
+//! `cmake --build build-runtime --target wingman-agent` first, or set
+//! `WINGMAN_AGENT_BIN` to the built artifact).
 //!
-//! 协议契约见 docs/protocols.md ① Local IPC；响应恒为
-//! `{"type":"response","id":<信封数字/payload内字符串>,"data":{...}}`：
-//! handler 返回不含 `success` 时 data = `{success:true, result:{...}}`，
-//! handler 自带 `success` 时无 `result` 键，未知方法为 `{success:false, error}`。
+//! Protocol contract: docs/protocols.md ① Local IPC; responses are always
+//! `{"type":"response","id":<envelope number/string from payload>,"data":{...}}`:
+//! when the handler result has no `success`, data = `{success:true, result:{...}}`;
+//! when the handler supplies `success` itself there is no `result` key; unknown methods
+//! yield `{success:false, error}`.
 
 use super::client::{IpcClient, IPC_QUICK_TIMEOUT};
 use serde_json::{json, Value};
@@ -22,14 +25,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// 等待 runtime socket 可连接的总预算（子进程启动 + bind/listen）。
+/// Total budget for waiting until the runtime socket is connectable (subprocess startup + bind/listen).
 const CONNECT_DEADLINE: Duration = Duration::from_secs(15);
-/// 轮询 events.drain 等待连接事件的窗口。
+/// Window for polling events.drain for the connection event.
 const EVENT_WAIT: Duration = Duration::from_secs(3);
-/// 连接重试 / 事件轮询间隔。
+/// Connection retry / event poll interval.
 const RETRY_INTERVAL: Duration = Duration::from_millis(200);
 
-/// 测试专用临时目录（stdlib 无 tempdir，手动管理生命周期，同 script_files.rs TempRoot）。
+/// Test-only temp directory (stdlib has no tempdir; lifecycle managed manually, same as TempRoot in script_files.rs).
 struct TempDir(PathBuf);
 
 impl TempDir {
@@ -52,22 +55,22 @@ impl TempDir {
 
 impl Drop for TempDir {
     fn drop(&mut self) {
-        // socket 文件随目录一并清理；runtime 启动本身也会 unlink 陈旧 socket
+        // The socket file is cleaned up with the directory; runtime startup also unlinks stale sockets
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
-/// 一个真 runtime 子进程 + 其专属临时目录与 socket 路径。
+/// A real runtime subprocess plus its own temp directory and socket path.
 struct RuntimeHandle {
     child: std::process::Child,
     socket_path: PathBuf,
     _temp: TempDir,
-    /// 子进程合并的 stdout+stderr，启动失败时用于诊断输出。
+    /// Merged stdout+stderr of the subprocess, used for diagnostics if startup fails.
     output: Arc<Mutex<String>>,
     reaped: bool,
 }
 
-/// 收集子进程输出到共享缓冲（spdlog 日志量小，逐块读取无死锁风险）。
+/// Collect subprocess output into a shared buffer (spdlog logs are small; reading chunk by chunk has no deadlock risk).
 fn spawn_output_drain<R: Read + Send + 'static>(mut reader: R, sink: Arc<Mutex<String>>) {
     std::thread::spawn(move || {
         let mut buf = [0u8; 4096];
@@ -92,14 +95,14 @@ impl RuntimeHandle {
                 return Some(p);
             }
         }
-        // 默认回退仓库根的 build-runtime 产物（src-tauri 上三级即仓库根）
+        // Default to the build-runtime artifact at the repo root (three levels up from src-tauri)
         let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../../build-runtime/apps/agent/wingman-agent");
         p.is_file().then_some(p)
     }
 
-    /// spawn `wingman-agent start --standalone`；XDG_RUNTIME_DIR 仅注入子进程，
-    /// 不改测试进程全局 env（Rust 客户端直接传 socket 绝对路径，不依赖 env）。
+    /// Spawn `wingman-agent start --standalone`; XDG_RUNTIME_DIR is injected into the child only,
+    /// without changing the test process's global env (the Rust client passes an absolute socket path and does not rely on env).
     fn spawn() -> Result<Self, String> {
         let binary = Self::resolve_binary().ok_or_else(|| {
             "runtime binary not found (build: cmake --build build-runtime \
@@ -138,9 +141,10 @@ impl RuntimeHandle {
         self.output.lock().map(|s| s.clone()).unwrap_or_default()
     }
 
-    /// 等待就绪并返回已连接客户端。就绪等待直接复用真实 IpcClient 的重试连接——
-    /// server 是单客户端（accept 后即关 listen fd），任何探测连接都会占掉唯一槽位
-    /// 触发断开-重听循环。二进制在但启动失败属被测对象问题，报错（fail）而非跳过。
+    /// Wait until ready and return a connected client. Readiness reuses the real IpcClient's retry-connect
+    /// logic — the server handles a single client (it closes the listen fd after accept), so any probe
+    /// connection would take the only slot and trigger a disconnect/re-listen cycle. A binary that exists
+    /// but fails to start is a problem in the code under test: fail, do not skip.
     async fn connect_client(&mut self) -> Result<IpcClient, String> {
         let deadline = Instant::now() + CONNECT_DEADLINE;
         let mut last_err = String::new();
@@ -169,7 +173,7 @@ impl RuntimeHandle {
         ))
     }
 
-    /// SIGKILL + 收尸（幂等）。不为此引 libc 发 SIGTERM；socket 文件由 TempDir 兜底。
+    /// SIGKILL + reap (idempotent). No libc SIGTERM just for this; the socket file is covered by TempDir.
     fn terminate(&mut self) {
         if self.reaped {
             return;
@@ -186,8 +190,8 @@ impl Drop for RuntimeHandle {
     }
 }
 
-/// 断言 dispatcher 响应 `data.success == true`，返回 `data` 对象
-/// （`result` 键可能缺失——handler 自带 success 的响应如 trigger.remove）。
+/// Assert that a dispatcher response has `data.success == true` and return the `data` object
+/// (`result` may be absent — handlers that supply `success` themselves, e.g. trigger.remove).
 fn expect_ok<'a>(payload: &'a Value, what: &str) -> &'a Value {
     let data = payload
         .get("data")
@@ -205,7 +209,7 @@ fn result_of<'a>(data: &'a Value, what: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("{what}: response missing result: {data}"))
 }
 
-/// 逐事件断言：method 匹配且 payload.state == "connected"。
+/// Per-event assertion: method matches and payload.state == "connected".
 fn is_client_connected_event(event: &Value) -> bool {
     event.get("method").and_then(Value::as_str) == Some("connection.ipc_client")
         && event
@@ -216,7 +220,7 @@ fn is_client_connected_event(event: &Value) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// 用例：每个测试独立子进程 + 独立临时目录（单客户端约束下互不干扰，可并行）。
+// Test cases: each test gets its own subprocess and temp dir (independent under the single-client constraint, so they can run in parallel).
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -245,7 +249,7 @@ async fn status_roundtrip_reports_runtime_fields() {
         .and_then(Value::as_str)
         .is_some_and(|v| !v.is_empty()));
     assert!(result.get("uptime").is_some());
-    // --standalone 强制关闭远程链路
+    // --standalone forces the remote link off
     assert_eq!(
         result.get("remoteConnected").and_then(Value::as_bool),
         Some(false)
@@ -254,7 +258,7 @@ async fn status_roundtrip_reports_runtime_fields() {
         result.get("remoteState").and_then(Value::as_str),
         Some("disabled")
     );
-    // 本测试客户端已连接（runtime 视角的诊断标志）
+    // This test's client is connected (diagnostic flag from the runtime's perspective)
     assert_eq!(
         result.get("ipcClientConnected").and_then(Value::as_bool),
         Some(true)
@@ -274,8 +278,8 @@ async fn connection_event_reachable_via_events_drain() {
     };
     let mut client = rt.connect_client().await.expect("connect to runtime");
 
-    // connection.ipc_client 在 listen 成功后即刻入队，早于 accept；
-    // poll-drain 兜底时序窗口，不做首 drain 硬断言。
+    // connection.ipc_client is queued as soon as listen succeeds, before accept;
+    // poll-drain covers the timing window, with no hard assertion on the first drain.
     let deadline = Instant::now() + EVENT_WAIT;
     let mut drained: Vec<Value> = Vec::new();
     let found = loop {
@@ -304,7 +308,7 @@ async fn connection_event_reachable_via_events_drain() {
         "expected connection.ipc_client connected event, drained: {drained:?}"
     );
 
-    // drain 清空缓冲：随后 remaining 归零、二次 drain 无事件、dropped 计数在场
+    // The drain clears the buffer: remaining then goes to zero, a second drain has no events, and the dropped count is present
     let payload = client
         .send_with_timeout("events.drain", json!({}), IPC_QUICK_TIMEOUT)
         .await
@@ -352,7 +356,7 @@ async fn unknown_method_returns_error_envelope() {
         error.contains("Unknown method: definitely.not.a.method"),
         "unexpected error text: {error}"
     );
-    // 错误响应不破坏链路：客户端仍在线且后续请求正常
+    // Error responses do not break the link: the client stays connected and later requests work
     assert!(client.connected);
     let payload = client
         .send("system.getStatus", json!({}))
@@ -379,7 +383,7 @@ async fn trigger_add_list_remove_roundtrip() {
     };
     let mut client = rt.connect_client().await.expect("connect to runtime");
 
-    // TimeElapsed 条件 + Log 动作：零平台依赖（无 Lua / 无 X 也可走通）
+    // TimeElapsed condition + Log action: zero platform dependencies (works without Lua or X)
     let config = json!({
         "name": "ipc-e2e-trigger",
         "condition": { "type": "TimeElapsed", "interval": 60000 },
@@ -414,7 +418,7 @@ async fn trigger_add_list_remove_roundtrip() {
         Some("ipc-e2e-trigger")
     );
 
-    // trigger.remove 的 handler 自带 success：响应无 result 键
+    // trigger.remove's handler supplies `success` itself: the response has no result key
     let payload = client
         .send("trigger.remove", json!({ "id": added_id }))
         .await
@@ -461,7 +465,7 @@ async fn runtime_death_breaks_subsequent_requests() {
         .expect("getStatus before kill");
     expect_ok(&payload, "getStatus before kill");
 
-    // 杀掉 runtime：后续请求写侧 EPIPE / 读侧 EOF（Rust std 忽略 SIGPIPE，不会崩测试进程）
+    // Kill the runtime: later requests get EPIPE on write / EOF on read (Rust std ignores SIGPIPE, so the test process won't crash)
     rt.terminate();
 
     let outcome = client.send("system.getStatus", json!({})).await;

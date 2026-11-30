@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use serde_json::json;
 
-/// 开始录制宏（runtime 装低层钩子 + 启动消息泵线程捕获输入事件）。
+/// Start macro recording (runtime installs low-level hooks and starts a message pump thread to capture input events).
 #[tauri::command]
 pub async fn macro_record(state: tauri::State<'_, AppState>) -> Result<serde_json::Value, String> {
 	let mut client = state.ipc_client.lock().await;
@@ -9,7 +9,7 @@ pub async fn macro_record(state: tauri::State<'_, AppState>) -> Result<serde_jso
 	Ok(resp["data"]["result"].clone())
 }
 
-/// 停止录制，返回捕获到的事件数。
+/// Stop recording and return the number of captured events.
 #[tauri::command]
 pub async fn macro_stop(state: tauri::State<'_, AppState>) -> Result<serde_json::Value, String> {
 	let mut client = state.ipc_client.lock().await;
@@ -17,7 +17,7 @@ pub async fn macro_stop(state: tauri::State<'_, AppState>) -> Result<serde_json:
 	Ok(resp["data"]["result"].clone())
 }
 
-/// 回放宏。speed=100 原速；repeat 重复次数。同步执行（含事件间 sleep）。
+/// Play back a macro. speed=100 means normal speed; repeat is the repeat count. Runs synchronously (including sleeps between events).
 #[tauri::command]
 pub async fn macro_play(
 	state: tauri::State<'_, AppState>,
@@ -31,7 +31,7 @@ pub async fn macro_play(
 	Ok(resp["data"]["result"].clone())
 }
 
-/// 查询录制状态：{ recording, paused, eventCount }。
+/// Query recording state: { recording, paused, eventCount }.
 #[tauri::command]
 pub async fn macro_status(state: tauri::State<'_, AppState>) -> Result<serde_json::Value, String> {
 	let mut client = state.ipc_client.lock().await;
@@ -39,7 +39,7 @@ pub async fn macro_status(state: tauri::State<'_, AppState>) -> Result<serde_jso
 	Ok(resp["data"]["result"].clone())
 }
 
-/// 保存当前录制为 JSON 文件。
+/// Save the current recording to a JSON file.
 #[tauri::command]
 pub async fn macro_save(state: tauri::State<'_, AppState>, path: String) -> Result<serde_json::Value, String> {
 	let mut client = state.ipc_client.lock().await;
@@ -47,7 +47,7 @@ pub async fn macro_save(state: tauri::State<'_, AppState>, path: String) -> Resu
 	Ok(resp["data"]["result"].clone())
 }
 
-/// 从 JSON 文件载入宏。
+/// Load a macro from a JSON file.
 #[tauri::command]
 pub async fn macro_load(state: tauri::State<'_, AppState>, path: String) -> Result<serde_json::Value, String> {
 	let mut client = state.ipc_client.lock().await;
@@ -55,7 +55,7 @@ pub async fn macro_load(state: tauri::State<'_, AppState>, path: String) -> Resu
 	Ok(resp["data"]["result"].clone())
 }
 
-/// 清空当前录制。
+/// Clear the current recording.
 #[tauri::command]
 pub async fn macro_clear(state: tauri::State<'_, AppState>) -> Result<serde_json::Value, String> {
 	let mut client = state.ipc_client.lock().await;

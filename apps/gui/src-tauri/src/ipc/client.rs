@@ -12,8 +12,8 @@ const MAX_RESPONSE_SIZE: usize = 10 * 1024 * 1024;
 /// IPC read/write timeout (30 seconds) for regular commands.
 const IPC_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// 轻量命令（system.getStatus / events.drain）超时：显著缩短挂起连接的
-/// 断线检测延迟（心跳最坏等待从 ~30s 降至 ~5s）。
+/// Timeout for lightweight commands (system.getStatus / events.drain): significantly reduces
+/// disconnect detection latency for hung connections (worst-case heartbeat wait from ~30s to ~5s).
 pub const IPC_QUICK_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[cfg(windows)]
@@ -90,7 +90,7 @@ impl IpcClient {
         self.send_with_timeout(method, params, IPC_TIMEOUT).await
     }
 
-    /// send_with_timeout 以指定超时执行一次请求；轻量命令可用 IPC_QUICK_TIMEOUT。
+    /// send_with_timeout performs one request with the given timeout; lightweight commands can use IPC_QUICK_TIMEOUT.
     pub async fn send_with_timeout(
         &mut self,
         method: &str,

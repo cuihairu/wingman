@@ -9,14 +9,14 @@ export interface LogEntry {
 	time: string;
 	message: string;
 	type: LogLevel;
-	/** 日志来源：GUI 本地操作 / runtime 事件流 */
+	/** Log source: local GUI actions / runtime event stream */
 	source: LogSource;
 }
 
-/// 缓冲区上限，防止运行时日志高频下发时无限增长。
+/// Buffer cap to prevent unbounded growth when runtime logs arrive at high frequency.
 const MAX_LOG_ENTRIES = 1000;
 
-/// 级别权重（用于按 settings.logLevel 过滤 runtime 日志）
+/// Level weights (used to filter runtime logs by settings.logLevel)
 const LEVEL_WEIGHT: Record<LogLevel, number> = {
 	debug: 0,
 	info: 1,
@@ -34,7 +34,7 @@ const SETTINGS_LEVEL: Record<string, LogLevel> = {
 
 function createLogsStore() {
 	const store = writable<LogEntry[]>([]);
-	/// runtime 有界缓冲累计丢弃的事件数（EventBuffer 溢出时递增）
+	/// Cumulative count of events dropped by the runtime's bounded buffer (increments on EventBuffer overflow)
 	let droppedCount = 0;
 	const dropped = writable(0);
 
@@ -60,7 +60,7 @@ function createLogsStore() {
 		});
 	}
 
-	/// runtime 日志是否达到 GUI 设定的显示级别
+	/// Whether a runtime log meets the display level configured in the GUI
 	function passesLevelFilter(level: LogLevel): boolean {
 		const configured = SETTINGS_LEVEL[get(settings).logLevel] ?? 'info';
 		return LEVEL_WEIGHT[level] >= LEVEL_WEIGHT[configured];
@@ -72,13 +72,13 @@ function createLogsStore() {
 		add(message: string, type: LogLevel = 'info') {
 			append({ time: getCurrentTime(), message, type, source: 'gui' });
 		},
-		/// 接收 runtime 推送的日志事件（来自 events.drain）。
-		/// 低于 settings.logLevel 的条目在入口处丢弃。
+		/// Receive log events pushed by the runtime (from events.drain).
+		/// Entries below settings.logLevel are dropped at the entry point.
 		addRuntime(message: string, type: LogLevel = 'info', ts?: number) {
 			if (!passesLevelFilter(type)) return;
 			append({ time: formatTimestamp(ts), message, type, source: 'runtime' });
 		},
-		/// runtime EventBuffer 溢出丢弃计数（累计值，只增不减）
+		/// Runtime EventBuffer overflow drop count (cumulative, only ever increases)
 		notifyDropped(total: number) {
 			if (typeof total === 'number' && total > droppedCount) {
 				droppedCount = total;

@@ -99,7 +99,7 @@ function createScreenStore() {
 				});
 				return screenshot as Screenshot;
 			} catch (error: any) {
-				const message = String(error?.message || error || '截图失败');
+				const message = String(error?.message || error || '截图失败'); // i18n-keep: GUI error message, asserted in stores-misc-4.test.ts
 				store.update(state => ({ ...state, loading: false, error: message }));
 				return null;
 			}
@@ -109,7 +109,7 @@ function createScreenStore() {
 				store.update(state => ({
 					...state,
 					monitors: [],
-					monitorsError: 'runtime 未连接，仅显示开发预览',
+					monitorsError: 'runtime 未连接，仅显示开发预览', // i18n-keep: GUI error message, asserted in screen-page.test.ts
 				}));
 				return [];
 			}
@@ -118,7 +118,7 @@ function createScreenStore() {
 				store.update(state => ({ ...state, monitors, monitorsError: '' }));
 				return monitors;
 			} catch (error: any) {
-				const message = String(error?.message || error || '无法枚举显示器');
+				const message = String(error?.message || error || '无法枚举显示器'); // i18n-keep: GUI error message, asserted in stores-misc-4.test.ts
 				store.update(state => ({ ...state, monitors: [], monitorsError: message }));
 				return [];
 			}

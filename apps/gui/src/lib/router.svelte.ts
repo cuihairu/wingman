@@ -1,7 +1,7 @@
 import { writable, derived } from 'svelte/store';
 
-/// 归一化 hash：`#/scripts` 与 `#scripts` 等价（外部链接/刷新常用带斜杠形式），
-/// 否则 pageMap 查不到匹配页面，内容区渲染为空白。
+/// Normalize the hash: `#/scripts` and `#scripts` are equivalent (external links/refreshes often use the slashed form);
+/// otherwise pageMap finds no matching page and the content area renders blank.
 function normalize(raw: string): string {
 	return raw.replace(/^\/+/, '').trim() || 'dashboard';
 }

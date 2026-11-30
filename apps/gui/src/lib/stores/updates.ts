@@ -1,15 +1,16 @@
 import { writable } from 'svelte/store';
 import { logs } from './logs';
 
-/// 自动更新状态与操作（封装 Tauri 命令 → runtime update RPC）。
+/// Auto-update state and actions (wraps Tauri commands → runtime update RPC).
 ///
-/// 状态两个来源：
-/// 1. 进入页面时 refresh()（get_update_status，读 poller 当前状态）；
-/// 2. runtime 周期轮询 / 手动触发落地后经 events.drain 推来的
-///    update.status_changed 事件 → applyStatus()（payload 即完整 UpdateStatus）。
+/// Two sources of state:
+/// 1. refresh() on page entry (get_update_status, reads the poller's current state);
+/// 2. update.status_changed events pushed via events.drain after a periodic runtime poll or
+///    a manual trigger completes → applyStatus() (payload is the full UpdateStatus).
 ///
-/// update.check / update.download 都是异步触发：真正执行在 runtime 的 worker
-/// 线程上，结果稍后经事件回投，本 store 不轮询等待。
+/// update.check / update.download are asynchronous triggers: the actual work runs on the
+/// runtime's worker thread, and the result is sent back later via an event; this store
+/// does not poll to wait for it.
 
 export interface UpdateManifest {
 	version: string;
@@ -51,7 +52,7 @@ function defaultStatus(): UpdateStatus {
 	};
 }
 
-/// 浅合并事件/接口回传的状态；null 或非对象载荷忽略。
+/// Shallow-merge state from events/API responses; ignore null or non-object payloads.
 function merge(payload: unknown): UpdateStatus | null {
 	if (payload === null || typeof payload !== 'object') return null;
 	return { ...defaultStatus(), ...(payload as Partial<UpdateStatus>) };
@@ -61,7 +62,7 @@ function createUpdatesStore() {
 	const invoke = (window as any).__TAURI_INVOKE__;
 	const store = writable<UpdateStatus>(defaultStatus());
 
-	// 最近一次快照，用于事件回投时判断「状态是否切换」以避免刷屏日志
+	// Latest snapshot, used to detect "state transitions" when events arrive, so log output is not flooded
 	let cached: UpdateStatus = defaultStatus();
 	store.subscribe(v => { cached = v; });
 	const storeValue = () => cached;
@@ -74,18 +75,18 @@ function createUpdatesStore() {
 		} catch { /* ignore */ }
 	};
 
-	/** runtime → GUI 事件流（update.status_changed）回投：payload 即 UpdateStatus */
+	/** Callback for the runtime → GUI event stream (update.status_changed): payload is the UpdateStatus */
 	const applyStatus = (payload: unknown) => {
 		const merged = merge(payload);
 		if (!merged) return;
-		// 仅在状态切换的关键点上打日志，避免轮询周期的重复事件刷屏
+		// Log only at key state transitions, to avoid flooding from repeated polling-cycle events
 		const prev = storeValue();
 		if (merged.available && !prev.available) {
-			logs.add(`发现新版本 ${merged.candidate.version}`, 'success');
+			logs.add(`发现新版本 ${merged.candidate.version}`, 'success'); // i18n-keep
 		} else if (merged.downloading && !prev.downloading) {
-			logs.add(`正在下载更新 ${merged.candidate.version}`, 'info');
+			logs.add(`正在下载更新 ${merged.candidate.version}`, 'info'); // i18n-keep
 		} else if (merged.downloaded && !prev.downloaded) {
-			logs.add(`更新已就绪: ${merged.downloadPath}`, 'success');
+			logs.add(`更新已就绪: ${merged.downloadPath}`, 'success'); // i18n-keep
 		} else if (merged.lastError && merged.lastError !== prev.lastError) {
 			logs.add(merged.lastError, 'error');
 		}
@@ -99,21 +100,21 @@ function createUpdatesStore() {
 		async check() {
 			if (!invoke) return;
 			try {
-				logs.add('正在检查更新…', 'info');
+				logs.add('正在检查更新…', 'info'); // i18n-keep
 				const result = (await invoke('check_update')) as { status?: UpdateStatus } | null;
 				if (result?.status) store.set(merge(result.status) ?? defaultStatus());
 			} catch (e: any) {
-				logs.add(`检查更新失败: ${e}`, 'error');
+				logs.add(`检查更新失败: ${e}`, 'error'); // i18n-keep
 			}
 		},
 		async download() {
 			if (!invoke) return;
 			try {
-				logs.add(`开始下载更新 ${storeValue().candidate.version}`, 'info');
+				logs.add(`开始下载更新 ${storeValue().candidate.version}`, 'info'); // i18n-keep
 				const result = (await invoke('download_update')) as { status?: UpdateStatus } | null;
 				if (result?.status) store.set(merge(result.status) ?? defaultStatus());
 			} catch (e: any) {
-				logs.add(`下载更新失败: ${e}`, 'error');
+				logs.add(`下载更新失败: ${e}`, 'error'); // i18n-keep
 			}
 		},
 	};

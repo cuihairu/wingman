@@ -1,8 +1,8 @@
 use crate::state::AppState;
 use serde_json::{json, Value};
 
-/// trigger.list 返回完整的触发器配置（condition/actions 等），
-/// 透传 runtime JSON 以便 GUI 编辑器还原全部字段。
+/// trigger.list returns the full trigger configuration (condition/actions etc.);
+/// the runtime JSON is passed through so the GUI editor can restore every field.
 #[tauri::command]
 pub async fn get_triggers(state: tauri::State<'_, AppState>) -> Result<Vec<Value>, String> {
     let mut client = state.ipc_client.lock().await;

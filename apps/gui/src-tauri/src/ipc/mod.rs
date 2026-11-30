@@ -1,5 +1,5 @@
 pub mod client;
 
-/// GUI↔Runtime 本地 IPC 跨语言集成测试（spawn 真 C++ runtime 子进程，POSIX 专属）。
+/// Cross-language integration tests for GUI↔Runtime local IPC (spawn a real C++ runtime subprocess, POSIX only).
 #[cfg(all(test, unix))]
 mod integration_tests;

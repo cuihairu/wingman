@@ -8,10 +8,10 @@ export interface ScriptInfo {
 	path: string;
 	size: number;
 	is_running: boolean;
-	/** runtime 脚本状态（is_running 由此派生） */
+	/** Runtime script state (is_running is derived from this) */
 	state: ScriptState;
 	error: string;
-	/** 最近一次加载时间（epoch 毫秒） */
+	/** Timestamp of the most recent load (epoch milliseconds) */
 	loaded_at: number;
 }
 
@@ -35,7 +35,7 @@ function createScriptsStore() {
 	const store = writable<ScriptInfo[]>([]);
 	const invoke = (window as any).__TAURI_INVOKE__;
 
-	/// dev 模式下按状态切换的本地模拟
+	/// Local state transitions simulated in dev mode
 	function devSetState(id: string, state: ScriptState) {
 		store.update(items => items.map(script => (
 			script.id === id
@@ -104,8 +104,8 @@ function createScriptsStore() {
 			await invoke('unload_script', { scriptId });
 			await this.load();
 		},
-		/// 由 runtime script.state_changed 事件驱动：低延迟更新单脚本状态。
-		/// 匹配 id 失败时（事件先于列表加载）忽略，下次 load 对齐。
+		/// Driven by the runtime script.state_changed event: low-latency update of a single script state.
+		/// If no id matches (event arrives before the list is loaded), ignore it; the next load will reconcile.
 		applyState(id: string, state: string, error?: string) {
 			const normalized = String(state || '').toLowerCase() as ScriptState;
 			const known: ScriptState[] = ['loaded', 'running', 'paused', 'stopped', 'error'];

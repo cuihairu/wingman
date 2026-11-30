@@ -149,8 +149,8 @@ fn load_active_hotkeys() -> ProfileHotkeys {
         return default_hotkeys();
     }
 
-    // 复用 profiles 模块的 fail-closed 校验：active_profile.txt 若被篡改，
-    // 直接回落默认热键而非尝试越界读取。
+    // Reuse the profiles module's fail-closed validation: if active_profile.txt was tampered with,
+    // fall back to default hotkeys instead of attempting an out-of-bounds read.
     let Ok(profile_path) = crate::commands::profiles::profile_path(&active_id) else {
         return default_hotkeys();
     };

@@ -114,7 +114,7 @@ function createProfilesStore() {
 		},
 		async create(name: string) {
 			if (!invoke) {
-				/// 同毫秒连续创建时 Date.now() 会撞 id，追加随机段保证唯一
+				/// Rapid successive creations in the same millisecond collide on Date.now(); append a random suffix to keep it unique
 				const id = `profile_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 				const profile = withDefaultHotkeys({
 					id,
@@ -196,9 +196,9 @@ function createProfilesStore() {
 			store.set([
 				{
 					id: 'default',
-					name: '默认配置',
+					name: '默认配置', // i18n-keep: GUI-facing dev mock data, asserted in settings-page*.test.ts
 					version: '1.0',
-					description: '默认游戏配置',
+					description: '默认游戏配置', // i18n-keep: GUI-facing dev mock data
 					window: { title: '', className: '', processName: '', exactMatch: false, fullscreen: false },
 					colors: [],
 					images: [],
@@ -214,9 +214,9 @@ function createProfilesStore() {
 				},
 				{
 					id: 'game1',
-					name: '游戏配置 1',
+					name: '游戏配置 1', // i18n-keep: GUI-facing dev mock data, asserted in settings-page*.test.ts / layout.test.ts
 					version: '1.0',
-					description: '示例游戏配置',
+					description: '示例游戏配置', // i18n-keep: GUI-facing dev mock data
 					window: { title: 'MyGame', className: '', processName: 'mygame.exe', exactMatch: false, fullscreen: true },
 					colors: [{ name: 'HP', r: 255, g: 0, b: 0, tolerance: 10 }],
 					images: [],

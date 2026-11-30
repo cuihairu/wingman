@@ -1,13 +1,13 @@
 import { writable } from 'svelte/store';
 
-/// 脚本文件条目（与 Rust commands/script_files.rs 的 ScriptFileEntry 对齐）
+/// Script file entry (aligned with ScriptFileEntry in Rust commands/script_files.rs)
 export interface ScriptFileEntry {
-	/** 相对脚本根目录的路径（正斜杠） */
+	/** Path relative to the scripts root (forward slashes) */
 	path: string;
 	name: string;
 	is_dir: boolean;
 	size: number;
-	/** 最近修改时间（epoch 毫秒） */
+	/** Last modification time (epoch milliseconds) */
 	modified: number;
 }
 
@@ -25,7 +25,7 @@ export interface ScriptFileContent {
 
 export interface ScriptsRootInfo {
 	root: string;
-	/** setting（UI 持久化）/ env / default */
+	/** setting (persisted in the UI) / env / default */
 	source: string;
 }
 
@@ -54,8 +54,8 @@ function createScriptFilesStore() {
 	const loading = writable(false);
 	const invoke = (window as any).__TAURI_INVOKE__;
 
-	/// dev（浏览器）模式的演示条目：保证无 Tauri 时页面仍可预览交互。
-	/// root 不在这里覆盖——root 归 loadRoot/setRoot 管理，load 只刷条目。
+	/// Demo entries for dev (browser) mode: keep the page interactive even without Tauri.
+	/// The root is not overridden here — root is managed by loadRoot/setRoot; load only refreshes entries.
 	function devData() {
 		entries.set([
 			{ path: 'config', name: 'config', is_dir: true, size: 0, modified: Date.now() - 86_400_000 },
@@ -68,7 +68,7 @@ function createScriptFilesStore() {
 		loading.set(false);
 	}
 
-	/// dev 模式本地 upsert 条目（无真实文件系统）
+	/// Local upsert of an entry in dev mode (no real filesystem)
 	function devUpsert(path: string) {
 		entries.update(items => {
 			if (items.some(item => item.path === path)) return items;
@@ -77,7 +77,7 @@ function createScriptFilesStore() {
 		});
 	}
 
-	/// 当前 root 值（同步读取快照）
+	/// Current root value (synchronous snapshot read)
 	function currentRoot(): string {
 		let value = '';
 		root.subscribe(r => { value = r.root; })();
@@ -85,7 +85,7 @@ function createScriptFilesStore() {
 	}
 
 	return {
-		/// 各分片订阅函数（复合形态）：scriptFiles.subscribe.entries / root / selected / loading / truncated
+		/// Per-slice subscribe functions (composite shape): scriptFiles.subscribe.entries / root / selected / loading / truncated
 		subscribe: {
 			entries: entries.subscribe,
 			truncated: truncated.subscribe,
@@ -93,7 +93,7 @@ function createScriptFilesStore() {
 			selected: selected.subscribe,
 			loading: loading.subscribe,
 		},
-		/** 测试/开发直接注入条目 */
+		/** Directly inject entries (for tests/dev) */
 		set(list: ScriptFileEntry[], isTruncated = false) {
 			entries.set(list.map(normalizeEntry));
 			truncated.set(isTruncated);
@@ -102,7 +102,7 @@ function createScriptFilesStore() {
 			selected.set(path);
 		},
 		currentRoot,
-		/// 刷新脚本根目录信息；dev 模式填演示根目录
+		/// Refresh the scripts root info; in dev mode, fill in a demo root
 		async loadRoot() {
 			if (!invoke) {
 				if (!currentRoot()) {
@@ -115,7 +115,7 @@ function createScriptFilesStore() {
 				root.set(normalizeRoot(info));
 			} catch { /* ignore */ }
 		},
-		/// 修改脚本根目录（传空恢复默认），随后重载列表并清空选中
+		/// Change the scripts root (pass empty to restore the default), then reload the list and clear the selection
 		async setRoot(path: string) {
 			if (!invoke) {
 				root.set({ root: path || '/dev/demo/scripts-root', source: path ? 'setting' : 'default' });
@@ -128,7 +128,7 @@ function createScriptFilesStore() {
 			selected.set(null);
 			await this.load();
 		},
-		/// 列出脚本文件（递归）；dev 模式填演示数据
+		/// List script files (recursive); in dev mode, fill in demo data
 		async load(subDir?: string) {
 			if (!invoke) {
 				devData();
@@ -148,17 +148,17 @@ function createScriptFilesStore() {
 				let items: ScriptFileEntry[] = [];
 				entries.subscribe(state => { items = state; })();
 				const match = items.find(item => item.path === path);
-				if (!match || match.is_dir) throw new Error('文件不存在');
+				if (!match || match.is_dir) throw new Error('文件不存在'); // i18n-keep
 				return {
 					path,
-					content: `-- dev 预览: ${path}\n${match.name} (${match.size} B)\n`,
+					content: `-- dev 预览: ${path}\n${match.name} (${match.size} B)\n`, // i18n-keep
 					size: match.size,
 					modified: match.modified,
 				};
 			}
 			return (await invoke('read_script_file', { path })) as ScriptFileContent;
 		},
-		/// 新建空文件
+		/// Create an empty file
 		async create(path: string) {
 			if (!invoke) {
 				devUpsert(path);
@@ -175,13 +175,13 @@ function createScriptFilesStore() {
 			await invoke('write_script_file', { path, content });
 			await this.load();
 		},
-		/// 删除后联动：删除的是选中项则清空选中
+		/// After deletion: clear the selection if the deleted path was selected
 		async remove(path: string) {
 			await invoke('delete_script_file', { path });
 			selected.update(current => (current === path ? null : current));
 			await this.load();
 		},
-		/// dev 模式本地删除（无 Tauri 时供页面冒烟），invoke 模式委托 remove
+		/// Local delete for dev mode (page smoke test without Tauri); invoke path delegates to remove
 		async removeDev(path: string) {
 			if (!invoke) {
 				entries.update(items => items.filter(item => item.path !== path));

@@ -4,17 +4,17 @@
 	import { logs } from '$lib/stores/logs';
 
 	const navItems = [
-		{ id: 'dashboard', label: '仪表板', icon: 'dashboard' },
-		{ id: 'scripts', label: '脚本管理', icon: 'scripts' },
-		{ id: 'screen', label: '屏幕预览', icon: 'screen' },
-		{ id: 'logs', label: '日志', icon: 'logs' },
-		{ id: 'triggers', label: '触发器', icon: 'triggers' },
-		{ id: 'macros', label: '宏录制', icon: 'macros' },
-		{ id: 'updates', label: '更新', icon: 'updates' },
-		{ id: 'settings', label: '设置', icon: 'settings' },
+		{ id: 'dashboard', label: '仪表板', icon: 'dashboard' }, // i18n-keep
+		{ id: 'scripts', label: '脚本管理', icon: 'scripts' }, // i18n-keep
+		{ id: 'screen', label: '屏幕预览', icon: 'screen' }, // i18n-keep
+		{ id: 'logs', label: '日志', icon: 'logs' }, // i18n-keep
+		{ id: 'triggers', label: '触发器', icon: 'triggers' }, // i18n-keep
+		{ id: 'macros', label: '宏录制', icon: 'macros' }, // i18n-keep
+		{ id: 'updates', label: '更新', icon: 'updates' }, // i18n-keep
+		{ id: 'settings', label: '设置', icon: 'settings' }, // i18n-keep
 	];
 
-	// 导航图标（静态 SVG 字符串，按键分发；navItems 的 icon 恒为合法 key）
+	// Nav icons (static SVG strings, dispatched by key; navItems' icon is always a valid key)
 	const NAV_ICONS: Record<string, string> = {
 		dashboard: `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>`,
 		scripts: `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>`,
@@ -28,13 +28,13 @@
 
 	async function minimizeToTray() {
 		if (!(window as any).__TAURI_INVOKE__) {
-			logs.add('开发模式下无法最小化到托盘', 'info');
+			logs.add('开发模式下无法最小化到托盘', 'info'); // i18n-keep
 			return;
 		}
 		try {
 			await getCurrentWindow().hide();
 		} catch (error: any) {
-			logs.add(`最小化到托盘失败: ${error}`, 'error');
+			logs.add(`最小化到托盘失败: ${error}`, 'error'); // i18n-keep
 		}
 	}
 </script>
@@ -62,13 +62,13 @@
 		{/each}
 	</nav>
 	<div class="sidebar-footer">
-		<button class="nav-item tray-action" onclick={minimizeToTray} title="最小化到托盘">
+		<button class="nav-item tray-action" onclick={minimizeToTray} title="最小化到托盘"><!-- i18n-keep -->
 			<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 				<path d="M5 20h14"></path>
 				<path d="M12 4v10"></path>
 				<path d="m7 9 5 5 5-5"></path>
 			</svg>
-			<span>最小化到托盘</span>
+			<span>最小化到托盘</span><!-- i18n-keep -->
 		</button>
 	</div>
 </aside>
@@ -164,8 +164,9 @@
 		box-shadow: inset 3px 0 0 var(--accent-blue);
 	}
 
-	/* 必须用 :global：nav 图标经 {@html} 注入，Svelte 作用域类名不会附加到
-	   {@html} 内容上，scoped .icon 规则匹配不到注入的 SVG，会按默认尺寸放大撑破侧栏。 */
+	/* Must use :global: nav icons are injected via {@html}, and Svelte scoped class names are not
+	   attached to {@html} content, so a scoped .icon rule would not match the injected SVG and it
+	   would blow out the sidebar at its default size. */
 	:global(.icon) {
 		width: 18px;
 		height: 18px;

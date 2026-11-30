@@ -4,7 +4,7 @@ use crate::state::AppState;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
-/// 读当前更新状态（update.status）。轻量状态查询，短超时。
+/// Read the current update status (update.status). Lightweight status query with a short timeout.
 #[tauri::command]
 pub async fn get_update_status(
     state: tauri::State<'_, AppState>,
@@ -16,8 +16,8 @@ pub async fn get_update_status(
     deserialize(&response, "update.status")
 }
 
-/// 触发一次即时更新检查（update.check）。真正执行在 runtime worker 线程，
-/// 结果稍后经 update.status_changed 事件回投。
+/// Trigger an immediate update check (update.check). Actual execution happens on the runtime worker thread,
+/// and the result is posted back later via the update.status_changed event.
 #[tauri::command]
 pub async fn check_update(
     state: tauri::State<'_, AppState>,
@@ -29,7 +29,7 @@ pub async fn check_update(
     deserialize(&response, "update.check")
 }
 
-/// 触发下载当前候选（update.download），下载完成后经事件回投下载路径。
+/// Trigger download of the current candidate (update.download); once complete, the download path is posted back via an event.
 #[tauri::command]
 pub async fn download_update(
     state: tauri::State<'_, AppState>,

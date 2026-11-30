@@ -6,27 +6,27 @@
 	const t = $derived($updates.lastCheckMs ? ($updates.lastCheckMs / 1000) : 0);
 
 	let pillText = $derived.by(() => {
-		if (!$connection.connected) return 'runtime IPC 未连接';
-		if (!$updates.enabled) return '更新检测未启用';
-		if ($updates.downloading) return '正在下载更新';
-		if ($updates.downloaded) return '更新已就绪';
-		if ($updates.available) return '发现新版本';
-		return '已是最新版本';
+		if (!$connection.connected) return 'runtime IPC 未连接'; // i18n-keep
+		if (!$updates.enabled) return '更新检测未启用'; // i18n-keep
+		if ($updates.downloading) return '正在下载更新'; // i18n-keep
+		if ($updates.downloaded) return '更新已就绪'; // i18n-keep
+		if ($updates.available) return '发现新版本'; // i18n-keep
+		return '已是最新版本'; // i18n-keep
 	});
 
 	let summary = $derived([
-		{ label: '当前版本', value: $updates.localVersion || '—', hint: 'local' },
-		{ label: '最新版本', value: $updates.candidate.version || '—', hint: 'candidate' },
-		{ label: '最近检查', value: t ? timeAgo(t) : '尚未检查', hint: 'last check' },
-		{ label: '状态', value: pillText, hint: 'session' },
+		{ label: '当前版本', value: $updates.localVersion || '—', hint: 'local' }, // i18n-keep
+		{ label: '最新版本', value: $updates.candidate.version || '—', hint: 'candidate' }, // i18n-keep
+		{ label: '最近检查', value: t ? timeAgo(t) : '尚未检查', hint: 'last check' }, // i18n-keep
+		{ label: '状态', value: pillText, hint: 'session' }, // i18n-keep
 	]);
 
 	function timeAgo(ts: number): string {
 		const diff = Math.max(0, Math.floor(Date.now() / 1000 - ts));
-		if (diff < 5) return '刚刚';
-		if (diff < 60) return `${diff} 秒前`;
-		if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
-		return `${Math.floor(diff / 3600)} 小时前`;
+		if (diff < 5) return '刚刚'; // i18n-keep
+		if (diff < 60) return `${diff} 秒前`; // i18n-keep
+		if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`; // i18n-keep
+		return `${Math.floor(diff / 3600)} 小时前`; // i18n-keep
 	}
 
 	onMount(() => {
@@ -45,8 +45,8 @@
 <div class="updates-page">
 	<section class="page-header">
 		<div>
-			<h2 class="page-title">更新</h2>
-			<p class="page-subtitle">检查 runtime 新版本，下载并校验升级制品</p>
+			<h2 class="page-title">更新</h2><!-- i18n-keep -->
+			<p class="page-subtitle">检查 runtime 新版本，下载并校验升级制品</p><!-- i18n-keep -->
 		</div>
 		<div class="header-state">
 			<div class="status-pill" class:available={$updates.available} class:offline={!$connection.connected}>
@@ -60,7 +60,7 @@
 		{#each summary as item}
 			<div class="metric-card">
 				<span>{item.label}</span>
-				<strong class:sm={item.label === '状态'}>{item.value}</strong>
+				<strong class:sm={item.label === '状态'}>{item.value}</strong><!-- i18n-keep -->
 				<small>{item.hint}</small>
 			</div>
 		{/each}
@@ -68,20 +68,20 @@
 
 	{#if !$connection.connected}
 		<div class="notice-card">
-			<strong>更新功能当前不可用</strong>
-			<span>该页依赖 runtime IPC。连接建立后才能检查并下载更新。</span>
+			<strong>更新功能当前不可用</strong><!-- i18n-keep -->
+			<span>该页依赖 runtime IPC。连接建立后才能检查并下载更新。</span><!-- i18n-keep -->
 		</div>
 	{:else if !$updates.enabled}
 		<div class="notice-card">
-			<strong>更新检测未启用</strong>
-			<span>runtime 的 [update] 段未配置或已关闭。请确认 enabled 与 base_url 均已设置。</span>
+			<strong>更新检测未启用</strong><!-- i18n-keep -->
+			<span>runtime 的 [update] 段未配置或已关闭。请确认 enabled 与 base_url 均已设置。</span><!-- i18n-keep -->
 		</div>
 	{:else}
 		<section class="status-card card">
 			<div class="panel-heading">
 				<div>
 					<span class="eyebrow">Auto Update</span>
-					<h3>更新状态</h3>
+					<h3>更新状态</h3><!-- i18n-keep -->
 				</div>
 				<span class="inline-count">{$updates.candidate.version || '—'}</span>
 			</div>
@@ -89,14 +89,14 @@
 				<div class="banner-dot"></div>
 				<div>
 					{#if $updates.downloaded}
-						<strong>更新已下载完成</strong>
+						<strong>更新已下载完成</strong><!-- i18n-keep -->
 						<span>{$updates.downloadPath}</span>
 					{:else if $updates.available}
-						<strong>发现新版本 {$updates.candidate.version}</strong>
-						<span>{$updates.candidate.fileName || $updates.candidate.url || '待下载'}</span>
+						<strong>发现新版本 {$updates.candidate.version}</strong><!-- i18n-keep -->
+						<span>{$updates.candidate.fileName || $updates.candidate.url || '待下载'}</span><!-- i18n-keep -->
 					{:else}
-						<strong>已是最新版本</strong>
-						<span>当前运行 {$updates.localVersion || '（未知）'}，点击「检查更新」确认服务端是否存在新版本。</span>
+						<strong>已是最新版本</strong><!-- i18n-keep -->
+						<span>当前运行 {$updates.localVersion || '（未知）'}，点击「检查更新」确认服务端是否存在新版本。</span><!-- i18n-keep -->
 					{/if}
 				</div>
 			</div>
@@ -111,7 +111,7 @@
 						<path d="M3 21v-6h6"></path>
 						<path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path>
 					</svg>
-					检查更新
+					检查更新<!-- i18n-keep -->
 				</button>
 				{#if $updates.available || $updates.downloading || $updates.downloaded}
 					<button class="btn btn-primary" onclick={handleDownload} disabled={$updates.downloading}>
@@ -119,7 +119,7 @@
 							<path d="M12 5v14"></path>
 							<polyline points="19 12 12 19 5 12"></polyline>
 						</svg>
-						{$updates.downloading ? '下载中…' : $updates.downloaded ? '重新下载' : '下载更新'}
+						{$updates.downloading ? '下载中…' : $updates.downloaded ? '重新下载' : '下载更新'}<!-- i18n-keep -->
 					</button>
 				{/if}
 			</div>
@@ -127,12 +127,12 @@
 
 		<section class="hint-grid">
 			<div class="hint-card">
-				<strong>下载与校验</strong>
-				<span>制品下载到本地目录后先做 SHA-256 校验，校验通过才落盘。全程不自动替换运行中的进程。</span>
+				<strong>下载与校验</strong><!-- i18n-keep -->
+				<span>制品下载到本地目录后先做 SHA-256 校验，校验通过才落盘。全程不自动替换运行中的进程。</span><!-- i18n-keep -->
 			</div>
 			<div class="hint-card">
-				<strong>安装说明</strong>
-				<span>下载完成后将手动执行安装。静默自替换需按各平台原生机制在真机桌面会话中单独验收。</span>
+				<strong>安装说明</strong><!-- i18n-keep -->
+				<span>下载完成后将手动执行安装。静默自替换需按各平台原生机制在真机桌面会话中单独验收。</span><!-- i18n-keep -->
 			</div>
 		</section>
 	{/if}
@@ -382,8 +382,9 @@
 		background: var(--accent-blue-hover);
 	}
 
-	/* 暗色主题：主按钮底色为蓝，hover 变深蓝（--accent-blue-hover #1f6feb）后深色文字
-	   仅约 4.05:1，跌破 AA；hover 时切回白字（4.63:1，达 AA）。 */
+	/* Dark theme: the primary button is blue; on hover it turns darker
+	   (--accent-blue-hover #1f6feb), where dark text only reaches about 4.05:1 and misses AA;
+	   switch back to white text on hover (4.63:1, passes AA). */
 	:global(:root:not([data-theme='light'])) .btn-primary:hover {
 		color: white;
 	}

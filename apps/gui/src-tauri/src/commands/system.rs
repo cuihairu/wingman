@@ -7,7 +7,7 @@ use serde_json::json;
 pub async fn get_system_status(
     state: tauri::State<'_, AppState>,
 ) -> Result<SystemStatus, String> {
-    // 心跳级轻量命令：短超时加快挂起连接的断线检测
+    // Heartbeat-level lightweight command: a short timeout speeds up detection of hung connections
     let mut client = state.ipc_client.lock().await;
     let response = client
         .send_with_timeout("system.getStatus", json!({}), IPC_QUICK_TIMEOUT)
@@ -152,7 +152,7 @@ pub async fn is_paused(state: tauri::State<'_, AppState>) -> Result<bool, String
     Ok(paused)
 }
 
-/// 重新加载全局快捷键（profile 热键变更后由前端调用）。
+/// Reload global hotkeys (called by the frontend after profile hotkeys change).
 #[tauri::command]
 pub async fn reload_hotkeys(app: tauri::AppHandle) -> Result<(), String> {
     crate::hotkeys::reload_hotkeys(&app)

@@ -2,7 +2,7 @@ use crate::state::AppState;
 use serde::Serialize;
 use std::time::SystemTime;
 
-/// 本地 IPC 链路诊断信息（供前端展示实际解析后的端点）。
+/// Local IPC link diagnostics (for the frontend to display the actually resolved endpoint).
 #[derive(Debug, Serialize)]
 pub struct IpcState {
     pub connected: bool,

@@ -119,8 +119,9 @@ pub async fn get_active_profile() -> Result<Value, String> {
     if let Ok(active_id) = fs::read_to_string(&path) {
         let active_id = active_id.trim();
         if !active_id.is_empty() {
-            // fail-closed：active_profile.txt 若被篡改为不安全 id，显式报错
-            // 而非静默返回 null，避免上层误认为「无激活配置」。
+            // fail-closed: if active_profile.txt was tampered with to contain an
+            // unsafe id, report an explicit error instead of silently returning null,
+            // so upper layers do not mistake it for "no active profile".
             let profile_path = profile_path(active_id)?;
             let content = fs::read_to_string(&profile_path).map_err(|e| e.to_string())?;
             let profile = serde_json::from_str::<Value>(&content).map_err(|e| e.to_string())?;
@@ -225,7 +226,7 @@ pub async fn import_profile_json(json: String) -> Result<(), String> {
     Ok(())
 }
 
-// ---------- 单元测试 ----------
+// ---------- Unit tests ----------
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,8 +245,9 @@ mod tests {
         path
     }
 
-    /// 串行化所有改写进程全局环境变量（如 XDG_DATA_HOME）的测试，
-    /// 避免并行线程交错导致 set_var/remove_var 读到另一测试的数据目录。
+    /// Serialize tests that mutate process-global environment variables (e.g.
+    /// XDG_DATA_HOME), preventing parallel threads from interleaving set_var/
+    /// remove_var and reading another test's data directory.
     fn env_mutex() -> &'static Mutex<()> {
         static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
         LOCK.get_or_init(|| Mutex::new(()))
@@ -312,7 +314,7 @@ mod tests {
     fn get_active_profile_returns_error_on_unsafe_active_id() {
         let dir = temp_data_dir();
         let guard = EnvGuard::set(DATA_DIR_ENV, &dir);
-        // active_profile.txt 被篡改为路径穿越 id
+        // active_profile.txt tampered with to a path-traversal id
         let active = local_data_dir().join("wingman").join("active_profile.txt");
         fs::create_dir_all(active.parent().unwrap()).unwrap();
         fs::write(&active, "../../../etc/passwd").unwrap();

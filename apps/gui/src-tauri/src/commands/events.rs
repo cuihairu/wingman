@@ -2,7 +2,7 @@ use crate::state::AppState;
 use serde::Serialize;
 use serde_json::json;
 
-/// 单条从 runtime 拉取的事件，透传给前端。
+/// A single event drained from runtime, passed through to the frontend.
 #[derive(Debug, Serialize)]
 pub struct RuntimeEvent {
     pub method: String,
@@ -10,20 +10,20 @@ pub struct RuntimeEvent {
     pub timestamp: u64,
 }
 
-/// events.drain 结果：事件列表 + runtime 有界缓冲的溢出/剩余计数。
+/// events.drain result: event list + overflow/remaining counts from runtime's bounded buffer.
 #[derive(Debug, Serialize, Default)]
 pub struct DrainResult {
     pub events: Vec<RuntimeEvent>,
-    /// 缓冲溢出被丢弃的事件总数（累计，log.line 优先被丢）
+    /// Total events dropped due to buffer overflow (cumulative; log.line is dropped first)
     pub dropped: u64,
-    /// 本次拉取后缓冲中剩余的事件数（>0 表示 GUI 消费速度跟不上）
+    /// Events remaining in the buffer after this drain (>0 means the GUI cannot keep up)
     pub remaining: u64,
 }
 
-/// 拉取并清空 runtime 缓冲的事件（log.line / trigger.fired / script.* ...）。
+/// Drain and clear buffered events from runtime (log.line / trigger.fired / script.* ...).
 ///
-/// 采用 pull 模型：GUI 轮询调用此命令，runtime 端 drain 缓冲区。
-/// 这避免了为 Windows 阻塞 IO 引入异步读取循环带来的帧错位风险。
+/// Uses a pull model: the GUI polls this command and runtime drains its buffer.
+/// This avoids the frame-misalignment risk of introducing an async read loop for Windows blocking IO.
 #[tauri::command]
 pub async fn drain_events(state: tauri::State<'_, AppState>) -> Result<DrainResult, String> {
     let mut client = state.ipc_client.lock().await;
@@ -31,7 +31,7 @@ pub async fn drain_events(state: tauri::State<'_, AppState>) -> Result<DrainResu
         return Ok(DrainResult::default());
     }
 
-    // 高频轮询命令：短超时避免挂起连接阻塞事件流（亦不长时间占用共享客户端锁）
+    // High-frequency polling: a short timeout prevents a hung connection from blocking the event stream (and avoids holding the shared client lock for long)
     let response = client
         .send_with_timeout("events.drain", json!({}), crate::ipc::client::IPC_QUICK_TIMEOUT)
         .await?;

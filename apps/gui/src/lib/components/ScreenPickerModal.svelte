@@ -31,12 +31,12 @@
 	let error = $state('');
 	let ready = $state(false);
 
-	// 区域拖拽状态（图片像素坐标）
+	// Region drag state (image pixel coordinates)
 	let dragStart = $state<Point | null>(null);
 	let dragCurrent = $state<Point | null>(null);
 	let selectedRegion = $state<ScreenRegion | null>(null);
 
-	// 取色状态
+	// Color picking state
 	let hoverPos = $state<Point | null>(null);
 	let pickedColor = $state<string | null>(null);
 	let pickedPos = $state<Point | null>(null);
@@ -64,27 +64,27 @@
 		const shot = await screen.capture({ x: 0, y: 0, width: 0, height: 0 }, null);
 		loading = false;
 		if (!shot) {
-			error = '截图失败，请确认 runtime 已连接';
+			error = '截图失败，请确认 runtime 已连接'; // i18n-keep
 			return;
 		}
 		screenshot = shot;
 	}
 
-	/// 截图加载完成后绘制到离屏 canvas（用于读像素）
+	/// Once the screenshot loads, draw it onto an offscreen canvas (for pixel reads)
 	async function prepareCanvas() {
-		/* istanbul ignore next -- 事件仅在截图渲染后绑定 */
+		/* istanbul ignore next -- handlers are only bound after the screenshot renders */
 		if (!imgEl || !screenshot) return;
 		try {
 			await imgEl.decode();
 		} catch {
-			// decode 不可用时依赖 load 事件已完成
+			// If decode is unavailable, rely on the load event having completed
 		}
 		const canvas = document.createElement('canvas');
 		canvas.width = screenshot.width;
 		canvas.height = screenshot.height;
 		const ctx = canvas.getContext('2d', { willReadFrequently: true });
 		if (!ctx) {
-			error = '无法创建像素画布';
+			error = '无法创建像素画布'; // i18n-keep
 			return;
 		}
 		ctx.drawImage(imgEl, 0, 0);
@@ -93,7 +93,7 @@
 	}
 
 	function eventToImage(e: PointerEvent): Point | null {
-		/* istanbul ignore next -- 事件仅在截图渲染后绑定 */
+		/* istanbul ignore next -- handlers are only bound after the screenshot renders */
 		if (!imgEl || !screenshot) return null;
 		const rect = imgEl.getBoundingClientRect();
 		if (rect.width === 0 || rect.height === 0) return null;
@@ -106,7 +106,7 @@
 	}
 
 	function imageToScreenRegion(a: Point, b: Point): ScreenRegion | null {
-		/* istanbul ignore next -- 事件仅在截图渲染后绑定 */
+		/* istanbul ignore next -- handlers are only bound after the screenshot renders */
 		if (!screenshot) return null;
 		const x = Math.min(a.x, b.x);
 		const y = Math.min(a.y, b.y);
@@ -122,7 +122,7 @@
 	}
 
 	function pixelToPercent(p: Point): { left: number; top: number } {
-		/* istanbul ignore next -- 事件仅在截图渲染后绑定 */
+		/* istanbul ignore next -- handlers are only bound after the screenshot renders */
 		if (!screenshot) return { left: 0, top: 0 };
 		return {
 			left: (p.x / screenshot.width) * 100,
@@ -131,7 +131,7 @@
 	}
 
 	function readPixel(p: Point): string | null {
-		/* istanbul ignore next -- 事件仅在截图渲染后绑定 */
+		/* istanbul ignore next -- handlers are only bound after the screenshot renders */
 		if (!offscreen) return null;
 		const ctx = offscreen.getContext('2d', { willReadFrequently: true });
 		if (!ctx) return null;
@@ -182,7 +182,7 @@
 		const sx = hoverPos.x - Math.floor(MAG_PIXELS / 2);
 		const sy = hoverPos.y - Math.floor(MAG_PIXELS / 2);
 		ctx.drawImage(offscreen, sx, sy, MAG_PIXELS, MAG_PIXELS, 0, 0, MAG_SIZE, MAG_SIZE);
-		// 中心格描边
+		// Outline the center cell
 		ctx.strokeStyle = '#ffffff';
 		ctx.lineWidth = 2;
 		ctx.strokeRect(
@@ -208,7 +208,7 @@
 		} else {
 			if (!pickedColor || !pickedPos) return;
 			const result: PickerResult = { color: pickedColor };
-			// pickedColor 仅在 prepareCanvas 就绪后写入，此时 screenshot 恒非空
+			// pickedColor is only set after prepareCanvas is ready, so screenshot is always non-null here
 			/* istanbul ignore next */
 			if (screenshot) {
 				result.position = {
@@ -230,7 +230,7 @@
 		}
 	}
 
-	// 选区（百分比定位）
+	// Selection rectangle (positioned in percentages)
 	const selectionStyle = $derived.by(() => {
 		if (mode !== 'region' || !dragStart || !dragCurrent || !screenshot) return '';
 		const a = dragStart;
@@ -268,13 +268,13 @@
 	});
 
 	const dragSizeLabel = $derived.by(() => {
-		/* istanbul ignore next -- 事件仅在截图渲染后绑定 */
+		/* istanbul ignore next -- handlers are only bound after the screenshot renders */
 		if (!dragStart || !dragCurrent) return '';
 		return `${Math.abs(dragStart.x - dragCurrent.x)}×${Math.abs(dragStart.y - dragCurrent.y)}`;
 	});
 
 	const hoverColor = $derived.by(() => {
-		/* istanbul ignore next -- 事件仅在截图渲染后绑定 */
+		/* istanbul ignore next -- handlers are only bound after the screenshot renders */
 		if (!hoverPos || !offscreen) return null;
 		return readPixel(hoverPos);
 	});
@@ -285,8 +285,8 @@
 
 	const hintText = $derived(
 		mode === 'region'
-			? '在截图上按住鼠标拖拽选择区域，松开后可调整或重新拖拽'
-			: '移动鼠标查看放大像素，点击拾取颜色'
+			? '在截图上按住鼠标拖拽选择区域，松开后可调整或重新拖拽' // i18n-keep
+			: '移动鼠标查看放大像素，点击拾取颜色' // i18n-keep
 	);
 </script>
 
@@ -296,22 +296,22 @@
 	<div class="picker-modal">
 		<div class="picker-header">
 			<span class="picker-title">
-				{mode === 'region' ? '拾取屏幕区域' : '拾取屏幕颜色'}
+				{mode === 'region' ? '拾取屏幕区域' : '拾取屏幕颜色'}<!-- i18n-keep -->
 			</span>
-			<button class="close-btn" onclick={onclose} title="关闭 (Esc)">✕</button>
+			<button class="close-btn" onclick={onclose} title="关闭 (Esc)"><!-- i18n-keep -->✕</button>
 		</div>
 
 		<div class="picker-body">
 			{#if loading}
-				<div class="picker-status">正在捕获屏幕...</div>
+				<div class="picker-status">正在捕获屏幕...</div><!-- i18n-keep -->
 			{:else if error}
 				<div class="picker-status error">{error}</div>
-				<button class="btn" onclick={() => void refresh()}>重新截图</button>
+				<button class="btn" onclick={() => void refresh()}>重新截图</button><!-- i18n-keep -->
 			{:else if screenshot}
 				<div
 					class="image-container"
 					role="img"
-					aria-label={mode === 'region' ? '屏幕截图，拖拽选择区域' : '屏幕截图，点击拾取颜色'}
+					aria-label={mode === 'region' ? '屏幕截图，拖拽选择区域' : '屏幕截图，点击拾取颜色'} // i18n-keep
 					bind:this={containerEl}
 					class:picking-region={mode === 'region'}
 					class:picking-color={mode === 'color'}
@@ -322,7 +322,7 @@
 					<img
 						bind:this={imgEl}
 						src={screenshot.image}
-						alt="屏幕截图"
+						alt="屏幕截图" // i18n-keep
 						draggable="false"
 						onload={() => void prepareCanvas()}
 					/>
@@ -356,7 +356,7 @@
 							class="hover-readout"
 							style={`left: min(calc(${hoverCrossStyle.left}% + ${MAG_SIZE + 32}px), calc(100% - 200px)); top: ${hoverCrossStyle.top};`}
 						>
-							<!-- 外层 hoverCrossStyle 已保证 hoverPos/screenshot 非空 -->
+							<!-- The outer hoverCrossStyle check already guarantees hoverPos/screenshot are non-null -->
 							<span class="readout-coord">{screenshot!.region.x + hoverPos!.x + ',' + (screenshot!.region.y + hoverPos!.y)}</span>
 							{#if hoverColor}
 								<span class="readout-swatch" style={`background: ${hoverColor}`}></span>
@@ -378,16 +378,16 @@
 					<span class="picked-preview">
 						<span class="readout-swatch large" style={`background: ${pickedColor}`}></span>
 						<span class="readout-hex">{pickedColor}</span>
-						<!-- pickedColor 与 pickedPos 同点位写入，外层已保证非空 -->
+						<!-- pickedColor and pickedPos are set together, and the outer check guarantees both are non-null -->
 						<span class="readout-coord">{'@ ' + (screenshot!.region.x + pickedPos!.x) + ',' + (screenshot!.region.y + pickedPos!.y)}</span>
 					</span>
 				{/if}
 			</div>
 			<div class="footer-actions">
-				<button class="btn" onclick={() => void refresh()} disabled={loading}>重新截图</button>
-				<button class="btn" onclick={onclose}>取消</button>
+				<button class="btn" onclick={() => void refresh()} disabled={loading}>重新截图</button><!-- i18n-keep -->
+				<button class="btn" onclick={onclose}>取消</button><!-- i18n-keep -->
 				<button class="btn btn-primary" onclick={confirm} disabled={!canConfirm}>
-					确定
+					确定<!-- i18n-keep -->
 				</button>
 			</div>
 		</div>
@@ -607,8 +607,9 @@
 	}
 	.btn-primary:hover:not(:disabled) { background: var(--accent-blue-hover, #388bfd); }
 
-	/* 暗色主题：确认按钮底色为蓝，hover 变深蓝（--accent-blue-hover）后深色文字仅约
-	   4.05:1，跌破 AA；hover 时切回白字（4.63:1，达 AA）。 */
+	/* Dark theme: the confirm button has a blue background; on hover it turns darker
+	   (--accent-blue-hover), where dark text only reaches about 4.05:1 and misses AA;
+	   switch back to white text on hover (4.63:1, passes AA). */
 	:global(:root:not([data-theme='light'])) .btn-primary:hover:not(:disabled) {
 		color: white;
 	}

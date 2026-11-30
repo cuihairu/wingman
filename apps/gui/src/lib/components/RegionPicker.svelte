@@ -13,7 +13,7 @@
 	}
 
 	function handlePick(result: PickerResult) {
-		// region 模式 confirm 恒带 region（ScreenPickerModal 保证），else 兜底不可达
+		// In region mode, confirm always carries a region (guaranteed by ScreenPickerModal), so the else fallback is unreachable
 		/* istanbul ignore next */
 		if (result.region) {
 			value = { ...result.region };
@@ -41,12 +41,12 @@
 			<input type="number" value={value.height} oninput={(e) => updateField('height', (e.target as HTMLInputElement).value)} />
 		</label>
 	</div>
-	<button class="btn-sm" title="从屏幕截图上拖拽选择区域" onclick={() => showPicker = true}>
+	<button class="btn-sm" title="从屏幕截图上拖拽选择区域" onclick={() => showPicker = true}><!-- i18n-keep -->
 		<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 			<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
 			<circle cx="12" cy="12" r="3"></circle>
 		</svg>
-		拾取
+		拾取<!-- i18n-keep -->
 	</button>
 </div>
 

@@ -85,7 +85,7 @@ pub async fn stop_script(
     Err("Failed to stop script".to_string())
 }
 
-/// 单脚本生命周期控制（pause/resume/unload/restart 共用的薄封装）。
+/// Single-script lifecycle control (thin wrapper shared by pause/resume/unload/restart).
 async fn script_lifecycle_command(
     state: &tauri::State<'_, AppState>,
     script_id: &str,
@@ -230,8 +230,9 @@ fn active_profile_script_paths() -> Result<Vec<String>, String> {
         return Err("No active profile".to_string());
     }
 
-    // 复用 profiles 模块的 fail-closed 校验，与 profile_path 语义一致，
-    // 避免 active_profile.txt 被篡改为路径穿越 id 时越界读取。
+    // Reuse the profiles module's fail-closed validation, consistent with
+    // profile_path semantics, to avoid out-of-bounds reads if active_profile.txt
+    // is tampered with to contain a path-traversal id.
     let profile_path = crate::commands::profiles::profile_path(&active_id)?;
     let content = fs::read_to_string(&profile_path).map_err(|e| e.to_string())?;
     let profile: serde_json::Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
@@ -272,8 +273,8 @@ fn script_path_from_id(id: &str) -> String {
     format!("scripts/{}.lua", value)
 }
 
-/// 本机数据目录（Windows %LOCALAPPDATA% / macOS ~/Library/Application Support / Linux XDG_DATA_HOME）。
-/// 供 profiles 持久化与 script_files 的脚本目录设置共用。
+/// Local data directory (Windows %LOCALAPPDATA% / macOS ~/Library/Application Support / Linux XDG_DATA_HOME).
+/// Shared by profiles persistence and script_files' scripts-root setting.
 pub(crate) fn local_data_dir() -> PathBuf {
     #[cfg(windows)]
     {

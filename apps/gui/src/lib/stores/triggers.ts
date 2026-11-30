@@ -96,13 +96,14 @@ function normalizeActionType(type: unknown): TriggerActionType {
 	return 'log';
 }
 
-// ---- GUI ⇄ runtime 值格式转换 ----
+// ---- GUI ⇄ runtime value-format conversion ----
 //
-// runtime 端（win32_trigger.cpp / posix_trigger.cpp）的取值约定：
-// - ColorFound/ColorLost: std::stoul(value, nullptr, 0)，需要 "0xFF0000" 或十进制
-// - HotkeyPressed: std::stoi(value)，需要虚拟键码数字（单键）
-// - PixelChanged: 监测点取 cond.region.x/y（不读 value）
-// GUI 内部统一使用 "#rrggbb" 颜色、键名 "F9"、坐标串 "x,y"，在 IPC 边界转换。
+// Value conventions on the runtime side (win32_trigger.cpp / posix_trigger.cpp):
+// - ColorFound/ColorLost: std::stoul(value, nullptr, 0), expects "0xFF0000" or decimal
+// - HotkeyPressed: std::stoi(value), expects a numeric virtual key code (single key)
+// - PixelChanged: the monitored point comes from cond.region.x/y (value is not read)
+// The GUI uniformly uses "#rrggbb" colors, key names like "F9", and "x,y" coordinate strings,
+// converting them at the IPC boundary.
 
 function buildVkMap(): Record<string, number> {
 	const map: Record<string, number> = {};
@@ -121,14 +122,14 @@ const NAME_BY_VK: Record<number, string> = Object.fromEntries(
 	Object.entries(VK_MAP).map(([name, code]) => [code, name])
 );
 
-/// "#ff0000" → "0xFF0000"；无法识别时原样返回（兼容已是 0x…/十进制的值）
+/// "#ff0000" → "0xFF0000"; return unchanged if unrecognized (compatible with values already in 0x…/decimal form)
 export function hexColorToRuntime(value: string): string {
 	const m = /^#?([0-9a-fA-F]{6})$/.exec(value.trim());
 	if (m) return `0x${m[1].toUpperCase()}`;
 	return value;
 }
 
-/// "0xFF0000" | "16711680" | "#ff0000" → "#ff0000"；无法识别时原样返回
+/// "0xFF0000" | "16711680" | "#ff0000" → "#ff0000"; return unchanged if unrecognized
 function runtimeColorToHex(value: string): string {
 	const v = String(value || '').trim();
 	let m = /^#?([0-9a-fA-F]{6})$/.exec(v);
@@ -142,15 +143,15 @@ function runtimeColorToHex(value: string): string {
 	return v;
 }
 
-/// "F9" → "120"（VK 码十进制串）；无法识别时原样返回
+/// "F9" → "120" (decimal VK code string); return unchanged if unrecognized
 function hotkeyToVk(value: string): string {
 	const key = value.trim().toUpperCase();
 	if (VK_MAP[key] !== undefined) return String(VK_MAP[key]);
-	if (/^\d+$/.test(value.trim())) return value.trim(); // 已是 VK 码
+	if (/^\d+$/.test(value.trim())) return value.trim(); // already a VK code
 	return value;
 }
 
-/// "120" → "F9"；无法识别时原样返回
+/// "120" → "F9"; return unchanged if unrecognized
 export function vkToHotkey(value: string): string {
 	const v = String(value || '').trim();
 	if (/^\d+$/.test(v)) {
@@ -165,7 +166,7 @@ function parsePoint(value: string): { x: number; y: number } {
 	return { x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0 };
 }
 
-/// GUI 格式 → runtime IPC 格式（add/update 前调用）
+/// GUI format → runtime IPC format (call before add/update)
 export function serializeForRuntime(config: Partial<TriggerConfig>): any {
 	const c = structuredClone(config) as any;
 	const cond = c?.condition;
@@ -186,7 +187,7 @@ function normalizeTrigger(input: any): TriggerConfig {
 	const runtimeType = input?.trigger_type || input?.type || condition?.type;
 	const type = normalizeConditionType(runtimeType);
 
-	// GUI 显示格式：颜色用 #rrggbb，热键用键名，像素坐标用 "x,y"（取自 region）
+	// GUI display format: colors as #rrggbb, hotkeys as key names, pixel coordinates as "x,y" (taken from region)
 	let displayValue = String(condition?.value || '');
 	if (type === 'color_found' || type === 'color_lost') {
 		displayValue = runtimeColorToHex(displayValue);
@@ -199,7 +200,7 @@ function normalizeTrigger(input: any): TriggerConfig {
 
 	return {
 		id: String(input?.id || crypto.randomUUID()),
-		name: String(input?.name || '未命名触发器'),
+		name: String(input?.name || '未命名触发器'), // i18n-keep
 		enabled: input?.enabled ?? true,
 		condition: {
 			type,
@@ -291,8 +292,8 @@ function createTriggersStore() {
 				return enabled;
 			} catch { return false; }
 		},
-		/// 标记触发器最近命中（由 runtime trigger.fired 事件驱动）。
-		/// 按 id 或 name 匹配；命中时置 last_triggered=true，并记录命中时间戳（毫秒）。
+		/// Mark a trigger as recently fired (driven by the runtime trigger.fired event).
+		/// Matches by id or name; on a match, sets last_triggered=true and records the fire timestamp (milliseconds).
 		markFired(id: string | number, name?: string, timestamp?: number) {
 			const idStr = String(id ?? '');
 			const nameStr = name ?? '';
@@ -313,14 +314,14 @@ function createTriggersStore() {
 			store.set([
 				{
 					id: '1',
-					name: '像素检测-HP药水',
+					name: '像素检测-HP药水', // i18n-keep
 					enabled: true,
 					condition: { type: 'color_found', value: '#ff0000', region: { x: 0, y: 0, width: 0, height: 0 }, tolerance: 10, interval: 500 },
 					actions: [{ type: 'click', x: 100, y: 200 }],
 				},
 				{
 					id: '2',
-					name: '定时器-每5秒',
+					name: '定时器-每5秒', // i18n-keep
 					enabled: false,
 					condition: { type: 'time_elapsed', value: '5000', region: { x: 0, y: 0, width: 0, height: 0 }, tolerance: 10, interval: 5000 },
 					actions: [{ type: 'log', value: 'Timer tick' }],

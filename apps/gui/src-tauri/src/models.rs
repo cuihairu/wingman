@@ -10,7 +10,7 @@ pub struct ScriptInfo {
     /// loaded / running / paused / stopped / error / unknown
     pub state: String,
     pub error: String,
-    /// 最近一次加载时间（epoch 毫秒）
+    /// Timestamp of the most recent load (epoch milliseconds)
     pub loaded_at: u64,
 }
 
@@ -27,16 +27,16 @@ pub struct SystemStatus {
     pub uptime: u64,
     pub running_scripts: u64,
     pub paused: bool,
-    /// runtime -> Go server 远程链路（旧 runtime 缺省时为 false）
+    /// runtime -> Go server remote link (false by default on older runtimes)
     #[serde(default)]
     pub remote_connected: bool,
-    /// 远程链路状态名（connected/connecting/reconnecting/disconnected/error/disabled）
+    /// Remote link state name (connected/connecting/reconnecting/disconnected/error/disabled)
     #[serde(default)]
     pub remote_state: String,
-    /// runtime 视角：本地 IPC 客户端（本 GUI）是否在线
+    /// From runtime's perspective: whether the local IPC client (this GUI) is online
     #[serde(default)]
     pub ipc_client_connected: bool,
-    /// runtime 运行模式（RunMode 数值）
+    /// runtime run mode (RunMode numeric value)
     #[serde(default)]
     pub mode: u32,
 }
@@ -81,7 +81,7 @@ pub struct MonitorInfo {
     pub bounds: ScreenRegion,
 }
 
-/// 服务端下发的更新清单（release 元数据）。
+/// Update manifest delivered by the server (release metadata).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UpdateManifest {
@@ -91,33 +91,33 @@ pub struct UpdateManifest {
     pub size: u64,
     pub notes: String,
     pub mandatory: bool,
-    /// 上传时的原始文件名（含扩展名，用于本地落盘命名）
+    /// Original filename at upload time (with extension, used for local file naming)
     pub file_name: String,
 }
 
-/// 更新轮询器状态快照（update.status / check / download 的载荷）。
+/// Update poller state snapshot (payload of update.status / check / download).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UpdateStatus {
-    /// 更新功能是否启用（[update] enabled 且 base_url 非空）
+    /// Whether updates are enabled ([update] enabled and base_url non-empty)
     pub enabled: bool,
     pub available: bool,
     pub downloading: bool,
     pub downloaded: bool,
     pub local_version: String,
     pub candidate: UpdateManifest,
-    /// 校验通过后的制品落盘路径（downloaded=true 时非空）
+    /// On-disk path of the verified artifact (non-empty when downloaded=true)
     pub download_path: String,
-    /// 最近一次检查时间（epoch 毫秒；0 = 尚未检查）
+    /// Timestamp of the most recent check (epoch milliseconds; 0 = never checked)
     pub last_check_ms: u64,
     pub last_error: String,
 }
 
-/// update.check / update.download 的异步触发回执。
+/// Acknowledgement of an async update.check / update.download trigger.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UpdateActionResult {
-    /// 请求是否已被受理（未启用时为 false）
+    /// Whether the request was accepted (false when updates are disabled)
     pub started: bool,
     pub status: UpdateStatus,
 }

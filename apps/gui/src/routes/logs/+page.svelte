@@ -7,7 +7,7 @@
 	let autoScroll = $state(true);
 	let logContainer = $state<HTMLDivElement | null>(null);
 
-	/// 智能滚动：用户上滚离开底部时暂停跟随，并统计未读新日志
+	/// Smart scroll: pause following when the user scrolls up away from the bottom, and count unread new logs
 	let userScrolled = $state(false);
 	let newCount = $state(0);
 	let lastLength = 0;
@@ -15,16 +15,16 @@
 	const dropped = logs.dropped;
 
 	const levels: Array<{ value: LogEntry['type'] | 'all'; label: string }> = [
-		{ value: 'all', label: '全部' },
-		{ value: 'debug', label: '调试' },
-		{ value: 'info', label: '信息' },
-		{ value: 'success', label: '成功' },
-		{ value: 'warning', label: '警告' },
-		{ value: 'error', label: '错误' },
+		{ value: 'all', label: '全部' }, // i18n-keep
+		{ value: 'debug', label: '调试' }, // i18n-keep
+		{ value: 'info', label: '信息' }, // i18n-keep
+		{ value: 'success', label: '成功' }, // i18n-keep
+		{ value: 'warning', label: '警告' }, // i18n-keep
+		{ value: 'error', label: '错误' }, // i18n-keep
 	];
 
 	const sources: Array<{ value: LogSource | 'all'; label: string }> = [
-		{ value: 'all', label: '全部' },
+		{ value: 'all', label: '全部' }, // i18n-keep
 		{ value: 'gui', label: 'GUI' },
 		{ value: 'runtime', label: 'Runtime' },
 	];
@@ -70,7 +70,7 @@
 	}
 
 	function handleScroll() {
-		/* istanbul ignore next -- 容器绑定失败时无日志可滚动 */
+		/* istanbul ignore next -- no log container is scrollable when binding fails */
 		if (!logContainer) return;
 		const atBottom = isAtBottom(logContainer);
 		if (atBottom) {
@@ -84,7 +84,7 @@
 	}
 
 	function scrollToBottom() {
-		/* istanbul ignore next -- 容器绑定失败时无日志可滚动 */
+		/* istanbul ignore next -- no log container is scrollable when binding fails */
 		if (!logContainer) return;
 		logContainer.scrollTop = logContainer.scrollHeight;
 		userScrolled = false;
@@ -95,7 +95,7 @@
 		try {
 			await navigator.clipboard.writeText(`${log.time} [${log.type.toUpperCase()}] [${log.source}] ${log.message}`);
 		} catch {
-			// 剪贴板不可用时静默忽略
+			// Silently ignore when the clipboard is unavailable
 		}
 	}
 
@@ -103,7 +103,7 @@
 		const len = filteredLogs.length;
 		const added = Math.max(0, len - lastLength);
 		lastLength = len;
-		/* istanbul ignore next -- 容器绑定失败时无日志可滚动 */
+		/* istanbul ignore next -- no log container is scrollable when binding fails */
 		if (!logContainer) return;
 		if (!autoScroll) return;
 		if (userScrolled) {
@@ -121,33 +121,33 @@
 <div class="logs-page">
 	<section class="page-header">
 		<div>
-			<h2 class="page-title">系统日志</h2>
-			<p class="page-subtitle">GUI 与 runtime 日志实时流（runtime 事件 500ms 轮询拉取）。支持等级/来源筛选、搜索和导出。</p>
+			<h2 class="page-title">系统日志</h2><!-- i18n-keep -->
+			<p class="page-subtitle">GUI 与 runtime 日志实时流（runtime 事件 500ms 轮询拉取）。支持等级/来源筛选、搜索和导出。</p><!-- i18n-keep -->
 		</div>
 		<div class="header-actions">
-			<button class="btn" onclick={exportLogs} disabled={filteredLogs.length === 0}>导出</button>
-			<button class="btn" onclick={() => logs.clear()} disabled={$logs.length === 0}>清空</button>
+			<button class="btn" onclick={exportLogs} disabled={filteredLogs.length === 0}>导出</button><!-- i18n-keep -->
+			<button class="btn" onclick={() => logs.clear()} disabled={$logs.length === 0}>清空</button><!-- i18n-keep -->
 		</div>
 	</section>
 
 	<section class="summary-grid">
 		<div class="metric-card">
-			<span>总量</span>
+			<span>总量</span><!-- i18n-keep -->
 			<strong>{counts.total}</strong>
 			<small>buffered (max 1000)</small>
 		</div>
 		<div class="metric-card">
-			<span>Runtime 来源</span>
+			<span>Runtime 来源</span><!-- i18n-keep -->
 			<strong class="blue">{counts.runtime}</strong>
 			<small>runtime events</small>
 		</div>
 		<div class="metric-card">
-			<span>警告</span>
+			<span>警告</span><!-- i18n-keep -->
 			<strong class="yellow">{counts.warning}</strong>
 			<small>warning</small>
 		</div>
 		<div class="metric-card">
-			<span>错误</span>
+			<span>错误</span><!-- i18n-keep -->
 			<strong class="red">{counts.error}</strong>
 			<small>error</small>
 		</div>
@@ -155,8 +155,8 @@
 
 	<section class="card">
 		{#if $dropped > 0}
-			<div class="dropped-banner" title="runtime EventBuffer 有界，溢出时优先丢弃高频 log.line 事件">
-				<span>{'runtime 事件缓冲溢出，累计丢弃 ' + $dropped + ' 条事件（log.line 优先）。提高日志级别或减少高频输出可缓解。'}</span>
+			<div class="dropped-banner" title="runtime EventBuffer 有界，溢出时优先丢弃高频 log.line 事件"><!-- i18n-keep -->
+				<span>{'runtime 事件缓冲溢出，累计丢弃 ' + $dropped + ' 条事件（log.line 优先）。提高日志级别或减少高频输出可缓解。'}</span><!-- i18n-keep -->
 			</div>
 		{/if}
 
@@ -166,9 +166,9 @@
 					<circle cx="11" cy="11" r="8"></circle>
 					<path d="m21 21-4.35-4.35"></path>
 				</svg>
-				<input type="text" placeholder="搜索日志内容或时间" bind:value={query} />
+				<input type="text" placeholder="搜索日志内容或时间" bind:value={query} /><!-- i18n-keep -->
 			</div>
-			<div class="level-filter" role="group" aria-label="日志等级筛选">
+			<div class="level-filter" role="group" aria-label="日志等级筛选"><!-- i18n-keep -->
 				{#each levels as level}
 					<button
 						class:active={selectedLevel === level.value}
@@ -178,7 +178,7 @@
 					</button>
 				{/each}
 			</div>
-			<div class="level-filter" role="group" aria-label="日志来源筛选">
+			<div class="level-filter" role="group" aria-label="日志来源筛选"><!-- i18n-keep -->
 				{#each sources as source}
 					<button
 						class:active={selectedSource === source.value}
@@ -190,7 +190,7 @@
 			</div>
 			<label class="toggle-row">
 				<input type="checkbox" bind:checked={autoScroll} />
-				<span>自动滚动</span>
+				<span>自动滚动</span><!-- i18n-keep -->
 			</label>
 		</div>
 
@@ -202,19 +202,19 @@
 				<div class="terminal-meta">
 					<span>{filteredLogs.length + ' lines'}</span>
 					{#if query.trim() || selectedLevel !== 'all' || selectedSource !== 'all'}
-						<button class="link-btn" onclick={clearFilters}>清除筛选</button>
+						<button class="link-btn" onclick={clearFilters}>清除筛选</button><!-- i18n-keep -->
 					{/if}
 				</div>
 			</div>
 			<div class="log-container" bind:this={logContainer} onscroll={handleScroll}>
 				{#if filteredLogs.length === 0}
 					<div class="empty-state">
-						<strong>{$logs.length === 0 ? '还没有日志' : '没有匹配项'}</strong>
-						<span>{$logs.length === 0 ? '连接 runtime 后，实时日志会出现在这里。' : '调整关键字、等级或来源后再试。'}</span>
+						<strong>{$logs.length === 0 ? '还没有日志' : '没有匹配项'}</strong><!-- i18n-keep -->
+						<span>{$logs.length === 0 ? '连接 runtime 后，实时日志会出现在这里。' : '调整关键字、等级或来源后再试。'}</span><!-- i18n-keep -->
 					</div>
 				{:else}
 					{#each filteredLogs as log}
-						<button class="log-entry" onclick={() => copyEntry(log)} title="点击复制整行">
+						<button class="log-entry" onclick={() => copyEntry(log)} title="点击复制整行"><!-- i18n-keep -->
 							<span class="log-time">{log.time}</span>
 							<span class={'log-level log-' + log.type}>{log.type.toUpperCase()}</span>
 							<span class={'log-source src-' + log.source}>{log.source === 'gui' ? 'GUI' : 'RT'}</span>
@@ -225,7 +225,7 @@
 			</div>
 			{#if autoScroll && userScrolled && newCount > 0}
 				<button class="new-logs-jump" onclick={scrollToBottom}>
-					{'↓ ' + newCount + ' 条新日志'}
+					{'↓ ' + newCount + ' 条新日志'}<!-- i18n-keep -->
 				</button>
 			{/if}
 		</div>

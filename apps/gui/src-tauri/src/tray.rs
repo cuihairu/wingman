@@ -4,13 +4,14 @@ use tauri::{
     AppHandle, Manager, Runtime,
 };
 
-/// runtime 托盘意图 → 系统托盘控件（脚本 notify.trayShow/… 经 events.drain
-/// 链路到达，见前端 events.ts 的 tray.* 分发）。
+/// Runtime tray intents → system tray control (arrive via script notify.trayShow/…
+/// through events.drain; see the frontend events.ts tray.* dispatch).
 ///
-/// action: "show" / "hide" / "badge" / "tooltip"；badge/tooltip 的 text 为
-/// null 时清除对应状态。show/hide 幂等。tauri v2 TrayIcon 没有角标 label
-/// API（ nightly 37240534697 三腿 E0599 实证），"badge" 显式返回错误走
-/// 前端失败日志，不再臆造 no-op 语义；错误统一返回给前端记日志。
+/// action: "show" / "hide" / "badge" / "tooltip"; a null text for badge/tooltip
+/// clears the corresponding state. show/hide are idempotent. tauri v2 TrayIcon
+/// has no badge label API (confirmed by the three-leg E0599 in nightly
+/// 37240534697), so "badge" explicitly returns an error for the frontend to log
+/// instead of inventing no-op semantics; errors are uniformly returned to the frontend for logging.
 #[tauri::command]
 pub fn tray_control(app: AppHandle, action: String, text: Option<String>) -> Result<(), String> {
     let tray = app
@@ -31,13 +32,15 @@ pub fn tray_control(app: AppHandle, action: String, text: Option<String>) -> Res
     result.map_err(|e| e.to_string())
 }
 
-/// 设置系统托盘：左键点击切换窗口显隐，右键菜单提供「显示/隐藏」「退出」。
+/// Set up the system tray: left-click toggles window visibility, and the
+/// right-click menu offers show/hide and quit.
 ///
-/// 仅在 setup 阶段调用一次。窗口关闭行为（最小化到托盘 vs 退出）由前端
-/// window-close 事件配合控制；此处只负责托盘交互。
+/// Called only once during setup. Window close behavior (minimize to tray vs
+/// quit) is controlled by the frontend window-close event; this function only
+/// handles tray interactions.
 pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let show_item = MenuItem::with_id(app, "tray_show", "显示/隐藏", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "tray_quit", "退出 Wingman", true, None::<&str>)?;
+    let show_item = MenuItem::with_id(app, "tray_show", "显示/隐藏", true, None::<&str>)?; // i18n-keep
+    let quit_item = MenuItem::with_id(app, "tray_quit", "退出 Wingman", true, None::<&str>)?; // i18n-keep
     let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
 
     TrayIconBuilder::with_id("main-tray")

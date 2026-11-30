@@ -4,13 +4,14 @@ import { connection } from './connection';
 import { scripts } from './scripts';
 import { updates } from './updates';
 
-/// runtime 事件轮询器。
+/// Runtime event poller.
 ///
-/// 设计说明：runtime 通过 RPC `events.drain` 暴露缓冲事件（log.line / trigger.fired /
-/// screenshot.frame）。GUI 在此轮询拉取并分发到对应 store。
+/// Design note: the runtime exposes buffered events via the RPC `events.drain` (log.line / trigger.fired /
+/// screenshot.frame). The GUI polls these events here and dispatches them to the corresponding stores.
 ///
-/// 采用 pull 而非 push 模型，避免 Rust IPC 客户端为 Windows 阻塞 IO 引入异步读取循环
-/// 造成请求/响应帧错位（参见 docs/architecture-decisions.md 的 IPC 边界约束）。
+/// A pull model is used instead of push to avoid request/response frame misalignment caused by
+/// an async read loop in the Rust IPC client for Windows blocking IO (see the IPC boundary
+/// constraints in docs/architecture-decisions.md).
 const POLL_INTERVAL_MS = 500;
 
 type RuntimeEvent = {
@@ -54,7 +55,7 @@ function dispatch(event: RuntimeEvent) {
 			const name = event.payload?.name;
 			triggers.markFired(id, name, event.timestamp);
 			if (typeof name === 'string') {
-				logs.addRuntime(`触发器命中: ${name}`, 'success', event.timestamp);
+				logs.addRuntime(`触发器命中: ${name}`, 'success', event.timestamp); // i18n-keep
 			}
 			break;
 		}
@@ -62,10 +63,10 @@ function dispatch(event: RuntimeEvent) {
 			const id = event.payload?.id;
 			const state = event.payload?.state;
 			if (typeof id === 'string' && typeof state === 'string') {
-				// 实时联动脚本状态（低延迟，无需等下一次 load）
+				// Update script state in real time (low latency; no need to wait for the next load)
 				const error = typeof event.payload?.error === 'string' ? event.payload.error : undefined;
 				scripts.applyState(id, state, error);
-				logs.addRuntime(`脚本状态变更: ${id} → ${state}`, 'info', event.timestamp);
+				logs.addRuntime(`脚本状态变更: ${id} → ${state}`, 'info', event.timestamp); // i18n-keep
 			}
 			break;
 		}
@@ -85,37 +86,37 @@ function dispatch(event: RuntimeEvent) {
 				const msg = typeof message === 'string' ? message : '';
 				connection.setRemoteState(state as any, msg);
 				const level = state === 'connected' ? 'success' : state === 'error' ? 'error' : 'info';
-				logs.addRuntime(`远程连接: ${state}${msg ? ' — ' + msg : ''}`, level as any, event.timestamp);
+				logs.addRuntime(`远程连接: ${state}${msg ? ' — ' + msg : ''}`, level as any, event.timestamp); // i18n-keep
 			}
 			break;
 		}
-		// runtime 视角的本地 IPC 客户端连/断（诊断：确认 runtime 检测到 GUI 会话变化）
+		// Local IPC client connect/disconnect from the runtime's perspective (diagnostic: confirms the runtime detects GUI session changes)
 		case 'connection.ipc_client': {
 			const state = event.payload?.state;
 			if (typeof state === 'string') {
 				const level = state === 'connected' ? 'success' : 'warning';
-				logs.addRuntime(`runtime IPC 客户端${state === 'connected' ? '上线' : '下线'}`, level as any, event.timestamp);
+				logs.addRuntime(`runtime IPC 客户端${state === 'connected' ? '上线' : '下线'}`, level as any, event.timestamp); // i18n-keep
 			}
 			break;
 		}
-		// screenshot.frame 预留：runtime 侧 ScreenshotReporter 未接入，待后续连线
+		// screenshot.frame reserved: the runtime-side ScreenshotReporter is not wired up yet
 		case 'screenshot.frame':
 			break;
-		// 更新状态变更：payload 即完整 UpdateStatus（自动更新轮询 / 手动
-		// check/download 落地后由 runtime 经事件流回投）
+		// Update status change: payload is the full UpdateStatus (sent back by the runtime over the
+		// event stream after a periodic update poll or a manual check/download completes)
 		case 'update.status_changed': {
 			updates.applyStatus(event.payload);
 			break;
 		}
-		// 更新状态变更：payload 即完整 UpdateStatus（自动更新轮询 / 手动
-		// check/download 落地后由 runtime 经事件流回投）
+		// Update status change: payload is the full UpdateStatus (sent back by the runtime over the
+		// event stream after a periodic update poll or a manual check/download completes)
 		case 'update.status_changed': {
 			updates.applyStatus(event.payload);
 			break;
 		}
-		// 托盘意图（脚本 notify.trayShow/… → runtime notify_bridge → events.drain）：
-		// 驱动系统托盘显隐/角标/提示。托盘本体归 GUI（tauri TrayIcon），runtime
-		// 只发意图；角标在 tauri v2 仅 Windows/macOS 生效，Linux 底层 no-op。
+		// Tray intents (script notify.trayShow/… → runtime notify_bridge → events.drain):
+		// drive system tray visibility/badge/tooltip. The tray itself belongs to the GUI (tauri TrayIcon);
+		// the runtime only emits intents; in tauri v2 the badge works only on Windows/macOS, and is a no-op on Linux.
 		case 'tray.show':
 		case 'tray.hide':
 		case 'tray.badge':
@@ -126,8 +127,8 @@ function dispatch(event: RuntimeEvent) {
 	}
 }
 
-/// 托盘意图落到系统托盘（tauri tray_control 命令）。
-/// 非 Tauri 环境（浏览器开发模式）无 `__TAURI_INVOKE__`，仅记日志。
+/// Apply tray intents to the system tray (tauri tray_control command).
+/// Outside Tauri (browser dev mode) there is no `__TAURI_INVOKE__`, so only log the event.
 function applyTrayEvent(method: string, text: unknown, timestamp: number) {
 	const action = method.replace('tray.', '');
 	const invoke = (window as any).__TAURI_INVOKE__;
@@ -136,10 +137,10 @@ function applyTrayEvent(method: string, text: unknown, timestamp: number) {
 			action,
 			text: typeof text === 'string' ? text : null,
 		}).catch((error: unknown) => {
-			logs.addRuntime(`托盘控制失败: ${String(error)}`, 'error', timestamp);
+			logs.addRuntime(`托盘控制失败: ${String(error)}`, 'error', timestamp); // i18n-keep
 		});
 	}
-	logs.addRuntime(`托盘: ${action}${typeof text === 'string' ? `（${text}）` : ''}`, 'info', timestamp);
+	logs.addRuntime(`托盘: ${action}${typeof text === 'string' ? `（${text}）` : ''}`, 'info', timestamp); // i18n-keep
 }
 
 export function createEventPoller() {
@@ -163,12 +164,12 @@ export function createEventPoller() {
 					try {
 						dispatch(event);
 					} catch {
-						// 单条事件分发失败不影响整体
+						// A failure dispatching one event must not affect the rest
 					}
 				}
 			}
 		} catch {
-			// 瞬时错误（如 runtime 暂时不可用），下一轮重试
+			// Transient error (e.g. runtime temporarily unavailable); retry on the next tick
 		}
 	}
 
@@ -176,7 +177,7 @@ export function createEventPoller() {
 		start() {
 			if (running) return;
 			running = true;
-			tick(); // 立即拉一次
+			tick(); // pull once immediately
 			timer = setInterval(tick, POLL_INTERVAL_MS);
 		},
 		stop() {
