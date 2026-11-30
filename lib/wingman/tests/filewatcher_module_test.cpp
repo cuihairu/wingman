@@ -1,7 +1,9 @@
-// filewatcher 脚本模块桥接接真测试：ModuleDescriptor 函数直调（同
-// script_modules_test 模式）+ 真实 inotify 目录（原生链路由 filewatcher_test
-// 覆盖，本文件验桥接面——门控拒绝 / 回调载荷 / 事件面 / 路径簿记）。
-// 回调从 inotify 后端线程异步到达，断言一律正向轮询。
+// filewatcher script-module bridge against the real backend: direct ModuleDescriptor
+// function calls (same pattern as script_modules_test) + a real inotify directory
+// (the native chain is covered by filewatcher_test; this file verifies the bridge
+// surface — gating rejection / callback payload / event surface / path bookkeeping).
+// Callbacks arrive asynchronously from the inotify backend thread, so assertions
+// always poll forward.
 #ifdef __linux__
 
 #include <gtest/gtest.h>
@@ -28,7 +30,7 @@ namespace {
 bool findModule(const char* name, ModuleDescriptor& out) {
     for (const auto& mod : wingman::script::modules::getAllModules()) {
         if (mod.name == name) {
-            out = mod; // 按值拷贝：getAllModules() 临时 vector 取址即悬垂
+            out = mod; // copy by value: taking the address of getAllModules()'s temporary vector would dangle
             return true;
         }
     }
@@ -87,8 +89,8 @@ TEST(FileWatcherModuleTest, NonThreadSafeCallableRejected) {
     ScriptValue badCallable = ScriptValue::fromCallable(
         [](const std::vector<ScriptValue>&) { return ScriptValue::null(); }, false);
     const ScriptValue result = (*watch)({ScriptValue::fromString("/tmp"), badCallable});
-    EXPECT_EQ(result.asInt(), 0); // 0 = 注册失败
-    EXPECT_FALSE(errorText.empty()); // 门控错误事件已携带文案
+    EXPECT_EQ(result.asInt(), 0); // 0 = registration failed
+    EXPECT_FALSE(errorText.empty()); // the gating error event carries the message text
 
     EventHub::instance().unsubscribe(sub);
 }
@@ -104,8 +106,8 @@ TEST(FileWatcherModuleTest, WatchReceivesChangeAndEvent) {
     const std::string dir = uniqueTempDir();
 
     std::mutex mutex;
-    std::vector<std::string> actions; // 回调载荷 type 序列（create+modify 同拍到达）
-    std::string lastEventPath;         // filewatcher.changed 事件载荷 path
+    std::vector<std::string> actions; // sequence of callback payload types (create+modify often arrive in the same burst)
+    std::string lastEventPath;         // filewatcher.changed event payload path
     int changedEvents = 0;
     const uint64_t evtSub = EventHub::instance().subscribe("filewatcher.changed",
         [&](const EventMessage& msg) {
@@ -127,7 +129,7 @@ TEST(FileWatcherModuleTest, WatchReceivesChangeAndEvent) {
     const ScriptValue reg = (*watch)({ScriptValue::fromString(dir), okCallable});
     ASSERT_GT(reg.asInt(), 0);
 
-    // 写文件触发 inotify 事件（新建 = added）
+    // Writing a file triggers the inotify event (creation = added)
     const std::string file = (fs::path(dir) / "hello.txt").string();
     {
         std::ofstream(file) << "content";
@@ -140,14 +142,15 @@ TEST(FileWatcherModuleTest, WatchReceivesChangeAndEvent) {
     EXPECT_TRUE(got) << "script callback not invoked for file creation";
     {
         std::lock_guard<std::mutex> lock(mutex);
-        // 写文件触发 create+modify 两拍：断言 added 在序列中出现过
-        // （末拍竞争会让最后一个 type 是 modified，不能只断言末元素）
+        // Writing a file triggers create+modify bursts: assert that "added" appeared in
+        // the sequence (a trailing-race can make the last type "modified", so we cannot
+        // assert only the last element)
         bool hasAdded = false;
         for (const auto& a : actions) {
             if (a == "added") hasAdded = true;
         }
         EXPECT_TRUE(hasAdded);
-        EXPECT_EQ(lastEventPath, file); // 事件面与回调同源
+        EXPECT_EQ(lastEventPath, file); // event surface and callback share the same source
         EXPECT_GT(changedEvents, 0);
     }
 
@@ -172,7 +175,7 @@ TEST(FileWatcherModuleTest, PathBookkeepingQueries) {
     ASSERT_NE(isWatching, nullptr);
     ASSERT_NE(getWatchedPaths, nullptr);
 
-    // 开工清场（其他用例可能残留）
+    // Clear the slate before starting (other cases may leave residue)
     (*unwatchAll)({});
     ScriptValue okCallable = ScriptValue::fromCallable(
         [](const std::vector<ScriptValue>&) { return ScriptValue::null(); }, true);
@@ -187,11 +190,12 @@ TEST(FileWatcherModuleTest, PathBookkeepingQueries) {
 
     EXPECT_EQ((*isWatching)({ScriptValue::fromString(dirA)}).asBool(), true);
     EXPECT_EQ((*isWatching)({ScriptValue::fromString("/no-such-path-xyz")}).asBool(), false);
-    // 非 bool 的 recursive 按缺省（true）处理，不拒绝（重复注册同路径 = 替换旧观察）
+    // A non-bool recursive argument is treated as the default (true), not rejected
+    // (registering the same path again = replacing the old watch)
     const ScriptValue regBad = (*watch)({ScriptValue::fromString(dirA), okCallable, ScriptValue::fromString("x")});
     EXPECT_GT(regBad.asInt(), 0);
 
-    // 路径簿记反映到查询面
+    // Path bookkeeping is reflected in the query surface
     bool hasA = false, hasB = false;
     {
         const ScriptValue paths = (*getWatchedPaths)({});
@@ -204,13 +208,13 @@ TEST(FileWatcherModuleTest, PathBookkeepingQueries) {
     EXPECT_TRUE(hasA);
     EXPECT_TRUE(hasB);
 
-    // 参数校验：path 非 string / callback 非 callable
+    // Argument validation: path not a string / callback not callable
     EXPECT_EQ((*watch)({ScriptValue::fromInt(1), okCallable}).asInt(), 0);
     EXPECT_EQ((*watch)({ScriptValue::fromString(dirA)}).asInt(), 0);
 
     EXPECT_EQ((*unwatch)({ScriptValue::fromString(dirA)}).asBool(), true);
     EXPECT_EQ((*isWatching)({ScriptValue::fromString(dirA)}).asBool(), false);
-    EXPECT_EQ((*unwatch)({ScriptValue::fromString(dirA)}).asBool(), false); // 重复注销
+    EXPECT_EQ((*unwatch)({ScriptValue::fromString(dirA)}).asBool(), false); // duplicate unregister
 
     (*unwatchAll)({});
     EXPECT_EQ((*isWatching)({ScriptValue::fromString(dirB)}).asBool(), false);

@@ -1,25 +1,25 @@
-// LuaScriptEngine 缺口补测（gcovr：lua_script_engine.cpp 55%、75 行未覆盖）。
+// LuaScriptEngine gap coverage (gcovr: lua_script_engine.cpp 55%, 75 lines uncovered).
 //
-// 覆盖面：initialize 沙箱/非沙箱分支与 require("wingman") 钩子（round-1
-// 修复的安装路径此前从未被非沙箱初始化驱动过）、config.env 注入、
-// executeString/executeFile 成败路径、callFunction 全链（未找到/参数转换/
-// 返回转换/错误传播）、registerModule 注册函数被 Lua 调用（含 C++ 异常
-// 传播为 Lua error）、set/getGlobal 往返、enable/disableSandbox 语义、
-// print 输出捕获（变参制表符分隔 + 非 string 走 tostring，匹配 Lua 原生）。
+// Coverage: initialize sandboxed/non-sandboxed branches and the require("wingman") hook (the install path
+// fixed in round-1 had never been driven by non-sandboxed initialize), config.env injection,
+// executeString/executeFile success and failure paths, the full callFunction chain (not found / argument conversion /
+// return conversion / error propagation), registerModule functions called from Lua (including C++ exceptions
+// propagating as Lua errors), set/getGlobal round trips, enable/disableSandbox semantics,
+// print output capture (variadic tab separation + non-string via tostring, matching native Lua).
 //
-// 登记口径（不写假用例）：
-// - initialize 的 catch 分支（lastError + return false）为防御性收口：
-//   open_libraries / env 注入 / prelude 在无故障注入时不可达抛错路径，
-//   无自然触发手段，不造 env-fault 用例；
-// - 沙箱/非沙箱 open_libraries 的实参行（sol 变参模板展开）历史报告常年
-//   无覆盖归因——两分支本身均被执行（沙箱经 StandaloneMode、非沙箱经本
-//   文件用例），行归因是否改善以本轮 gcovr 输出为准；
-// - setOutputCallback 的「initialize 前调用 → print 不被覆盖」为当前真实
-//   契约（回调被保存但 set_function 被 initialized_ 门挡下），按现状钉死，
-//   不按理想行为断言。
+// Registration scope (no fake cases written):
+// - initialize's catch branch (lastError + return false) is defensive close-out:
+//   open_libraries / env injection / prelude have no reachable throw paths without fault injection;
+//   no natural trigger exists, so no env-fault cases are manufactured;
+// - the sandboxed/non-sandboxed open_libraries argument lines (sol variadic template expansion) have historically
+//   shown no coverage attribution -- both branches do execute (sandbox via StandaloneMode, non-sandbox via this
+//   file's cases); whether line attribution improves will be judged by this round's gcovr output;
+// - setOutputCallback's "called before initialize -> print is not overridden" is the current real
+//   contract (the callback is saved but set_function is blocked by the initialized_ gate); pinned as-is,
+//   not asserted against ideal behavior.
 //
-// 平台说明：纯引擎 API + std::filesystem（临时 .lua 文件），无 POSIX/X11
-// 分支，Windows CI 全量参与。
+// Platform note: pure engine API + std::filesystem (temporary .lua files), no POSIX/X11
+// branches; Windows CI participates fully.
 
 #include <gtest/gtest.h>
 
@@ -40,7 +40,7 @@ using wingman::lua::LuaScriptEngine;
 
 class LuaScriptEngineTest : public ::testing::Test {
 protected:
-    // 每用例独立临时 .lua 路径（时间戳 + 序号防同进程/跨进程撞名）
+    // Per-case independent temporary .lua path (timestamp + sequence to avoid same-process/cross-process collisions)
     std::filesystem::path tempLuaFile(const std::string& content) {
         static int seq = 0;
         const auto name = "wm-luaengine-" +
@@ -63,7 +63,7 @@ protected:
     std::vector<std::filesystem::path> files_;
 };
 
-// ========== initialize：沙箱与非沙箱分支 ==========
+// ========== initialize: sandboxed and non-sandboxed branches ==========
 
 TEST_F(LuaScriptEngineTest, SandboxInitRemovesDangerousGlobals) {
     LuaScriptEngine engine;
@@ -71,8 +71,8 @@ TEST_F(LuaScriptEngineTest, SandboxInitRemovesDangerousGlobals) {
     config.sandboxed = true;
     ASSERT_TRUE(engine.initialize(config));
 
-    // applySandbox 置 nil 的全集：io/os/debug/package + dofile/loadfile/load；
-    // require 不在禁用列——以仅解析 wingman 表的受控 shim 替代
+    // Full set that applySandbox sets to nil: io/os/debug/package + dofile/loadfile/load;
+    // require is not on the disable list -- replaced by a controlled shim that resolves only the wingman table
     EXPECT_TRUE(engine.executeString(
         "return io == nil and os == nil and debug == nil and package == nil "
         "and dofile == nil and loadfile == nil and load == nil and require ~= nil"));
@@ -80,7 +80,7 @@ TEST_F(LuaScriptEngineTest, SandboxInitRemovesDangerousGlobals) {
 
 TEST_F(LuaScriptEngineTest, NonSandboxInitOpensFullStdlib) {
     LuaScriptEngine engine;
-    ASSERT_TRUE(engine.initialize()); // 默认 config.sandboxed = false
+    ASSERT_TRUE(engine.initialize()); // default config.sandboxed = false
 
     EXPECT_TRUE(engine.executeString(
         "return io ~= nil and os ~= nil and debug ~= nil and package ~= nil "
@@ -88,14 +88,14 @@ TEST_F(LuaScriptEngineTest, NonSandboxInitOpensFullStdlib) {
 }
 
 TEST_F(LuaScriptEngineTest, RequireWingmanResolvesInNonSandboxMode) {
-    // package.preload["wingman"] 钩子只在非沙箱模式安装（沙箱 package 为 nil，
-    // prelude 引用 nil 会抛错——round-1 修复把钩子收进 !sandboxed 分支）
+    // The package.preload["wingman"] hook is only installed in non-sandboxed mode (sandbox package is nil,
+    // the prelude referencing nil would throw -- the round-1 fix moved the hook into the !sandboxed branch)
     LuaScriptEngine engine;
     ASSERT_TRUE(engine.initialize());
 
     ASSERT_TRUE(engine.executeString("wingman_req = require(\"wingman\")"));
     const auto required = engine.getGlobal("wingman_req");
-    EXPECT_TRUE(required.isObject()) << "require(\"wingman\") 应解析为 wingman 表";
+    EXPECT_TRUE(required.isObject()) << "require(\"wingman\") should resolve to the wingman table";
 }
 
 TEST_F(LuaScriptEngineTest, SandboxRequireWingmanResolvesToGlobalTable) {
@@ -104,7 +104,7 @@ TEST_F(LuaScriptEngineTest, SandboxRequireWingmanResolvesToGlobalTable) {
     config.sandboxed = true;
     ASSERT_TRUE(engine.initialize(config));
 
-    // applySandbox 的 require shim 只解析内存 wingman 表
+    // applySandbox's require shim resolves only the in-memory wingman table
     EXPECT_TRUE(engine.executeString("return require(\"wingman\") == wingman"));
     const auto required = engine.getGlobal("wingman");
     EXPECT_TRUE(required.isObject());
@@ -116,7 +116,7 @@ TEST_F(LuaScriptEngineTest, SandboxRequireRejectsOtherModules) {
     config.sandboxed = true;
     ASSERT_TRUE(engine.initialize(config));
 
-    // shim 之外的模块名显式报错，无文件加载旁路
+    // Module names beyond the shim error explicitly, with no file-loading bypass
     EXPECT_FALSE(engine.executeString("require(\"io\")"));
     EXPECT_FALSE(engine.executeString("require(\"other\")"));
     EXPECT_FALSE(engine.getLastError().empty());
@@ -139,7 +139,7 @@ TEST_F(LuaScriptEngineTest, SandboxRequireSeesRegisteredModules) {
         "x:int, y:int -> int"});
     engine.registerModule(mod);
 
-    // 沙箱脚本按现行惯用法 require("wingman") 后取模块，等价于直接取全局表
+    // Sandbox scripts use the current idiom require("wingman") then fetch the module, equivalent to reading the global table
     ASSERT_TRUE(engine.executeString("wm_sum = require(\"wingman\").wmtest.add(2, 5)"));
     const auto sum = engine.getGlobal("wm_sum");
     EXPECT_TRUE(sum.isInt());
@@ -163,8 +163,8 @@ TEST_F(LuaScriptEngineTest, EnvVarsExposedAsUnderscoreENVGlobals) {
 TEST_F(LuaScriptEngineTest, InitializeIsIdempotent) {
     LuaScriptEngine engine;
     ASSERT_TRUE(engine.initialize());
-    EXPECT_TRUE(engine.initialize()); // initialized_ 早退，状态不重建
-    EXPECT_TRUE(engine.executeString("return 1")); // 状态仍可用
+    EXPECT_TRUE(engine.initialize()); // initialized_ early-returns, state not rebuilt
+    EXPECT_TRUE(engine.executeString("return 1")); // state still usable
 }
 
 // ========== executeString / executeFile ==========
@@ -175,11 +175,11 @@ TEST_F(LuaScriptEngineTest, ExecuteStringReportsFailureWithLastError) {
 
     EXPECT_TRUE(engine.executeString("return 1 + 1"));
 
-    // 语法错误：safe_script 结果 invalid → lastError 非空
+    // Syntax error: safe_script result invalid -> lastError non-empty
     EXPECT_FALSE(engine.executeString("this is ((( not lua"));
     EXPECT_FALSE(engine.getLastError().empty());
 
-    // 运行时错误：error() 消息进入 lastError
+    // Runtime error: the error() message lands in lastError
     EXPECT_FALSE(engine.executeString("error(\"boom\")"));
     EXPECT_NE(engine.getLastError().find("boom"), std::string::npos);
 }
@@ -248,7 +248,7 @@ TEST_F(LuaScriptEngineTest, CallFunctionNilReturnYieldsNullValue) {
 }
 
 TEST_F(LuaScriptEngineTest, CallFunctionConvertsMixedScalarArgs) {
-    // toLuaObject 三种标量转换 + Lua 侧 tostring（int 打印不带 .0）
+    // toLuaObject three scalar conversions + Lua-side tostring (int prints without .0)
     LuaScriptEngine engine;
     ASSERT_TRUE(engine.initialize());
     ASSERT_TRUE(engine.executeString(
@@ -263,7 +263,7 @@ TEST_F(LuaScriptEngineTest, CallFunctionConvertsMixedScalarArgs) {
 }
 
 TEST_F(LuaScriptEngineTest, CallFunctionPreservesIntegerVsFloat) {
-    // Lua 5.4 数字保整数性：lua_isinteger 分流 Int/Float（marshal 契约）
+    // Lua 5.4 numbers preserve integrality: lua_isinteger splits Int/Float (marshal contract)
     LuaScriptEngine engine;
     ASSERT_TRUE(engine.initialize());
     ASSERT_TRUE(engine.executeString("function wm_id(a) return a end"));
@@ -296,7 +296,7 @@ TEST_F(LuaScriptEngineTest, RegisteredModuleFunctionCallableFromLua) {
         "x:int, y:int -> int"});
     engine.registerModule(mod);
 
-    // 注册函数被 Lua 调用：驱动注册 lambda 的实参收集 + funcCopy 调用 + 返回转换
+    // Registered function called from Lua: drives the registered lambda's argument collection + funcCopy call + return conversion
     ASSERT_TRUE(engine.executeString("wm_sum = wingman.wmtest.add(2, 5)"));
     const auto sum = engine.getGlobal("wm_sum");
     EXPECT_TRUE(sum.isInt());
@@ -334,7 +334,7 @@ TEST_F(LuaScriptEngineTest, RegisteredModuleThrowingPropagatesAsLuaError) {
         "() -> error"});
     engine.registerModule(mod);
 
-    // C++ 异常 → sol::error 重新抛出 → executeString 捕为失败 + lastError
+    // C++ exception -> rethrown as sol::error -> executeString reports failure + lastError
     EXPECT_FALSE(engine.executeString("wingman.wmtest.boom()"));
     EXPECT_NE(engine.getLastError().find("c++ boom"), std::string::npos);
 }
@@ -346,10 +346,10 @@ TEST_F(LuaScriptEngineTest, RegisterModuleBeforeInitializeIsIgnored) {
     mod.functions.push_back({"f", [](const std::vector<ScriptValue>&) {
         return ScriptValue::null();
     }, "() -> nil"});
-    engine.registerModule(mod); // 未初始化：no-op，不崩溃
+    engine.registerModule(mod); // uninitialized: no-op, no crash
 
     ASSERT_TRUE(engine.initialize());
-    // wingman 表存在但 early 模块未注册
+    // wingman table exists but the early module was never registered
     EXPECT_TRUE(engine.executeString("return wingman.early == nil"));
 }
 
@@ -389,11 +389,11 @@ TEST_F(LuaScriptEngineTest, GetGlobalUnknownYieldsNull) {
 
 TEST_F(LuaScriptEngineTest, GlobalAccessBeforeInitializeIsNoop) {
     LuaScriptEngine engine;
-    engine.setGlobal("g", ScriptValue::fromInt(1)); // 不崩溃
+    engine.setGlobal("g", ScriptValue::fromInt(1)); // no crash
     EXPECT_TRUE(engine.getGlobal("g").isNull());
 }
 
-// ========== 引擎标识 ==========
+// ========== Engine identity ==========
 
 TEST_F(LuaScriptEngineTest, LanguageNameAndExtensions) {
     LuaScriptEngine engine;
@@ -403,11 +403,11 @@ TEST_F(LuaScriptEngineTest, LanguageNameAndExtensions) {
     EXPECT_EQ(exts[0], ".lua");
 }
 
-// ========== 沙箱开关 ==========
+// ========== Sandbox toggle ==========
 
 TEST_F(LuaScriptEngineTest, EnableSandboxAfterInitStripsDangerousGlobals) {
     LuaScriptEngine engine;
-    ASSERT_TRUE(engine.initialize()); // 非沙箱：io 可用
+    ASSERT_TRUE(engine.initialize()); // non-sandboxed: io available
     ASSERT_TRUE(engine.executeString("return io ~= nil"));
 
     engine.enableSandbox(EngineConfig{});
@@ -416,9 +416,9 @@ TEST_F(LuaScriptEngineTest, EnableSandboxAfterInitStripsDangerousGlobals) {
 }
 
 TEST_F(LuaScriptEngineTest, DisableSandboxRestoresOnlyIoOsDebug) {
-    // 契约（按现状钉）：disableSandbox 只重开 io/os/debug 三个库——
-    // package 不恢复（applySandbox 置 nil 后无还原路径）；require 保持
-    // 沙箱 shim（仅 wingman 可解析），不升级为完整 package 语义
+    // Contract (pinned as-is): disableSandbox only reopens the io/os/debug three libraries --
+    // package is not restored (applySandbox set it to nil with no restore path); require keeps
+    // the sandbox shim (only wingman resolvable), not upgraded to full package semantics
     LuaScriptEngine engine;
     EngineConfig config;
     config.sandboxed = true;
@@ -432,12 +432,12 @@ TEST_F(LuaScriptEngineTest, DisableSandboxRestoresOnlyIoOsDebug) {
 
 TEST_F(LuaScriptEngineTest, DisableSandboxBeforeInitializeIsNoop) {
     LuaScriptEngine engine;
-    engine.disableSandbox(); // initialized_ 门：不崩溃
+    engine.disableSandbox(); // initialized_ gate: no crash
     EXPECT_TRUE(engine.initialize());
     EXPECT_TRUE(engine.executeString("return os ~= nil"));
 }
 
-// ========== print 输出捕获 ==========
+// ========== print output capture ==========
 
 TEST_F(LuaScriptEngineTest, OutputCallbackCapturesSimplePrint) {
     LuaScriptEngine engine;
@@ -450,7 +450,7 @@ TEST_F(LuaScriptEngineTest, OutputCallbackCapturesSimplePrint) {
 }
 
 TEST_F(LuaScriptEngineTest, OutputCallbackFormatsMixedArgsLikeLua) {
-    // 变参制表符分隔；非 string 值走 Lua tostring（int 无 .0、bool 小写）
+    // Variadic arguments tab-separated; non-string values go through Lua tostring (int without .0, bool lowercase)
     LuaScriptEngine engine;
     ASSERT_TRUE(engine.initialize());
 
@@ -472,13 +472,13 @@ TEST_F(LuaScriptEngineTest, OutputCallbackEmptyPrintYieldsEmptyLine) {
     });
     ASSERT_TRUE(engine.executeString("print()"));
     EXPECT_EQ(calls, 1);
-    EXPECT_EQ(captured, ""); // 零变参：空串回调（无参循环体不执行）
+    EXPECT_EQ(captured, ""); // zero variadic args: empty-string callback (loop body never runs)
 }
 
 TEST_F(LuaScriptEngineTest, OutputCallbackSetBeforeInitializeDoesNotCapture) {
-    // 按现状钉契约：initialize 前调用 setOutputCallback 只保存回调，
-    // print 覆盖（set_function）被 initialized_ 门跳过——捕获不生效。
-    // 调用方（ScriptManager 等）必须在 initialize 之后安装回调。
+    // Contract pinned as-is: calling setOutputCallback before initialize only saves the callback;
+    // the print override (set_function) is skipped by the initialized_ gate -- capture has no effect.
+    // Callers (ScriptManager etc.) must install the callback after initialize.
     LuaScriptEngine engine;
     int calls = 0;
     engine.setOutputCallback([&](const std::string&) { ++calls; });
@@ -494,7 +494,7 @@ TEST_F(LuaScriptEngineTest, ShutdownDisablesExecutionAndIsIdempotent) {
     ASSERT_TRUE(engine.initialize());
     engine.shutdown();
     EXPECT_FALSE(engine.executeString("return 1"));
-    engine.shutdown(); // 二次 shutdown 不崩溃
+    engine.shutdown(); // second shutdown does not crash
 }
 
 } // namespace

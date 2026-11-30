@@ -1,11 +1,11 @@
-// MCP 协议层与 tool 面单测（三段）：
-// 1) handleMessage 协议矩阵：握手/版本协商/capabilities/错误码
-// 2) run() 逐行帧环回：parse 错误/CRLF/空行/多帧 id 对应
-// 3) callTool 工具面：注入 MockInput + 手写 MockUIA 元素树；script 腿走
-//    script_manager_exec_coverage_test.cpp 同款接线（registerLuaEngine；
-//    WINGMAN_HAS_LUA 来自 wingman 的 PUBLIC 定义，链接即见）。
-// UIA 生产门面腿仅 Linux（Windows 会话 0 有真实 UIA 后端，不可断言）。
-// 平台说明：除 Linux 生产腿外无平台分支，Windows CI 全量参与。
+// MCP protocol layer and tool-surface unit tests (three parts):
+// 1) handleMessage protocol matrix: handshake / version negotiation / capabilities / error codes
+// 2) run() line-by-line frame loopback: parse errors / CRLF / empty lines / multi-frame id correlation
+// 3) callTool tool surface: injected MockInput + hand-written MockUIA element tree; the script leg uses
+//    the same wiring as script_manager_exec_coverage_test.cpp (registerLuaEngine;
+//    WINGMAN_HAS_LUA comes from wingman's PUBLIC definition, visible on link).
+// The UIA production facade leg is Linux-only (Windows session 0 has a real UIA backend, not assertable).
+// Platform note: no platform branches outside the Linux production leg; Windows CI participates fully.
 
 #include <gtest/gtest.h>
 
@@ -32,8 +32,8 @@ using wingman::mcp::callTool;
 
 namespace {
 
-// 手写 UIA mock：仓库只 mock IInput（编译进 lib），IUIAManager/IUIAElement
-// 无现成 mock——此处按测试需要实现全部纯虚。
+// Hand-written UIA mock: the repo only mocks IInput (compiled into the lib); IUIAManager/IUIAElement
+// have no ready-made mock -- all pure virtuals implemented here as the tests need.
 class MockUIAElement : public wingman::IUIAElement {
 public:
     MockUIAElement(std::string name, std::string id, std::string className,
@@ -173,7 +173,7 @@ public:
     std::string getBackendName() const override { return "mock"; }
     bool isAvailable() const override { return true; }
 
-    // 树：root(Window) ─ ok(Button) ─ icon(Image) ─ deep(Unknown)
+    // Tree: root(Window) - ok(Button) - icon(Image) - deep(Unknown)
     //                └ cancel(Button) ─ text(TextBox)
     std::shared_ptr<MockUIAElement> root_ =
         std::make_shared<MockUIAElement>("Test Window", "win-1", "MainWindow",
@@ -201,7 +201,7 @@ private:
     }
 };
 
-// CallToolResult → text 首块 JSON 解包（tool 面 payload 都在 content[0].text）。
+// CallToolResult -> unwrap JSON from the first text block (tool-surface payloads all live in content[0].text).
 json unwrapResult(const std::optional<json>& callResult) {
     EXPECT_TRUE(callResult.has_value());
     if (!callResult) return json::object();
@@ -264,7 +264,7 @@ bool luaRegistered() {
 
 } // namespace
 
-// ========== 协议矩阵 ==========
+// ========== Protocol matrix ==========
 
 TEST_F(McpServerTest, InitializeEchoesSupportedVersion) {
     const json req = request(1, "initialize",
@@ -277,8 +277,8 @@ TEST_F(McpServerTest, InitializeEchoesSupportedVersion) {
     EXPECT_EQ(resp.at("id").get<int64_t>(), 1);
     const json& result = resp.at("result");
     EXPECT_EQ(result.at("protocolVersion").get<std::string>(), "2024-11-05");
-    // capabilities 必带 tools 且必须是空对象：裸 {} 会被 nlohmann 序列化成
-    // null，客户端读成未声明能力（冒烟实测抓过）
+    // capabilities must carry tools and it must be an empty object: a bare {} gets serialized by nlohmann as
+    // null and clients read it as undeclared capability (caught in a real smoke test)
     ASSERT_TRUE(result.at("capabilities").at("tools").is_object());
     EXPECT_TRUE(result.at("capabilities").at("tools").empty());
     EXPECT_EQ(result.at("serverInfo").at("name").get<std::string>(), "wingman");
@@ -382,7 +382,7 @@ TEST_F(McpServerTest, ToolsCallWithNonObjectArgumentsIs32602) {
     EXPECT_EQ(resp.at("error").at("code").get<int>(), -32602);
 }
 
-// ========== run() 逐行帧环回 ==========
+// ========== run() line-by-line frame loopback ==========
 
 TEST_F(McpServerTest, ParseErrorReturns32700WithNullId) {
     std::istringstream in("this is not json\n");
@@ -424,14 +424,14 @@ TEST_F(McpServerTest, MultipleFramesRespondLineByLineAndSkipNotifications) {
     server_.run(in, out);
 
     const auto lines = splitLines(out.str());
-    ASSERT_EQ(lines.size(), 2u); // notification 不产生帧
+    ASSERT_EQ(lines.size(), 2u); // notification produces no frame
     EXPECT_EQ(json::parse(lines[0]).at("id").get<int>(), 13);
     const json tools = json::parse(lines[1]).at("result").at("tools");
     EXPECT_EQ(tools.size(), 7u);
 }
 
 TEST_F(McpServerTest, ToolFailureInRunLoopIsErrorResultNotProtocolError) {
-    // tool 内失败 = result.isError（LLM 可见）；找不到 tool 才是协议 error
+    // Failure inside a tool = result.isError (visible to the LLM); only a missing tool is a protocol error
     std::istringstream in(request(15, "tools/call",
                                  {{"name", "wingman_script_run"},
                                   {"arguments", json::object()}})
@@ -447,7 +447,7 @@ TEST_F(McpServerTest, ToolFailureInRunLoopIsErrorResultNotProtocolError) {
     EXPECT_TRUE(resp.at("result").at("isError").get<bool>());
 }
 
-// ========== 工具面：uia_tree / uia_find ==========
+// ========== Tool surface: uia_tree / uia_find ==========
 
 TEST_F(McpToolsTest, UiaTreeReturnsNestedTreeWithHandles) {
     const json payload = unwrapResult(callTool("wingman_uia_tree", json::object(), ctx_));
@@ -459,18 +459,18 @@ TEST_F(McpToolsTest, UiaTreeReturnsNestedTreeWithHandles) {
     EXPECT_TRUE(root.at("bounds").contains("width"));
     EXPECT_TRUE(root.contains("children"));
 
-    // 层级 2：root 的 children（depth 2）
+    // Level 2: root's children (depth 2)
     const json& level2 = root.at("children");
     ASSERT_EQ(level2.size(), 2u);
     EXPECT_EQ(level2[0].at("name").get<std::string>(), "OK");
     EXPECT_EQ(level2[0].at("role").get<std::string>(), "Button");
 
-    // 层级 3：grandchild（depth 1）仍带 children 数组
+    // Level 3: grandchild (depth 1) still carries a children array
     const json& grandchild = level2[0].at("children");
     ASSERT_EQ(grandchild.size(), 1u);
     EXPECT_EQ(grandchild[0].at("name").get<std::string>(), "OK Icon");
 
-    // 层级 4：深度上限截断（depth 0 不再展开 children 键）
+    // Level 4: depth cap truncation (depth 0 no longer expands the children key)
     const json& greatGrandchild = grandchild[0].at("children");
     ASSERT_EQ(greatGrandchild.size(), 1u);
     EXPECT_EQ(greatGrandchild[0].at("name").get<std::string>(), "Deep");
@@ -486,7 +486,7 @@ TEST_F(McpToolsTest, UiaTreeNullRootIsEmptyResultNotError) {
 }
 
 TEST_F(McpToolsTest, UiaTreeWindowNotFoundIsError) {
-    // Window::find 对不存在的标题在两平台都返回 0 → 明确报错不静默换前台
+    // Window::find returns 0 on both platforms for a missing title -> explicit error, not silently switching foreground
     const json payload =
         unwrapResult(callTool("wingman_uia_tree", {{"window", "no-such-window-98765"}}, ctx_));
     EXPECT_TRUE(payload.at("error").get<std::string>().find("window not found") !=
@@ -531,7 +531,7 @@ TEST_F(McpToolsTest, UiaFindUnknownRoleRejected) {
     EXPECT_TRUE(payload.at("error").get<std::string>().find("unknown role") != std::string::npos);
 }
 
-// ========== 工具面：uia_click / uia_action ==========
+// ========== Tool surface: uia_click / uia_action ==========
 
 TEST_F(McpToolsTest, UiaClickByHandleFromFind) {
     const json found = unwrapResult(callTool("wingman_uia_find", {{"name", "OK"}}, ctx_));
@@ -549,18 +549,18 @@ TEST_F(McpToolsTest, UiaClickByName) {
 }
 
 TEST_F(McpToolsTest, UiaClickFailuresStayExplicit) {
-    // 失败不转坐标：click() 假返回明确 isError
+    // Failure does not move coordinates: click() faked to return gives an explicit isError
     ok_->setClickSucceeds(false);
     const json found = unwrapResult(callTool("wingman_uia_find", {{"name", "OK"}}, ctx_));
     const int handle = found.at("elements")[0].at("handle").get<int>();
     const json failed = unwrapResult(callTool("wingman_uia_click", {{"handle", handle}}, ctx_));
     EXPECT_TRUE(failed.at("error").get<std::string>().find("click failed") != std::string::npos);
 
-    // 无定位标识
+    // No locator
     const json noId = unwrapResult(callTool("wingman_uia_click", json::object(), ctx_));
     EXPECT_TRUE(noId.contains("error"));
 
-    // 坏句柄
+    // Bad handle
     const json badHandle =
         unwrapResult(callTool("wingman_uia_click", {{"handle", 987654321}}, ctx_));
     EXPECT_TRUE(badHandle.at("error").get<std::string>().find("invalid element handle") !=
@@ -615,7 +615,7 @@ TEST_F(McpToolsTest, UiaActionValidationMatrix) {
     };
     const int okHandle = handleOf("OK");
 
-    // 缺 handle / 缺 action / 坏 handle / 未知 action
+    // Missing handle / missing action / bad handle / unknown action
     EXPECT_TRUE(actionPayload({{"action", "click"}}).contains("error"));
     EXPECT_TRUE(actionPayload({{"handle", okHandle}}).contains("error"));
     EXPECT_NE(actionPayload({{"handle", 12321}, {"action", "click"}})
@@ -630,7 +630,7 @@ TEST_F(McpToolsTest, UiaActionValidationMatrix) {
               std::string::npos);
 }
 
-// ========== 工具面：input_click（MockInput 注入） ==========
+// ========== Tool surface: input_click (MockInput injection) ==========
 
 TEST_F(McpToolsTest, InputClickMovesThenClicks) {
     wingman::platform::mock::MockInput input;
@@ -663,7 +663,7 @@ TEST_F(McpToolsTest, InputClickValidationMatrix) {
     EXPECT_EQ(input.getClickCallCount(wingman::platform::MouseButton::Left), 0);
 }
 
-// ========== 工具面：screen_shot（vision 编译分支） ==========
+// ========== Tool surface: screen_shot (vision compile branch) ==========
 
 TEST_F(McpToolsTest, ScreenShotWithoutVisionBuildIsExplicitError) {
 #ifdef WINGMAN_ENABLE_VISION
@@ -684,18 +684,18 @@ TEST_F(McpToolsTest, ScreenShotRegionValidation) {
 }
 #endif
 
-// ========== 工具面：script_run（真实 Lua 引擎） ==========
+// ========== Tool surface: script_run (real Lua engine) ==========
 
 class McpScriptTest : public ::testing::Test {
 protected:
     void SetUp() override {
 #ifdef WINGMAN_HAS_LUA
-        // 幂等（内部 static registrar），与 runtime main 的调用等价
+        // Idempotent (internal static registrar), equivalent to runtime main's call
         wingman::lua::registerLuaEngine();
 #endif
     }
 
-    // script tool 不注入（生产路径：ctx.scriptManager 为空 → 局部 manager）
+    // script tool not injected (production path: ctx.scriptManager empty -> local manager)
     ToolContext ctx_;
 };
 
@@ -731,8 +731,8 @@ TEST_F(McpScriptTest, ScriptRunValidationMatrix) {
 TEST_F(McpScriptTest, ScriptRunTimeoutReportsErrorAndAbandons) {
 #ifdef WINGMAN_HAS_LUA
     if (!luaRegistered()) GTEST_SKIP() << "lua engine not available";
-    // 有限长循环（同 script_manager_exec_coverage_test 先例：detached 线程
-    // 自然跑完，不用 while true 忙等拖累全量）
+    // Bounded loop (same precedent as script_manager_exec_coverage_test: the detached thread
+    // finishes naturally, no while-true busy-wait dragging down the full run)
     const std::string code =
         "local n = 0\nfor i = 1, 500000000 do n = n + i end\nreturn n\n";
     const json payload = unwrapResult(callTool("wingman_script_run",
@@ -744,11 +744,11 @@ TEST_F(McpScriptTest, ScriptRunTimeoutReportsErrorAndAbandons) {
 #endif
 }
 
-// ========== role 名往返全枚举 / tool crash 兜底 ==========
+// ========== role name round-trip full enumeration / tool crash fallback ==========
 
 TEST_F(McpToolsTest, UiaFindCyclesAllKnownRoles) {
-    // roleFromString 全表轮询：每个合法 role 名都被接受（不报 unknown role）。
-    // "Unknown" 除外——工具把 Unknown 当哨兵（无意义查询），显式请求即报错。
+    // roleFromString full-table sweep: every valid role name is accepted (no unknown-role error).
+    // "Unknown" excepted -- the tool treats Unknown as a sentinel (meaningless query); requesting it explicitly errors.
     static const std::vector<const char*> kRoleNames = {
         "Window", "Button", "TextBox", "CheckBox", "RadioButton", "ComboBox",
         "ListBox", "ListItem", "Menu", "MenuItem", "Table", "Tree", "TreeItem",
@@ -763,8 +763,8 @@ TEST_F(McpToolsTest, UiaFindCyclesAllKnownRoles) {
 }
 
 TEST_F(McpToolsTest, UiaTreeEmitsAllRoleNames) {
-    // roleToString 全枚举：21 个 role 的元素经树输出后名字齐全（LLM 消费面
-    // 只见名字不见整数枚举——键口径契约）
+    // roleToString full enumeration: all 21 role elements come out of the tree with names intact (the LLM consumer
+    // sees names, never integer enums -- key-scope contract)
     static const std::vector<std::pair<std::string, wingman::UIARole>> kAllRoles = {
         {"CheckBox", wingman::UIARole::CheckBox},
         {"RadioButton", wingman::UIARole::RadioButton},
@@ -793,7 +793,7 @@ TEST_F(McpToolsTest, UiaTreeEmitsAllRoleNames) {
     for (const auto& child : payload.at("elements").at("children")) {
         roles.push_back(child.at("role").get<std::string>());
     }
-    // fixture 树原有 OK/Cancel 两个 Button + 16 个新叶子
+    // Fixture tree originally had OK/Cancel Buttons + 16 new leaves
     ASSERT_EQ(roles.size(), kAllRoles.size() + 2u);
     std::sort(roles.begin(), roles.end());
     std::vector<std::string> expected;
@@ -807,9 +807,9 @@ TEST_F(McpToolsTest, UiaTreeEmitsAllRoleNames) {
 }
 
 TEST_F(McpToolsTest, ToolCrashBecomesErrorResult) {
-    // tool 内异常由协议层（handleToolsCall）兜成 isError（"tool crashed"），
-    // 进程不炸、协议流不断；callTool 直调不设防，异常按契约传播。
-    // crash 注入经 McpServer 的 ToolContext 构造缝（默认走生产单例）。
+    // Exceptions inside a tool are folded into isError by the protocol layer (handleToolsCall, "tool crashed");
+    // the process survives and the protocol stream continues; callTool direct call is unguarded, exceptions propagate per contract.
+    // Crash injection goes through McpServer's ToolContext construction seam (default takes the production singleton).
     manager_.root_->addChild(std::make_shared<ThrowingInfoElement>(
         "Crashy", "c-1", "Cls", wingman::UIARole::Button));
     McpServer server{"wingman", "9.9.9-test", ctx_};
@@ -827,11 +827,11 @@ TEST_F(McpToolsTest, ToolCrashBecomesErrorResult) {
               std::string::npos);
 }
 
-// ========== 生产门面腿（仅 Linux：无 UIA 后端 → 明确 isError） ==========
+// ========== Production facade leg (Linux only: no UIA backend -> explicit isError) ==========
 
 #ifndef _WIN32
 TEST(McpProductionFacadeTest, UiaToolsWithoutBackendReportUnsupported) {
-    ToolContext ctx; // 全 nullptr = 生产单例（Linux 工厂 nullptr → initialize false）
+    ToolContext ctx; // all nullptr = production singleton (Linux factory nullptr -> initialize false)
     const json payload = unwrapResult(callTool("wingman_uia_tree", json::object(), ctx));
     EXPECT_TRUE(payload.at("error").get<std::string>().find("not supported") !=
                 std::string::npos);

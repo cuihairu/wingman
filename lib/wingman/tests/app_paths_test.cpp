@@ -1,5 +1,7 @@
-// app_paths（应用数据目录/平台名）行为测试：目录创建、命名约定、平台名枚举。
-// CI 各平台都有 HOME/用户 Profile，appDataDir 正常路径应非空且已存在。
+// Behavior tests for app_paths (app data dir / platform name): directory
+// creation, naming convention, platform name enumeration.
+// Every CI platform provides HOME / the user profile, so the appDataDir happy
+// path should be non-empty and already exist.
 
 #include "wingman/platform/app_paths.hpp"
 

@@ -30,7 +30,7 @@ protected:
     void TearDown() override {
         clearMessages();
 #if !defined(_WIN32)
-        // 清理测试 socket 文件（server 正常 disconnect 会自 unlink，此处兜底）
+        // Clean up the test socket file (server disconnect unlinks it normally; this is a fallback)
         if (!config.serverName.empty()) {
             std::error_code ec;
             std::filesystem::remove(config.serverName, ec);
@@ -43,8 +43,8 @@ protected:
 #ifdef _WIN32
         return "wingman_test_" + std::to_string(++counter);
 #else
-        // Unix 后端把 serverName 当文件系统路径使用，须给真实 socket 绝对路径
-        // （裸名会把 socket 建到 cwd）；命名约定同 unix_socket_channel_test.cpp
+        // The Unix backend uses serverName as a filesystem path, so it needs a real absolute socket path
+        // (a bare name would create the socket in the cwd); naming convention same as unix_socket_channel_test.cpp
         const char* tmpdir = std::getenv("TMPDIR");
         std::string base = (tmpdir && *tmpdir) ? tmpdir : "/tmp";
         return base + "/wingman_ipc_test_" + std::to_string(::getpid()) + "_"

@@ -1,6 +1,9 @@
-// Lua 引擎基准：脚本往返是 workflow run()/任务执行体的公共路径，这里量
-// 纯执行、跨语言函数调用与全模块注册后的模块分发（kv 胶水端到端）三档。
-// 引擎创建/销毁成本单列（ScriptManager 每脚本一引擎的口径下是真实开销）。
+// Lua engine benchmark: script round-trips are the common path of workflow run()
+// and task bodies; this measures three tiers — pure execution, cross-language
+// function calls, and module dispatch after full module registration (kv glue
+// end-to-end).
+// Engine create/destroy cost is reported separately (a real overhead under
+// ScriptManager's one-engine-per-script model).
 
 #include "bench.hpp"
 
@@ -20,7 +23,7 @@ int main() {
     lua::registerLuaEngine();
     Bench b("lua");
 
-    b.header("引擎生命周期");
+    b.header("engine lifecycle");
     b.run("create + initialize + shutdown", [] {
         auto engine = script::ScriptEngineFactory::instance().createEngine("lua");
         engine->initialize();
@@ -30,7 +33,7 @@ int main() {
     auto engine = script::ScriptEngineFactory::instance().createEngine("lua");
     engine->initialize();
 
-    b.header("纯脚本执行");
+    b.header("pure script execution");
     b.run("executeString return 1+1", [&] {
         engine->executeString("return 1 + 1");
     }, 20000);
@@ -38,7 +41,7 @@ int main() {
     engine->executeString(
         "function bench_add(a, b, c) return a + b + c end");
 
-    b.header("跨语言函数调用");
+    b.header("cross-language function calls");
     script::ScriptValue result;
     b.run("callFunction bench_add(3 args)", [&] {
         engine->callFunction("bench_add",
@@ -46,7 +49,7 @@ int main() {
              script::ScriptValue::fromInt(3)}, result);
     }, 20000);
 
-    b.header("模块胶水端到端（全模块注册后）");
+    b.header("module glue end-to-end (after full module registration)");
     script::modules::registerAllModules(*engine);
     b.run("wingman.kv.set via executeString", [&] {
         engine->executeString("wingman.kv.set('bench_key', 'bench_value')");

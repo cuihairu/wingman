@@ -1,6 +1,7 @@
-// EventHub 吞吐基准：同步 exact-type 分发是系统事件面（桥接/触发/宏状态）
-// 的公共路径，这里量 emit 端到端成本与订阅 churn。
-// 进程级单例：各段之间 clear() 隔离。
+// EventHub throughput benchmark: synchronous exact-type dispatch is the common
+// path of the system event surface (bridge / trigger / macro state); this
+// measures emit end-to-end cost and subscription churn.
+// Process-level singleton: clear() isolates each section.
 
 #include "bench.hpp"
 
@@ -17,13 +18,13 @@ int main() {
     auto& hub = EventHub::instance();
     Bench b("event_hub");
 
-    b.header("emit 到 1 订阅者（空负载）");
+    b.header("emit to 1 subscriber (empty payload)");
     hub.subscribe("bench.one", [](const EventMessage&) {});
     b.run("emit empty payload, 1 subscriber", [&] {
         hub.emit("bench.one");
     }, 100000);
 
-    b.header("emit 到 10 订阅者（空负载）");
+    b.header("emit to 10 subscribers (empty payload)");
     for (int i = 0; i < 9; ++i) {
         hub.subscribe("bench.ten", [](const EventMessage&) {});
     }
@@ -31,7 +32,7 @@ int main() {
         hub.emit("bench.ten");
     }, 100000);
 
-    b.header("emit 携带 1KB 负载");
+    b.header("emit with 1KB payload");
     const std::string kb(1024, 'x');
     const nlohmann::json payload = {{"data", kb}, {"seq", 1}};
     hub.subscribe("bench.payload", [](const EventMessage&) {});
@@ -39,7 +40,7 @@ int main() {
         hub.emit("bench.payload", payload);
     }, 50000);
 
-    b.header("订阅注册/注销 churn");
+    b.header("subscription register/unregister churn");
     b.run("subscribe + unsubscribe cycle", [&] {
         const auto id = hub.subscribe("bench.churn", [](const EventMessage&) {});
         hub.unsubscribe(id);

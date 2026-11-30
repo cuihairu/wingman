@@ -11,7 +11,7 @@ namespace wingman::script::modules {
 }
 
 namespace {
-	// 测试辅助函数：调用模块函数
+	// Test helper: call a module function
 	ScriptValue callModule(const ModuleDescriptor& mod, const std::string& funcName, const std::vector<ScriptValue>& args) {
 		for (const auto& func : mod.functions) {
 			if (func.name == funcName) {
@@ -21,7 +21,7 @@ namespace {
 		return ScriptValue::null();
 	}
 
-	// 创建测试 INI 内容
+	// Create test INI content
 	std::string createTestIni() {
 		return R"(
 ; Global keys (must be before any section)
@@ -46,7 +46,7 @@ password = secret
 	}
 } // anonymous namespace
 
-// ========== INI 解析测试 ==========
+// ========== INI parsing tests ==========
 
 TEST(IniModuleTest, Decode_Simple) {
 	auto mod = createIniModule();
@@ -63,7 +63,7 @@ key3 = value3
 	auto result = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
 	ASSERT_EQ(result.type, ScriptValue::Type::Object);
-	EXPECT_EQ(result.objectVal.size(), 2);  // 两个 section
+	EXPECT_EQ(result.objectVal.size(), 2);  // two sections
 
 	ASSERT_NE(result.get("Section1"), nullptr);
 	EXPECT_EQ(result.get("Section1")->objectVal.size(), 2);
@@ -129,11 +129,11 @@ global_key2 = global_value2
 
 	ASSERT_EQ(result.type, ScriptValue::Type::Object);
 
-	// global_key1 在 section 之前，属于全局 section
+	// global_key1 appears before any section, belongs to the global section
 	ASSERT_NE(result.get(""), nullptr);
 	EXPECT_EQ(result.get("")->objectVal.size(), 1);
 
-	// global_key2 在 [Section] 之后，属于 Section
+	// global_key2 appears after [Section], belongs to Section
 	ASSERT_NE(result.get("Section"), nullptr);
  EXPECT_EQ(result.get("Section")->objectVal.size(), 2);
 }
@@ -180,7 +180,7 @@ key3 = value\\with\\backslash
 	EXPECT_EQ(section["key3"].asString(), "value\\with\\backslash");
 }
 
-// ========== INI 编码测试 ==========
+// ========== INI encode tests ==========
 
 TEST(IniModuleTest, Encode_Simple) {
 	auto mod = createIniModule();
@@ -243,7 +243,7 @@ TEST(IniModuleTest, Encode_MultipleSections) {
 	EXPECT_NE(encoded.find("[Section2]"), std::string::npos);
 }
 
-// ========== INI 读写操作测试 ==========
+// ========== INI read/write operation tests ==========
 
 TEST(IniModuleTest, Get_Section) {
 	auto mod = createIniModule();
@@ -256,7 +256,7 @@ key2 = value2
 
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
-	// 获取整个 section
+	// Get the whole section
 	auto section = callModule(mod, "get", {data, ScriptValue::fromString("Section1")});
 
 	ASSERT_EQ(section.type, ScriptValue::Type::Object);
@@ -276,7 +276,7 @@ key2 = value2
 
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
-	// 获取特定 key
+	// Get a specific key
 	auto value = callModule(mod, "get", {
 		data,
 		ScriptValue::fromString("Section1"),
@@ -296,11 +296,11 @@ key1 = value1
 
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
-	// 获取不存在的 section
+	// Get a nonexistent section
 	auto section1 = callModule(mod, "get", {data, ScriptValue::fromString("NonExistent")});
 	EXPECT_EQ(section1.type, ScriptValue::Type::Null);
 
-	// 获取不存在的 key
+	// Get a nonexistent key
 	auto key1 = callModule(mod, "get", {
 		data,
 		ScriptValue::fromString("Section1"),
@@ -319,7 +319,7 @@ key1 = value1
 
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
-	// 设置新 key（set 返回新对象，需要捕获返回值）
+	// Set a new key (set returns a new object; capture the return value)
 	data = callModule(mod, "set", {
 		data,
 		ScriptValue::fromString("Section1"),
@@ -327,7 +327,7 @@ key1 = value1
 		ScriptValue::fromString("value2")
 	});
 
-	// 验证
+	// Verify
 	auto value = callModule(mod, "get", {
 		data,
 		ScriptValue::fromString("Section1"),
@@ -347,7 +347,7 @@ key1 = value1
 
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
-	// 修改现有 key（set 返回新对象，需要捕获返回值）
+	// Modify an existing key (set returns a new object; capture the return value)
 	data = callModule(mod, "set", {
 		data,
 		ScriptValue::fromString("Section1"),
@@ -355,7 +355,7 @@ key1 = value1
 		ScriptValue::fromString("new_value")
 	});
 
-	// 验证
+	// Verify
 	auto value = callModule(mod, "get", {
 		data,
 		ScriptValue::fromString("Section1"),
@@ -375,7 +375,7 @@ key1 = value1
 
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
-	// 创建新 section（set 返回新对象，需要捕获返回值）
+	// Create a new section (set returns a new object; capture the return value)
 	data = callModule(mod, "set", {
 		data,
 		ScriptValue::fromString("Section2"),
@@ -383,7 +383,7 @@ key1 = value1
 		ScriptValue::fromString("value2")
 	});
 
-	// 验证 section 存在
+	// Verify the section exists
 	auto hasSection = callModule(mod, "has_section", {
 		data,
 		ScriptValue::fromString("Section2")
@@ -392,7 +392,7 @@ key1 = value1
 	EXPECT_TRUE(hasSection.asBool());
 }
 
-// ========== INI 删除操作测试 ==========
+// ========== INI delete operation tests ==========
 
 TEST(IniModuleTest, Delete_Section) {
 	auto mod = createIniModule();
@@ -407,13 +407,13 @@ key2 = value2
 
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
-	// 删除 section（delete 返回修改后的对象）
+	// Delete a section (delete returns the modified object)
 	data = callModule(mod, "delete", {
 		data,
 		ScriptValue::fromString("Section1")
 	});
 
-	// 验证 section 已删除
+	// Verify the section is deleted
 	auto hasSection = callModule(mod, "has_section", {
 		data,
 		ScriptValue::fromString("Section1")
@@ -421,7 +421,7 @@ key2 = value2
 
 	EXPECT_FALSE(hasSection.asBool());
 
-	// 验证其他 section 仍然存在
+	// Verify other sections still exist
 	auto hasSection2 = callModule(mod, "has_section", {
 		data,
 		ScriptValue::fromString("Section2")
@@ -441,14 +441,14 @@ key2 = value2
 
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
-	// 删除 key（delete 返回修改后的对象）
+	// Delete a key (delete returns the modified object)
 	data = callModule(mod, "delete", {
 		data,
 		ScriptValue::fromString("Section1"),
 		ScriptValue::fromString("key1")
 	});
 
-	// 验证 key 已删除
+	// Verify the key is deleted
 	auto hasKey = callModule(mod, "has_key", {
 		data,
 		ScriptValue::fromString("Section1"),
@@ -457,7 +457,7 @@ key2 = value2
 
 	EXPECT_FALSE(hasKey.asBool());
 
-	// 验证 section 中还有其他 key
+	// Verify other keys remain in the section
 	auto hasKey2 = callModule(mod, "has_key", {
 		data,
 		ScriptValue::fromString("Section1"),
@@ -477,27 +477,27 @@ key1 = value1
 
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
-	// 删除不存在的 section（返回原对象，数据不变）
+	// Delete a nonexistent section (returns the original object; data unchanged)
 	auto result1 = callModule(mod, "delete", {
 		data,
 		ScriptValue::fromString("NonExistent")
 	});
 
-	// 原数据应该保持不变
+	// The original data should remain unchanged
 	auto hasSection = callModule(mod, "has_section", {
 		result1,
 		ScriptValue::fromString("Section1")
 	});
 	EXPECT_TRUE(hasSection.asBool());
 
-	// 删除不存在的 key（返回原对象，数据不变）
+	// Delete a nonexistent key (returns the original object; data unchanged)
 	auto result2 = callModule(mod, "delete", {
 		data,
 		ScriptValue::fromString("Section1"),
 		ScriptValue::fromString("NonExistent")
 	});
 
-	// 原 key 应该仍然存在
+	// The original key should still exist
 	auto hasKey = callModule(mod, "has_key", {
 		result2,
 		ScriptValue::fromString("Section1"),
@@ -506,7 +506,7 @@ key1 = value1
 	EXPECT_TRUE(hasKey.asBool());
 }
 
-// ========== INI 检查操作测试 ==========
+// ========== INI check operation tests ==========
 
 TEST(IniModuleTest, HasSection) {
 	auto mod = createIniModule();
@@ -518,7 +518,7 @@ key1 = value1
 
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
-	// 存在的 section
+	// Existing section
 	auto result1 = callModule(mod, "has_section", {
 		data,
 		ScriptValue::fromString("Section1")
@@ -526,7 +526,7 @@ key1 = value1
 
 	EXPECT_TRUE(result1.asBool());
 
-	// 不存在的 section
+	// Nonexistent section
 	auto result2 = callModule(mod, "has_section", {
 		data,
 		ScriptValue::fromString("NonExistent")
@@ -545,7 +545,7 @@ key1 = value1
 
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
-	// 存在的 key
+	// Existing key
 	auto result1 = callModule(mod, "has_key", {
 		data,
 		ScriptValue::fromString("Section1"),
@@ -554,7 +554,7 @@ key1 = value1
 
 	EXPECT_TRUE(result1.asBool());
 
-	// 不存在的 key
+	// Nonexistent key
 	auto result2 = callModule(mod, "has_key", {
 		data,
 		ScriptValue::fromString("Section1"),
@@ -563,7 +563,7 @@ key1 = value1
 
 	EXPECT_FALSE(result2.asBool());
 
-	// 不存在的 section
+	// Nonexistent section
 	auto result3 = callModule(mod, "has_key", {
 		data,
 		ScriptValue::fromString("NonExistent"),
@@ -573,7 +573,7 @@ key1 = value1
 	EXPECT_FALSE(result3.asBool());
 }
 
-// ========== INI 查询操作测试 ==========
+// ========== INI query operation tests ==========
 
 TEST(IniModuleTest, Sections) {
 	auto mod = createIniModule();
@@ -637,7 +637,7 @@ key1 = value1
 	EXPECT_EQ(result.arrayVal.size(), 0);
 }
 
-// ========== INI 合并操作测试 ==========
+// ========== INI merge operation tests ==========
 
 TEST(IniModuleTest, Merge_Simple) {
 	auto mod = createIniModule();
@@ -659,7 +659,7 @@ TEST(IniModuleTest, Merge_Simple) {
 	});
 
 	ASSERT_EQ(result.type, ScriptValue::Type::Object);
-	EXPECT_EQ(result.objectVal.size(), 2);  // Section1 和 Section2
+	EXPECT_EQ(result.objectVal.size(), 2);  // Section1 and Section2
 	EXPECT_NE(result.get("Section1"), nullptr);
 	EXPECT_NE(result.get("Section2"), nullptr);
 }
@@ -687,12 +687,12 @@ TEST(IniModuleTest, Merge_Override) {
 	ASSERT_EQ(result.type, ScriptValue::Type::Object);
 
 	auto section = result.get("Section1")->objectVal;
-	EXPECT_EQ(section["key1"].asString(), "value1");  // 保留
-	EXPECT_EQ(section["key2"].asString(), "new_value2");  // 覆盖
-	EXPECT_EQ(section["key3"].asString(), "value3");  // 新增
+	EXPECT_EQ(section["key1"].asString(), "value1");  // preserved
+	EXPECT_EQ(section["key2"].asString(), "new_value2");  // overwritten
+	EXPECT_EQ(section["key3"].asString(), "value3");  // added
 }
 
-// ========== 集成测试 ==========
+// ========== Integration tests ==========
 
 TEST(IniModuleTest, RoundTrip) {
 	auto mod = createIniModule();
@@ -709,16 +709,16 @@ port = 8080
 debug = true
 )";
 
-	// 解码
+	// Decode
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(original)});
 
-	// 编码
+	// Encode
 	auto encoded = callModule(mod, "encode", {data});
 
-	// 再次解码
+	// Decode again
 	auto data2 = callModule(mod, "decode", {encoded});
 
-	// 验证数据一致
+	// Verify data consistency
 	auto dbHost = callModule(mod, "get", {
 		data2,
 		ScriptValue::fromString("Database"),
@@ -743,12 +743,12 @@ TEST(IniModuleTest, ComplexConfiguration) {
 
 	auto data = callModule(mod, "decode", {ScriptValue::fromString(content)});
 
-	// 验证所有 section 存在
+	// Verify all sections exist
 	EXPECT_TRUE(callModule(mod, "has_section", {data, ScriptValue::fromString("Server")}).asBool());
 	EXPECT_TRUE(callModule(mod, "has_section", {data, ScriptValue::fromString("Database")}).asBool());
 	EXPECT_TRUE(callModule(mod, "has_section", {data, ScriptValue::fromString("Empty")}).asBool());
 
-	// 验证 Server 配置
+	// Verify the Server config
 	auto serverHost = callModule(mod, "get", {
 		data,
 		ScriptValue::fromString("Server"),
@@ -763,7 +763,7 @@ TEST(IniModuleTest, ComplexConfiguration) {
 	});
 	EXPECT_EQ(serverPort.asString(), "8080");
 
-	// 验证 Database 配置
+	// Verify the Database config
 	auto dbHost = callModule(mod, "get", {
 		data,
 		ScriptValue::fromString("Database"),
@@ -771,7 +771,7 @@ TEST(IniModuleTest, ComplexConfiguration) {
 	});
 	EXPECT_EQ(dbHost.asString(), "db.example.com");
 
-	// 验证全局键（global_key 在 [Server] 之前，属于全局 section）
+	// Verify the global key (global_key is before [Server], belongs to the global section)
 	auto globalKey = callModule(mod, "get", {
 		data,
 		ScriptValue::fromString(""),

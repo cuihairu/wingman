@@ -15,7 +15,7 @@ TEST(CryptBase64Test, EncodeEmpty) {
 }
 
 TEST(CryptBase64Test, EncodeKnownVectors) {
-    // RFC 4648 测试向量
+    // RFC 4648 test vectors
     EXPECT_EQ(base64Encode({'f'}), "Zg==");
     EXPECT_EQ(base64Encode({'f', 'o'}), "Zm8=");
     EXPECT_EQ(base64Encode({'f', 'o', 'o'}), "Zm9v");
@@ -36,7 +36,7 @@ TEST(CryptBase64Test, DecodeEmptyAndPadding) {
 }
 
 TEST(CryptBase64Test, DecodeSkipsInvalidCharacters) {
-    // 非法字符应被跳过，'=' 终止解码
+    // Invalid characters should be skipped; '=' terminates decoding
     auto decoded = base64Decode("Zm9v\n\r Yg==");
     EXPECT_EQ(decoded, std::vector<uint8_t>({'f', 'o', 'o', 'b'}));
 }
@@ -74,8 +74,8 @@ TEST(CryptRandomTest, RandomBytesAreRandom) {
 
 TEST(CryptRandomTest, GenerateSalt) {
     auto salt = generateSalt(16);
-    EXPECT_EQ(salt.size(), 32u);  // 16 字节 = 32 个十六进制字符
-    // 合法十六进制
+    EXPECT_EQ(salt.size(), 32u);  // 16 bytes = 32 hex characters
+    // Valid hexadecimal
     EXPECT_FALSE(salt.empty());
     auto bytes = hexToBytes(salt);
     EXPECT_EQ(bytes.size(), 16u);
@@ -107,7 +107,7 @@ TEST(CryptDeriveKeyTest, DeriveKeyDeterministic) {
     auto key1 = deriveKey("password", "0123456789abcdef", 1000);
     auto key2 = deriveKey("password", "0123456789abcdef", 1000);
     EXPECT_EQ(key1, key2);
-    EXPECT_EQ(key1.size(), 64u);  // 32 字节 key = 64 hex 字符
+    EXPECT_EQ(key1.size(), 64u);  // 32-byte key = 64 hex characters
 }
 
 TEST(CryptDeriveKeyTest, DeriveKeyDiffersByPassword) {
@@ -152,7 +152,7 @@ TEST(CryptAesTest, EncryptWithExplicitSaltRoundTrip) {
 }
 
 TEST(CryptAesTest, EncryptInvalidSaltFails) {
-    // salt 长度不是 16 字节（32 hex 字符）
+    // Salt length is not 16 bytes (32 hex chars)
     EXPECT_EQ(encryptAES("data", "password", "abcd"), "");
 }
 
@@ -161,7 +161,7 @@ TEST(CryptAesTest, RandomIVProducesDifferentCiphertext) {
     auto c2 = encryptAES("same plaintext", "password");
     ASSERT_FALSE(c1.empty());
     ASSERT_FALSE(c2.empty());
-    EXPECT_NE(c1, c2);  // 随机 IV 应使每次密文不同
+    EXPECT_NE(c1, c2);  // Random IV should make each ciphertext differ
 }
 
 TEST(CryptAesTest, DecryptWrongPasswordFails) {
@@ -173,7 +173,7 @@ TEST(CryptAesTest, DecryptWrongPasswordFails) {
 TEST(CryptAesTest, DecryptInvalidInputFails) {
     EXPECT_EQ(decryptAES("", "password"), "");
     EXPECT_EQ(decryptAES("not-base64!!!", "password"), "");
-    // 太短：小于 salt(16)+iv(12)+tag(16)
+    // Too short: less than salt(16) + iv(12) + tag(16)
     EXPECT_EQ(decryptAES(base64Encode(std::vector<uint8_t>(10, 0x00)), "password"), "");
 }
 
@@ -183,7 +183,7 @@ TEST(CryptAesTest, DecryptTamperedCiphertextFails) {
 
     auto raw = base64Decode(encrypted);
     ASSERT_GE(raw.size(), 44u + 1);
-    // 篡改密文部分（salt+iv 之后）
+    // Tamper with the ciphertext portion (after salt+iv)
     raw[28] ^= 0xFF;
     auto tampered = base64Encode(raw);
 
@@ -197,7 +197,7 @@ TEST(CryptAesTest, LargeDataRoundTrip) {
     EXPECT_EQ(decryptAES(encrypted, "password"), large);
 }
 
-// ========== AES-256-GCM（原始字节、调用方自备密钥）==========
+// ========== AES-256-GCM (raw bytes, caller-supplied key) ==========
 
 namespace {
 
@@ -224,14 +224,15 @@ TEST(CryptAesGcmRawTest, RoundTripReturnsExactPlaintext) {
 
     auto encrypted = aesGcmEncrypt(key, iv, plaintext);
     ASSERT_EQ(encrypted.size(), plaintext.size() + kTagLen);
-    // 密文不等于明文
+    // Ciphertext differs from plaintext
     EXPECT_NE(std::memcmp(encrypted.data(), plaintext.data(), plaintext.size()), 0);
 
     EXPECT_EQ(aesGcmDecrypt(key, iv, encrypted), plaintext);
 }
 
 TEST(CryptAesGcmRawTest, EmptyPlaintextRoundTrip) {
-    // 空明文合法：结果只剩 16 字节 tag，且不能与「失败」混淆（失败以异常表达）
+    // Empty plaintext is legal: the result is only the 16-byte tag and must not be
+    // confused with "failure" (failure is signaled by an exception)
     auto key = makeKey(2);
     auto iv = randomBytes(12);
     auto encrypted = aesGcmEncrypt(key, iv, {});

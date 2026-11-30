@@ -313,12 +313,12 @@ TEST(ImageAnalyzerTest, FindColorAsyncFindsMatch) {
     EXPECT_EQ(asyncResult->position.y, 7);
 }
 
-// ========== templateMatch 位级回归钉 ==========
+// ========== templateMatch bit-level regression pin ==========
 
-// templateMatch 是脚本 findImage 的匹配核（桌面 Vision::findImage 走
-// OpenCV，Android/触发器路径走本实现）。实现侧的常数优化必须保持输出
-// 位级不变——本用例以确定性 LCG 灰度图固化 bestScore 的每一位，黄金值
-// 在优化前的实现上采集（详见 docs/benchmarks.md 优化记录）。
+// templateMatch is the matching core of script findImage (desktop Vision::findImage uses
+// OpenCV; Android/trigger paths use this implementation). Constant-fold optimizations on the implementation side must keep the output
+// bit-for-bit identical -- this case fixes every bit of bestScore with deterministic LCG grayscale images; golden values
+// were captured on the pre-optimization implementation (see the optimization record in docs/benchmarks.md).
 TEST(PatternMatcherTest, TemplateMatchGoldenBits) {
     Bitmap bmp(12, 8);
     Bitmap tpl(4, 3);
@@ -330,7 +330,7 @@ TEST(PatternMatcherTest, TemplateMatchGoldenBits) {
     for (int y = 0; y < 8; ++y)
         for (int x = 0; x < 12; ++x)
             bmp.setPixel(x, y, Color(nextGray(), nextGray(), nextGray()));
-    // 模板从 (7,2) 裁出但抹花一个像素：最优分 < 1.0，尾数位有内容
+    // Template cropped from (7,2) with one pixel smudged: best score < 1.0, mantissa bits carry content
     for (int ty = 0; ty < 3; ++ty)
         for (int tx = 0; tx < 4; ++tx)
             tpl.setPixel(tx, ty, bmp.getPixel(7 + tx, 2 + ty));
@@ -342,11 +342,11 @@ TEST(PatternMatcherTest, TemplateMatchGoldenBits) {
 
     EXPECT_EQ(bestPos.x, 7);
     EXPECT_EQ(bestPos.y, 2);
-    // 位级钉：优化实现必须与采集值逐位一致（EXPECT_EQ 对 double 即 ==）
+    // Bit-level pin: the optimized implementation must match the captured values bit-for-bit (EXPECT_EQ on double means ==)
     EXPECT_EQ(bestScore, 0.99882563675917868);
 }
 
-// findImage 全链（含阈值与置信度字段）同钉
+// findImage full chain (including threshold and confidence fields) pinned the same way
 TEST(ImageAnalyzerTest, FindImageGoldenBits) {
     Bitmap bmp(12, 8);
     Bitmap tpl(4, 3);
@@ -372,18 +372,18 @@ TEST(ImageAnalyzerTest, FindImageGoldenBits) {
     EXPECT_EQ(result->confidence, 0.99882563675917868);
 }
 
-// ========== templateMatch 并行位级一致性 ==========
+// ========== templateMatch parallel bit-level consistency ==========
 
-// templateMatch 输出逐搜索位置独立（每位置独立累加 sum/sumTarget），按行
-// 分块并行、块内保持原扫描序、块间按块序以严格 > 归约，输出必须与串行
-// 逐位一致——含平局时「首个最大位置优先」的次序语义。线程数经
-// WINGMAN_MATCHER_THREADS 强制覆盖（0/1=串行，N>=2=强制 N 线程并绕过自动
-// 档的大小阈值，不设置=自动档），使本用例在任何机器上都能确定性地走分块
-// 路径；本用例画面跨阈值，多核机器上自动档同样走分块路径。
+// templateMatch output is independent per search position (each position accumulates sum/sumTarget independently); parallelized in
+// row chunks, preserving the original scan order within a chunk, reducing across chunks in chunk order with strict >; the output must be
+// bit-for-bit identical to serial -- including the "first max position wins" ordering semantics on ties. Thread count is
+// forced via WINGMAN_MATCHER_THREADS (0/1=serial, N>=2=force N threads and bypass the automatic
+// tier size threshold, unset=automatic tier) so this case deterministically takes the chunked
+// path on any machine; this case crosses the threshold, so multi-core machines take the chunked path on the automatic tier too.
 namespace {
 void matcherThreadEnv(const char* value) {
 #if defined(_WIN32)
-    // 传空串即从环境中移除该变量（MSVCCRT 语义）
+    // Passing an empty string removes the variable from the environment (MSVC CRT semantics)
     _putenv_s("WINGMAN_MATCHER_THREADS", value ? value : "");
 #else
     if (value) {
@@ -407,7 +407,7 @@ TEST(PatternMatcherTest, TemplateMatchParallelBitExact) {
     for (int y = 0; y < fh; ++y)
         for (int x = 0; x < fw; ++x)
             bmp.setPixel(x, y, Color(next(), next(), next()));
-    // 模板取自帧内右下角并抹花一像素：最优分 < 1.0 且尾数位有内容
+    // Template taken from the bottom-right of the frame with one pixel smudged: best score < 1.0 with content in the mantissa bits
     for (int ty = 0; ty < th; ++ty)
         for (int tx = 0; tx < tw; ++tx)
             tpl.setPixel(tx, ty, bmp.getPixel(fw - tw - 3 + tx, fh - th - 2 + ty));
@@ -419,16 +419,16 @@ TEST(PatternMatcherTest, TemplateMatchParallelBitExact) {
         score = PatternMatcher::templateMatch(bmp, tpl, pos, r);
     };
 
-    // 串行基准（全屏 + 区域限定两形态）
+    // Serial baseline (both full-frame and region-limited forms)
     Point p1, r1;
     double s1 = 0.0, sr1 = 0.0;
     runAt("1", p1, s1, Rect{});
     runAt("1", r1, sr1, region);
-    EXPECT_GT(s1, 0.5);   // 模板取自本帧：应有实质命中
-    EXPECT_LT(s1, 1.0);   // 抹花一处：最优分不等于 1
+    EXPECT_GT(s1, 0.5);   // template taken from this frame: should be a solid hit
+    EXPECT_LT(s1, 1.0);   // one smudged pixel: best score is not 1
     EXPECT_GT(sr1, 0.5);
 
-    // 强制 2/3/5/8 线程：分数逐位一致、命中位置一致（平局次序语义不变）
+    // Force 2/3/5/8 threads: scores bit-identical, hit positions identical (tie ordering semantics unchanged)
     for (const char* t : {"2", "3", "5", "8"}) {
         SCOPED_TRACE(std::string("WINGMAN_MATCHER_THREADS=") + t);
         Point p, r;
@@ -443,7 +443,7 @@ TEST(PatternMatcherTest, TemplateMatchParallelBitExact) {
         EXPECT_EQ(r.y, r1.y);
     }
 
-    // 自动档（未设置）：本用例画面跨阈值，多核机器走分块路径，同样逐位一致
+    // Automatic tier (unset): this case crosses the threshold, multi-core machines take the chunked path, also bit-identical
     {
         SCOPED_TRACE("WINGMAN_MATCHER_THREADS=<unset>");
         Point p, r;
@@ -458,7 +458,7 @@ TEST(PatternMatcherTest, TemplateMatchParallelBitExact) {
         EXPECT_EQ(r.y, r1.y);
     }
 
-    matcherThreadEnv(nullptr);   // 恢复自动档
+    matcherThreadEnv(nullptr);   // restore the automatic tier
 }
 
 TEST(PatternMatcherTest, MatchColorPatternEmptyColors) {

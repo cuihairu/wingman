@@ -1,21 +1,28 @@
 #pragma once
 
-// 剪贴板写后查询的轮询 helper（配合 ClipboardLockGuard 使用）。
+// Polling helper for post-write clipboard queries (used with ClipboardLockGuard).
 //
-// X11 后端（x11_clipboard.cpp）每次 setText/clear 都 fork 一个 xclip 并在
-// 其 daemon 化后接管 CLIPBOARD selection——setText 返回 true 只表示子进程
-// 已启动，所有权转移是异步的。写后立即查询（getText/isEmpty/hasText/…）
-// 可能命中前一写入残留的旧 owner：全套件高负载下多次实测读回上一用例的
-// 旧内容、clear 后 isEmpty 仍为 false 的偶发 flaky（本批与第六批均有记录）。
+// The X11 backend (x11_clipboard.cpp) forks an xclip on every setText/clear and
+// takes over the CLIPBOARD selection only after that daemonizes — a true return
+// from setText only means the child process has started; ownership transfer is
+// asynchronous. Querying immediately after a write (getText/isEmpty/hasText/…)
+// can hit the stale owner left over from the previous write: under high load
+// across the full suite, this has repeatedly produced flaky results — reading
+// back the previous test's old content, or isEmpty still false after clear
+// (recorded in both this batch and batch 6).
 //
-// 轮询等待谓词成立而非定值睡眠：命中即真的后端（Windows openClipboard
-// 互斥、内存 stub）首次查询即返回，零等待。
+// Poll until a predicate holds instead of sleeping a fixed duration: backends
+// where a hit is immediately true (the Windows openClipboard mutex, the in-memory
+// stub) return on the first query with zero waiting.
 //
-// 断言方向纪律：写后/clear 后的断言一律正向等待终态（EXPECT_TRUE(waitFor
-// 终态谓词)），不要写 EXPECT_FALSE(waitFor(pred))——后者要求首次读取即为
-// 终态，等于与异步接管窗口竞争：接管未完成时旧 owner（或 clear 建立的空态）
-// 仍在位，t=0 读取即命中相反状态而假红（2026-09-30 全量门禁
-// ClipboardTest.IsEmpty 在 load ~27 下实测，同型 5 处一并收口）。
+// Assertion-direction discipline: post-write/post-clear assertions always wait
+// positively for the final state (EXPECT_TRUE(waitFor(<terminal predicate>)));
+// never write EXPECT_FALSE(waitFor(pred)) — the latter demands the very first
+// read already be the terminal state, i.e. it races the async takeover window:
+// before takeover completes, the stale owner (or the empty state established by
+// clear) is still in place, so a t=0 read hits the opposite state and produces a
+// false red (observed on ClipboardTest.IsEmpty at load ~27 in the 2026-09-30
+// full-suite gate; 5 instances of the same shape were closed together).
 
 #include <chrono>
 #include <thread>
@@ -28,7 +35,7 @@ bool waitFor(Pred&& pred, int attempts = 40) {
         if (pred()) return true;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
-    return pred(); // 最终值交给调用方断言报告差异
+    return pred(); // final value is handed to the caller's assertion to report the diff
 }
 
 } // namespace clipboard_test

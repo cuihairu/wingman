@@ -22,7 +22,7 @@ const script::ModuleDescriptor& getHotkeyModule() {
     return {};
 }
 
-// waitFlag 轮询等待条件成立（上限 2s，覆盖多倍轮询间隔的调度抖动）
+// waitFlag polls until the condition holds (2s cap, covering scheduling jitter of multiple polling intervals)
 template <typename Pred>
 bool waitFlag(Pred&& pred) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
@@ -39,7 +39,7 @@ struct ManagerHarness {
 
     ManagerHarness() {
         input->initialize({});
-        manager.start(10);  // 10ms 轮询，测试快速收敛
+        manager.start(10);  // 10ms polling, fast test convergence
     }
     ~ManagerHarness() {
         manager.stop();
@@ -48,7 +48,7 @@ struct ManagerHarness {
 };
 } // anonymous namespace
 
-// ========== 组合键解析 ==========
+// ========== Combo parsing ==========
 
 TEST(HotkeyParseTest, ValidCombos) {
     HotkeyCombo c;
@@ -58,13 +58,13 @@ TEST(HotkeyParseTest, ValidCombos) {
     EXPECT_FALSE(c.alt);
     EXPECT_EQ(c.key, KeyCode::A);
 
-    // 大小写不敏感、修饰顺序不限
+    // Case-insensitive, modifier order-agnostic
     ASSERT_TRUE(parseHotkeyCombo("alt+CTRL+f4", c));
     EXPECT_TRUE(c.alt);
     EXPECT_TRUE(c.ctrl);
     EXPECT_EQ(c.key, KeyCode::F4);
 
-    // 裸主键、Control/Escape 别名、数字
+    // Bare main key, Control/Escape aliases, digits
     ASSERT_TRUE(parseHotkeyCombo("F5", c));
     EXPECT_EQ(c.key, KeyCode::F5);
     ASSERT_TRUE(parseHotkeyCombo("Control+Return", c));
@@ -79,29 +79,29 @@ TEST(HotkeyParseTest, ValidCombos) {
 TEST(HotkeyParseTest, InvalidCombos) {
     HotkeyCombo c;
     EXPECT_FALSE(parseHotkeyCombo("", c));
-    EXPECT_FALSE(parseHotkeyCombo("Ctrl+", c));          // 空段
-    EXPECT_FALSE(parseHotkeyCombo("Ctrl+Shift", c));     // 无主键
-    EXPECT_FALSE(parseHotkeyCombo("Ctrl+Ctrl+A", c));    // 修饰重复
-    EXPECT_FALSE(parseHotkeyCombo("Ctrl+Win+A", c));     // Win/Meta 显式拒绝
-    EXPECT_FALSE(parseHotkeyCombo("Ctrl+Foo", c));       // 未知键名
-    EXPECT_FALSE(parseHotkeyCombo("A+B", c));            // 双主键
-    EXPECT_FALSE(parseHotkeyCombo("++", c));             // 全空段
+    EXPECT_FALSE(parseHotkeyCombo("Ctrl+", c));          // empty segment
+    EXPECT_FALSE(parseHotkeyCombo("Ctrl+Shift", c));     // no main key
+    EXPECT_FALSE(parseHotkeyCombo("Ctrl+Ctrl+A", c));    // duplicate modifier
+    EXPECT_FALSE(parseHotkeyCombo("Ctrl+Win+A", c));     // Win/Meta explicitly rejected
+    EXPECT_FALSE(parseHotkeyCombo("Ctrl+Foo", c));       // unknown key name
+    EXPECT_FALSE(parseHotkeyCombo("A+B", c));            // two main keys
+    EXPECT_FALSE(parseHotkeyCombo("++", c));             // all-empty segments
 }
 
-// ========== 注册失败分支 ==========
+// ========== Registration failure branches ==========
 
 TEST(HotkeyManagerTest, RegisterRejectsInvalid) {
     ManagerHarness h;
-    // 非法组合文本
+    // Invalid combo text
     EXPECT_EQ(h.manager.registerHotkey("Ctrl+ nonsense", [] {}), 0u);
-    // 空回调
+    // Empty callback
     HotkeyCombo combo;
     combo.key = KeyCode::F5;
     EXPECT_EQ(h.manager.registerHotkey(combo, nullptr), 0u);
     EXPECT_EQ(h.manager.count(), 0u);
 }
 
-// ========== 触发语义 ==========
+// ========== Trigger semantics ==========
 
 TEST(HotkeyManagerTest, RisingEdgeFiresOncePerPress) {
     ManagerHarness h;
@@ -109,27 +109,27 @@ TEST(HotkeyManagerTest, RisingEdgeFiresOncePerPress) {
     const auto id = h.manager.registerHotkey("Ctrl+Shift+P", [&] { ++fires; });
     ASSERT_NE(id, 0u);
 
-    // 只按主键（缺修饰）不触发
+    // Main key only (missing modifier) does not trigger
     h.input->keyDown(KeyCode::P);
     EXPECT_FALSE(waitFlag([&] { return fires.load() > 0; }));
 
-    // 补上修饰键 → 上升沿触发一次
+    // Add the modifier -> rising edge triggers once
     h.input->keyDown(KeyCode::Control);
     h.input->keyDown(KeyCode::Shift);
     EXPECT_TRUE(waitFlag([&] { return fires.load() == 1; }));
 
-    // 按住不重复触发（无重复沿）
+    // Holding does not retrigger (no repeated edge)
     std::this_thread::sleep_for(std::chrono::milliseconds(80));
     EXPECT_EQ(fires.load(), 1);
 
-    // 松开 → 无触发（下降沿不触发），计次保持 1
+    // Release -> no trigger (falling edge does not trigger), count stays 1
     h.input->keyUp(KeyCode::Control);
     h.input->keyUp(KeyCode::Shift);
     h.input->keyUp(KeyCode::P);
     std::this_thread::sleep_for(std::chrono::milliseconds(80));
     EXPECT_EQ(fires.load(), 1);
 
-    // 再按 → 第二次触发
+    // Press again -> second trigger
     h.input->keyDown(KeyCode::Control);
     h.input->keyDown(KeyCode::Shift);
     h.input->keyDown(KeyCode::P);
@@ -147,10 +147,10 @@ TEST(HotkeyManagerTest, UnregisterStopsFiring) {
     h.input->keyUp(KeyCode::F7);
 
     EXPECT_TRUE(h.manager.unregister(id));
-    EXPECT_FALSE(h.manager.unregister(id));  // 重复注销 false
+    EXPECT_FALSE(h.manager.unregister(id));  // duplicate unregister false
     EXPECT_EQ(h.manager.count(), 0u);
 
-    // 注销后再按不触发（触发前按 ID 复核）
+    // After unregister, pressing does not trigger (recheck by ID before triggering)
     std::this_thread::sleep_for(std::chrono::milliseconds(60));
     h.input->keyDown(KeyCode::F7);
     std::this_thread::sleep_for(std::chrono::milliseconds(80));
@@ -160,9 +160,9 @@ TEST(HotkeyManagerTest, UnregisterStopsFiring) {
 TEST(HotkeyManagerTest, CallbackExceptionDoesNotKillWorker) {
     ManagerHarness h;
     std::atomic<int> fires{0};
-    // 首个回调抛异常
+    // First callback throws
     h.manager.registerHotkey("F8", [] { throw std::runtime_error("boom"); });
-    // 正常注册仍应触发 → worker 存活
+    // Normal registration should still trigger -> worker alive
     const auto id = h.manager.registerHotkey("F9", [&] { ++fires; });
 
     h.input->keyDown(KeyCode::F8);
@@ -177,11 +177,11 @@ TEST(HotkeyManagerTest, AutoRestartAfterIdle) {
     ASSERT_NE(id, 0u);
     ASSERT_TRUE(h.manager.isRunning());
 
-    // 注销清空 → worker 自查退出（留两个轮询周期余量）
+    // Unregister clears -> worker self-exits (two polling cycles of margin)
     EXPECT_TRUE(h.manager.unregister(id));
     EXPECT_TRUE(waitFlag([&] { return !h.manager.isRunning(); }));
 
-    // 重新注册 → 自动重启并触发
+    // Re-register -> auto-restarts and triggers
     const auto id2 = h.manager.registerHotkey("F6", [&] { ++fires; });
     ASSERT_NE(id2, 0u);
     EXPECT_TRUE(h.manager.isRunning());
@@ -197,12 +197,12 @@ TEST(HotkeyManagerTest, StopAndRestartExplicit) {
     EXPECT_FALSE(h.manager.isRunning());
     h.manager.start(10);
     EXPECT_TRUE(h.manager.isRunning());
-    // 重复 stop 无害
+    // Repeated stop is harmless
     h.manager.stop();
     EXPECT_FALSE(h.manager.isRunning());
 }
 
-// ========== 模块注册 ==========
+// ========== Module registration ==========
 
 TEST(HotkeyModuleTest, RegisteredInAllModules) {
     const auto& mod = getHotkeyModule();

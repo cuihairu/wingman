@@ -1,14 +1,17 @@
 #pragma once
 
-// 剪贴板测试的跨进程串行化守卫。
+// Cross-process serialization guard for clipboard tests.
 //
-// 剪贴板是全局共享资源：Windows 的 openClipboard 自带 OS 级互斥，多进程并行
-// 测试天然串行；X11 selection 没有等价锁——ctest -j 并行跑剪贴板用例时，
-// 各进程 fork 的 xclip daemon 竞争 CLIPBOARD 所有权，写→读断言会被其他进程
-// 的写入插队（Linux 首次以 -j4 跑 X11 后端时实测 5 例竞态失败）。
+// The clipboard is a globally shared resource: Windows' openClipboard carries
+// an OS-level mutex, so multi-process parallel tests are naturally serialized;
+// X11 selections have no equivalent lock — when clipboard tests run under
+// `ctest -j`, the xclip daemons forked by each process race for CLIPBOARD
+// ownership and write->read assertions can be cut in line by another process's
+// write (measured 5 race failures on Linux's first -j4 run of the X11 backend).
 //
-// 此守卫用 flock 锁文件把「触碰剪贴板」的测试段在所有测试进程间串行化，
-// 语义对齐 Windows 侧的隐式锁。Windows 下为空实现。
+// This guard serializes the "touch the clipboard" test sections across all
+// test processes via an flock'd lock file, semantically aligned with the
+// implicit lock on the Windows side. No-op implementation on Windows.
 
 #if defined(_WIN32)
 
@@ -26,7 +29,7 @@ public:
     ClipboardLockGuard() {
         fd_ = ::open("/tmp/wingman_test_clipboard.lock", O_RDONLY | O_CREAT, 0666);
         if (fd_ == -1) {
-            return;  // 锁文件不可用时退化为无锁（不因测试基建放大失败）
+            return;  // fall back to lockless when the lock file is unavailable (test infrastructure must not amplify failures)
         }
         while (::flock(fd_, LOCK_EX) != 0) {
             if (errno != EINTR) {

@@ -94,10 +94,10 @@ TEST(HumanMouseTest, PathRandomness) {
     Point start(0, 0);
     Point end(200, 200);
 
-    // 控制点偏移经 static_cast<int> 向零截断量化：±1.414 以内的偏移落入
-    // 零桶（双倍宽），两条独立路径有非零概率整体量化后完全一致，单次对比
-    // 断言会低频误报。多轮生成取「至少一对不同」，把运气事件变成分布事件；
-    // 同时以 i+1<size 规避 size<2 时 size-1 的无符号下溢。
+    // Control-point offsets quantize via static_cast<int> truncation toward zero: offsets within +/-1.414 fall into
+    // the zero bucket (double width); two independent paths have a nonzero chance of quantizing identically, so a single compare
+    // assertion would rarely false-alarm. Generate multiple rounds and require "at least one pair differs", turning a luck event into a distribution event;
+    // also use i+1<size to avoid unsigned underflow of size-1 when size<2.
     bool different = false;
     for (int round = 0; round < 20 && !different; ++round) {
         auto path1 = mouse.generateBezierPath(start, end);
@@ -486,17 +486,17 @@ TEST(HumanKeyboardTest, TypeWithRandomCaseDoesNotCrash) {
     EXPECT_NO_THROW(keyboard.type("abc", true));
 }
 
-// ========== Plan 5: 起点贝塞尔移动重载 ==========
+// ========== Plan 5: bezier move overload with start point ==========
 
 TEST(HumanMouseTest, MoveFromToDoesNotCrash) {
     HumanMouse mouse;
-    // 短距离 + 小 duration，避免单测中长时间 sleep（moveAlongPath 内含 sleep_for）
+    // Short distance + small duration, avoiding long sleeps in unit tests (moveAlongPath contains sleep_for)
     EXPECT_NO_THROW(mouse.moveTo(Point(0, 0), Point(5, 5), 1));
 }
 
 TEST(HumanMouseTest, MoveFromToSamePointDoesNotCrash) {
     HumanMouse mouse;
-    // 起点与终点相同：应早退仅定位，不崩溃
+    // Same start and end: should early-return with positioning only, no crash
     EXPECT_NO_THROW(mouse.moveTo(Point(50, 50), Point(50, 50), 200));
 }
 

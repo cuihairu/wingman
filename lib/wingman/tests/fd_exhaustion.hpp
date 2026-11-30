@@ -1,9 +1,13 @@
-// fd 耗尽故障注入（RLIMIT_NOFILE 压限 + 占满）——供 POSIX 平台测试复用。
-// 纪律与 clipboard_fault_coverage_test 相同：压限基于当前占用计数（默认
-// 百万额度逐个占满是秒级窗口），前提探测不成立（socket() 仍成功）一律由
-// 调用方 GTEST_SKIP，不误报为代码失败；析构 RAII 恢复限额并释放占位 fd。
-// 注入语义是「进程级 fd 表占满」：并发线程释放 fd 会打破注入，跨线程注入
-// 不可靠，仅在注入与触发的同一同步路径上使用。
+// fd exhaustion fault injection (RLIMIT_NOFILE lowering + table fill) for reuse
+// by POSIX platform tests.
+// Same discipline as clipboard_fault_coverage_test: the limit is lowered based
+// on the current in-use fd count (filling the default million-fd budget one by
+// one takes seconds). Whenever the precondition probe fails (socket() still
+// succeeds) the caller must GTEST_SKIP rather than report a code failure; the
+// RAII destructor restores the limit and releases the held fds.
+// Injection semantics are "process-wide fd table full": a concurrent thread
+// releasing fds breaks the injection, cross-thread injection is unreliable,
+// so only use it on the same synchronous path as the trigger.
 #pragma once
 
 #include <dirent.h>
@@ -21,8 +25,8 @@ public:
         if (::getrlimit(RLIMIT_NOFILE, &saved_) != 0) return;
         const long inUse = countOpenFds();
         if (inUse < 0) return;
-        const rlim_t cap = static_cast<rlim_t>(inUse) + 4;  // 探测/护栏余量
-        if (cap > saved_.rlim_max) return;                  // 限额压不下去（罕见）→ 前提探测兜底
+        const rlim_t cap = static_cast<rlim_t>(inUse) + 4;  // probe/guard margin
+        if (cap > saved_.rlim_max) return;                  // limit cannot be lowered (rare) -> precondition probe is the fallback
         const rlimit capped{cap, saved_.rlim_max};
         if (::setrlimit(RLIMIT_NOFILE, &capped) != 0) return;
         applied_ = true;
@@ -36,7 +40,8 @@ public:
     FdTableFiller(const FdTableFiller&) = delete;
     FdTableFiller& operator=(const FdTableFiller&) = delete;
 
-    // 注入语义前提：此刻新建 socket 仍失败（并发释放 fd 会打破注入）
+    // Injection precondition: opening a new socket must still fail right now
+    // (concurrent fd release would break the injection)
     bool socketStillFails(int domain = AF_UNIX, int type = SOCK_STREAM) {
         const int probe = ::socket(domain, type, 0);
         if (probe == -1) return true;
@@ -45,8 +50,9 @@ public:
     }
 
 private:
-    // /proc/self/fd 计数含 . 与 .. 与扫描自身的 DIR fd——偏大无害，
-    // cap 随之偏大仅多占几个 fd，占满语义不变
+    // /proc/self/fd counting includes "." and ".." and the DIR fd doing the
+    // scan — an overcount is harmless, the cap just holds a few extra fds and
+    // the fill semantics are unchanged
     static long countOpenFds() {
         DIR* dir = ::opendir("/proc/self/fd");
         if (!dir) return -1;

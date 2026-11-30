@@ -1,13 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 
-# Wingman 性能基准测试
+# Wingman performance benchmarks
 
 project(wingman_benchmarks LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# 基准测试可执行文件
+# Benchmark executables
 add_executable(kvstore_bench
     kvstore_bench.cpp
 )
@@ -20,7 +20,7 @@ target_link_libraries(kvstore_bench PRIVATE
     wingman
 )
 
-# EventHub 吞吐（同步分发是事件面公共路径）
+# EventHub throughput (synchronous dispatch is the common path of the event surface)
 add_executable(event_hub_bench
     event_hub_bench.cpp
 )
@@ -32,8 +32,9 @@ target_link_libraries(event_hub_bench PRIVATE
     wingman
 )
 
-# PatternMatcher 匹配核（Android/触发器路径的 findImage 实现；纯合成帧
-# 无显示面依赖，尺寸与 vision_bench 对齐便于横向读数）
+# PatternMatcher matching core (findImage implementation on the Android/trigger
+# path; fully synthetic frames, no display dependency; sizes aligned with
+# vision_bench for side-by-side readings)
 add_executable(matcher_bench
     matcher_bench.cpp
 )
@@ -45,7 +46,7 @@ target_link_libraries(matcher_bench PRIVATE
     wingman
 )
 
-# Lua 引擎与模块胶水往返（需 wingman::lua 提供引擎自注册）
+# Lua engine and module glue round-trip (requires wingman::lua to self-register the engine)
 if(TARGET wingman::lua)
     add_executable(lua_bench
         lua_bench.cpp
@@ -61,7 +62,8 @@ if(TARGET wingman::lua)
     )
 endif()
 
-# 视觉链路（截屏/找色/找图）仅在 OpenCV 档编译；无显示面时运行期自跳过
+# Vision pipeline (screenshot / find-color / find-image) is compiled only in the
+# OpenCV profile; it skips itself at runtime when no display is available
 if(WINGMAN_HAS_OPENCV)
     add_executable(vision_bench
         vision_bench.cpp
@@ -75,7 +77,7 @@ if(WINGMAN_HAS_OPENCV)
     )
 endif()
 
-# Windows 特定
+# Windows-specific
 if(WIN32)
     target_link_libraries(kvstore_bench PRIVATE
         ws2_32

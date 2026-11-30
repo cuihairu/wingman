@@ -187,10 +187,10 @@ TEST(HttpClientTest, PostFormEmptyFields) {
     EXPECT_NE(resp.statusCode, 200);
 }
 
-// ========== 本地真 HTTP server：成功路径 / 各方法 / 头与表单编码 ==========
-// 此前用例全部打 127.0.0.1:1（连接拒绝），perform 主干与回调零覆盖。
-// server 为 POSIX socket 手写最小实现（收整请求 → 回测试定制的响应），
-// Windows 无此套接字 API，整体 gate 在 _WIN32 之外。
+// ========== Local real HTTP server: success path / methods / header and form encoding ==========
+// Earlier cases all hit 127.0.0.1:1 (connection refused), leaving the perform main path and callbacks at zero coverage.
+// server is a minimal hand-written POSIX socket implementation (receive the whole request -> reply with a test-customized response),
+// Windows lacks this socket API, so the whole thing is gated outside _WIN32.
 
 #ifndef _WIN32
 
@@ -208,15 +208,15 @@ TEST(HttpClientTest, PostFormEmptyFields) {
 
 namespace {
 
-// 收单个请求的线程化本地 server：handler 收到解析后的请求四元组，
-// 返回要发送的原始响应字节。析构时停线程并关闭监听。
+// Threaded local server that receives a single request: the handler gets the parsed request quadruple,
+// and returns the raw response bytes to send. On destruction it stops the thread and closes the listener.
 class LocalHttpServer {
 public:
     struct Request {
         std::string method;
         std::string path;
         std::string body;
-        std::string headers;  // 原始头块（不含终止空行）
+        std::string headers;  // raw header block (without the terminating blank line)
     };
 
     explicit LocalHttpServer(std::function<std::string(const Request&)> handler) : handler_(std::move(handler)) {
@@ -226,7 +226,7 @@ public:
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        addr.sin_port = 0;  // 随机端口，避免并行用例冲突
+        addr.sin_port = 0;  // random port, avoiding conflicts with parallel cases
         ok_ = ::bind(listenFd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 &&
               ::listen(listenFd_, 4) == 0;
         socklen_t len = sizeof(addr);
@@ -241,7 +241,7 @@ public:
     ~LocalHttpServer() {
         running_ = false;
         if (listenFd_ >= 0) {
-            // Linux 上 close 不会唤醒阻塞中的 accept，必须先 shutdown
+            // On Linux close does not wake a blocked accept, so shutdown must come first
             ::shutdown(listenFd_, SHUT_RDWR);
             ::close(listenFd_);
         }
@@ -277,7 +277,7 @@ private:
         const size_t headerEnd = raw.find("\r\n\r\n");
         req.headers = raw.substr(0, headerEnd);
 
-        // Content-Length 补齐 body
+        // Content-Length completes the body
         size_t contentLen = 0;
         std::string clKey = "Content-Length:";
         size_t at = req.headers.find(clKey);
@@ -361,7 +361,7 @@ TEST(HttpClientTest, LocalServerMethodBranches) {
     auto post = client.post(base, R"({"k":1})");
     EXPECT_EQ(post.statusCode, 200);
     EXPECT_EQ(post.headers["X-Method"], "POST");
-    EXPECT_EQ(post.body, R"({"k":1})");  // POSTFIELDS 真实送达
+    EXPECT_EQ(post.body, R"({"k":1})");  // POSTFIELDS actually delivered
 
     auto put = client.put(base, "put-payload");
     EXPECT_EQ(put.headers["X-Method"], "PUT");
@@ -370,8 +370,8 @@ TEST(HttpClientTest, LocalServerMethodBranches) {
     auto del = client.del(base);
     EXPECT_EQ(del.headers["X-Method"], "DELETE");
 
-    // HEAD 分支（CURLOPT_NOBODY）经 perform 私有接口、公共面无 HEAD 入口——
-    // 胶水不可达，不硬凑（记录于 CHANGELOG）
+    // HEAD branch (CURLOPT_NOBODY) goes through the perform private interface; the public surface has no HEAD entry --
+    // the glue is unreachable, no forcing it (recorded in CHANGELOG)
 }
 
 TEST(HttpClientTest, LocalServerPostFormAndDefaultHeaders) {

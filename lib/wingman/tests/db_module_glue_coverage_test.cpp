@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "test_helpers.hpp" // 静态初始化 WINGMAN_CONFIG_DIR -> 临时目录，避免污染真实 config
+#include "test_helpers.hpp" // statically initializes WINGMAN_CONFIG_DIR -> temp dir, avoids polluting the real config
 #include "wingman/script/module_registry.hpp"
 #include "wingman/script/iscript_engine.hpp"
 #include <stdexcept>
@@ -8,11 +8,14 @@ using namespace wingman;
 using namespace wingman::script;
 using namespace wingman::script::modules;
 
-// db_module.cpp 胶水层补测（2026-09-22 覆盖率收口）：现有 db_module_test.cpp
-// 直测 DbConnection/QueryBuilder 内部类，ScriptValue 胶水（open/execute/query/
-// table_*/query_* 共 23 个导出函数与连接注册表的句柄校验分支）此前大面积未覆盖。
-// 本文件经 ModuleDescriptor 直接调用胶水函数。连接一律用 ":memory:"（不落盘），
-// 每个用例结束 close，避免注册表复用旧句柄。
+// db_module.cpp glue-layer supplementary tests (2026-09-22 coverage close-out): the
+// existing db_module_test.cpp tests the DbConnection/QueryBuilder internal classes
+// directly; the ScriptValue glue (open/execute/query/table_*/query_* — 23 exported
+// functions in total — and the connection registry's handle-validation branches) was
+// largely uncovered before.
+// This file calls the glue functions directly via ModuleDescriptor. Connections always
+// use ":memory:" (nothing on disk) and every case closes at the end, so the registry
+// never reuses stale handles.
 
 namespace {
 
@@ -41,9 +44,9 @@ protected:
         ASSERT_FALSE(mod_.name.empty());
     }
 
-    // 打开一个全新的内存库连接（每个用例独立，结束时关闭）。
-    // 注意：不能在此缓存 static 函数指针——mod_ 随 fixture 每用例重建，
-    // 缓存会指向已销毁实例（悬空）
+    // Open a fresh in-memory db connection (independent per case, closed at the end).
+    // Note: cannot cache static function pointers here — mod_ is rebuilt per case with
+    // the fixture, so a cached pointer would dangle to a destroyed instance
     ScriptValue open() {
         const auto* openFn = findFunction(mod_, "open");
         return (*openFn)({ScriptValue::fromString(":memory:")});
@@ -57,7 +60,7 @@ protected:
     ModuleDescriptor mod_;
 };
 
-// ========== open/close 生命周期与句柄失效防护 ==========
+// ========== open/close lifecycle and handle-invalidation guards ==========
 
 TEST_F(DbGlueCoverageTest, OpenEmptyArgsReturnsNull) {
     const auto* openFn = findFunction(mod_, "open");
@@ -66,7 +69,8 @@ TEST_F(DbGlueCoverageTest, OpenEmptyArgsReturnsNull) {
 
 TEST_F(DbGlueCoverageTest, OpenInvalidNameReturnsNull) {
     const auto* openFn = findFunction(mod_, "open");
-    // 含路径分隔符的名字被安全策略拒绝 → 连接无效 → null
+    // Names containing path separators are rejected by the security policy -> invalid
+    // connection -> null
     EXPECT_TRUE((*openFn)({ScriptValue::fromString("bad/name")}).isNull());
 }
 
@@ -76,24 +80,25 @@ TEST_F(DbGlueCoverageTest, OpenReusesSameConnectionAndCloseLifecycle) {
     ASSERT_NE(c1.get("__conn_ptr__"), nullptr);
     ASSERT_NE(c1.get("__conn_name__"), nullptr);
 
-    auto c2 = open(); // 同名复用注册表中的连接
+    auto c2 = open(); // same name reuses the registry connection
     ASSERT_TRUE(c2.isObject());
     EXPECT_EQ(c1.get("__conn_ptr__")->asInt(), c2.get("__conn_ptr__")->asInt());
 
     const auto* closeFn = findFunction(mod_, "close");
     EXPECT_TRUE((*closeFn)({c1}).asBool());
-    EXPECT_FALSE((*closeFn)({c1}).asBool()); // 重复 close：句柄已失效
+    EXPECT_FALSE((*closeFn)({c1}).asBool()); // repeated close: handle already invalid
 }
 
 TEST_F(DbGlueCoverageTest, ClosedHandleIsRejectedByGuards) {
     auto conn = open();
     const auto* executeFn = findFunction(mod_, "execute");
     closeConn(conn);
-    // close 后原句柄再操作 → extractConnection 防护返回 false（use-after-free 防护）
+    // Operating on the original handle after close -> extractConnection guard returns
+    // false (use-after-free protection)
     EXPECT_FALSE((*executeFn)({conn, ScriptValue::fromString("SELECT 1")}).asBool());
 }
 
-// ========== execute/query/scalar 参数化往返 ==========
+// ========== execute/query/scalar parameterized round-trip ==========
 
 TEST_F(DbGlueCoverageTest, ExecuteQueryScalarWithTypedParams) {
     auto conn = open();
@@ -111,7 +116,7 @@ TEST_F(DbGlueCoverageTest, ExecuteQueryScalarWithTypedParams) {
     ASSERT_TRUE((*executeFn)({conn, ScriptValue::fromString(
         "CREATE TABLE t (id INTEGER PRIMARY KEY, s TEXT, i INTEGER, f REAL, b INTEGER)")}).asBool());
 
-    // 四种标量类型经 scriptValueToString 转换
+    // Four scalar types converted via scriptValueToString
     auto params = ScriptValue::fromArray({
         ScriptValue::fromString("hello"), ScriptValue::fromInt(42),
         ScriptValue::fromFloat(1.5), ScriptValue::fromBool(true),
@@ -125,9 +130,9 @@ TEST_F(DbGlueCoverageTest, ExecuteQueryScalarWithTypedParams) {
     auto row = rows.at(0);
     ASSERT_TRUE(row.isObject());
     EXPECT_EQ(row.get("s")->asString(), "hello");
-    EXPECT_EQ(row.get("i")->asString(), "42"); // 查询结果统一字符串化
+    EXPECT_EQ(row.get("i")->asString(), "42"); // query results are uniformly stringified
 
-    // maxRows 限制参数
+    // maxRows limit parameter
     (*executeFn)({conn, ScriptValue::fromString("INSERT INTO t (s) VALUES ('x')")});
     auto limited = (*queryFn)({conn, ScriptValue::fromString("SELECT * FROM t"),
                                ScriptValue::fromArray({}), ScriptValue::fromInt(1)});
@@ -140,7 +145,7 @@ TEST_F(DbGlueCoverageTest, ExecuteQueryScalarWithTypedParams) {
     closeConn(conn);
 }
 
-// ========== transaction：回调注入事务连接 + 回滚分支 ==========
+// ========== transaction: callback receives the transaction connection + rollback branch ==========
 
 TEST_F(DbGlueCoverageTest, TransactionCommitWithInjectedConnection) {
     auto conn = open();
@@ -151,7 +156,7 @@ TEST_F(DbGlueCoverageTest, TransactionCommitWithInjectedConnection) {
 
     (*executeFn)({conn, ScriptValue::fromString("CREATE TABLE tx (v TEXT)")});
 
-    // 回调收到事务连接对象，可直接 execute
+    // The callback receives the transaction connection object and can execute directly
     auto cb = ScriptValue::fromCallable([&executeFn](const std::vector<ScriptValue>& args) {
         (*executeFn)({args[0], ScriptValue::fromString("INSERT INTO tx (v) VALUES ('in-tx')")});
         return ScriptValue::fromBool(true);
@@ -176,15 +181,15 @@ TEST_F(DbGlueCoverageTest, TransactionCallbackExceptionRollsBack) {
     auto boom = ScriptValue::fromCallable([](const std::vector<ScriptValue>&) -> ScriptValue {
         throw std::runtime_error("cov-rollback");
     });
-    EXPECT_FALSE((*txFn)({conn, boom}).asBool()); // 异常 → rollback → false
+    EXPECT_FALSE((*txFn)({conn, boom}).asBool()); // exception -> rollback -> false
 
     auto rows = (*queryFn)({conn, ScriptValue::fromString("SELECT COUNT(*) AS n FROM tx2")});
-    EXPECT_EQ(rows.at(0).get("n")->asString(), "0"); // 事务内写入未持久化
+    EXPECT_EQ(rows.at(0).get("n")->asString(), "0"); // in-transaction writes were not persisted
 
     closeConn(conn);
 }
 
-// ========== table / query 链式 ORM 全生命周期 ==========
+// ========== table / query chained ORM full lifecycle ==========
 
 TEST_F(DbGlueCoverageTest, TableOrmLifecycle) {
     auto conn = open();
@@ -224,11 +229,11 @@ TEST_F(DbGlueCoverageTest, TableOrmLifecycle) {
     auto row = (*getFn)({tbl, ScriptValue::fromString("1")});
     ASSERT_TRUE(row.isObject());
     EXPECT_EQ(row.get("name")->asString(), "Alice");
-    EXPECT_TRUE((*getFn)({tbl, ScriptValue::fromString("999")}).isNull()); // 不存在 → null
+    EXPECT_TRUE((*getFn)({tbl, ScriptValue::fromString("999")}).isNull()); // missing -> null
 
     EXPECT_EQ((*allFn)({tbl}).size(), 2u);
 
-    // where → 链式查询
+    // where -> chained query
     auto q = (*whereFn)({tbl, ScriptValue::fromString("age"),
                          ScriptValue::fromString(">="), ScriptValue::fromString("26")});
     ASSERT_TRUE(q.isObject());
@@ -249,8 +254,8 @@ TEST_F(DbGlueCoverageTest, TableOrmLifecycle) {
     ASSERT_NE(qUpdateFn, nullptr);
     ASSERT_NE(qDeleteFn, nullptr);
 
-    // limit（正数/负数拒绝/非 int 默认）与 order_by（显式 desc/空串默认 asc）——
-    // 返回原对象支持链式
+    // limit (positive / negative rejected / non-int default) and order_by (explicit
+    // desc / empty string defaults to asc) — both return the original object for chaining
     EXPECT_TRUE((*qLimitFn)({q, ScriptValue::fromInt(10)}).isObject());
     EXPECT_TRUE((*qLimitFn)({q, ScriptValue::fromInt(-1)}).isObject());
     EXPECT_TRUE((*qLimitFn)({q, ScriptValue::fromString("bad")}).isObject());
@@ -264,7 +269,7 @@ TEST_F(DbGlueCoverageTest, TableOrmLifecycle) {
     auto first = (*qFirstFn)({q});
     ASSERT_TRUE(first.isObject());
 
-    // update + delete 走 where 结果集
+    // update + delete operate on the where result set
     EXPECT_TRUE((*qUpdateFn)({q, makeObj({
         {"age", ScriptValue::fromInt(31)}})}).asBool());
     EXPECT_EQ((*getFn)({tbl, ScriptValue::fromString("2")}).get("age")->asString(), "31");
@@ -274,10 +279,10 @@ TEST_F(DbGlueCoverageTest, TableOrmLifecycle) {
     closeConn(conn);
 }
 
-// ========== 全部错误/防御分支 ==========
+// ========== All error/defensive branches ==========
 
 TEST_F(DbGlueCoverageTest, ConnectionFunctionErrorBranches) {
-    ScriptValue bogus = ScriptValue::fromInt(7); // 非 Object → extractConnection null
+    ScriptValue bogus = ScriptValue::fromInt(7); // non-Object -> extractConnection null
 
     const auto* executeFn = findFunction(mod_, "execute");
     const auto* queryFn = findFunction(mod_, "query");
@@ -296,7 +301,7 @@ TEST_F(DbGlueCoverageTest, ConnectionFunctionErrorBranches) {
     ASSERT_NE(closeFn, nullptr);
     ASSERT_NE(tableFn, nullptr);
 
-    // 缺参分支
+    // Missing-arg branches
     EXPECT_FALSE((*executeFn)({}).asBool());
     EXPECT_TRUE((*queryFn)({}).isArray());
     EXPECT_EQ((*scalarFn)({}).asString(), "");
@@ -306,7 +311,7 @@ TEST_F(DbGlueCoverageTest, ConnectionFunctionErrorBranches) {
     EXPECT_FALSE((*closeFn)({}).asBool());
     EXPECT_TRUE((*tableFn)({}).isNull());
 
-    // 无效句柄分支
+    // Invalid-handle branches
     EXPECT_FALSE((*executeFn)({bogus, ScriptValue::fromString("SELECT 1")}).asBool());
     EXPECT_EQ((*queryFn)({bogus, ScriptValue::fromString("SELECT 1")}).size(), 0u);
     EXPECT_EQ((*scalarFn)({bogus, ScriptValue::fromString("SELECT 1")}).asString(), "");
@@ -315,10 +320,10 @@ TEST_F(DbGlueCoverageTest, ConnectionFunctionErrorBranches) {
     EXPECT_FALSE((*closeFn)({bogus}).asBool());
     EXPECT_TRUE((*tableFn)({bogus, ScriptValue::fromString("t")}).isNull());
 
-    // transaction：非 callable 回调
+    // transaction: non-callable callback
     auto conn = open();
     EXPECT_FALSE((*txFn)({conn, ScriptValue::fromString("not-callable")}).asBool());
-    // table：空表名 → null
+    // table: empty table name -> null
     EXPECT_TRUE((*tableFn)({conn, ScriptValue::fromString("")}).isNull());
     closeConn(conn);
 }
@@ -339,7 +344,7 @@ TEST_F(DbGlueCoverageTest, TableFunctionErrorBranches) {
     ASSERT_NE(allFn, nullptr);
     ASSERT_NE(countFn, nullptr);
 
-    // 缺参分支
+    // Missing-arg branches
     EXPECT_FALSE((*createFn)({}).asBool());
     EXPECT_FALSE((*insertFn)({}).asBool());
     EXPECT_TRUE((*getFn)({}).isNull());
@@ -348,7 +353,7 @@ TEST_F(DbGlueCoverageTest, TableFunctionErrorBranches) {
     EXPECT_EQ((*allFn)({}).size(), 0u);
     EXPECT_EQ((*countFn)({}).asInt(), 0);
 
-    // 无效句柄分支
+    // Invalid-handle branches
     EXPECT_FALSE((*createFn)({bogusTable, makeObj({})}).asBool());
     EXPECT_FALSE((*insertFn)({bogusTable, makeObj({})}).asBool());
     EXPECT_TRUE((*getFn)({bogusTable, ScriptValue::fromString("1")}).isNull());
@@ -370,9 +375,9 @@ TEST_F(DbGlueCoverageTest, SchemaAndRowTypeValidation) {
     auto tbl = (*tableFn)({conn, ScriptValue::fromString("cov_types")});
     ASSERT_TRUE(tbl.isObject());
 
-    // schema 非 Object → false
+    // schema not an Object -> false
     EXPECT_FALSE((*createFn)({tbl, ScriptValue::fromString("id INTEGER")}).asBool());
-    // row 非 Object → false
+    // row not an Object -> false
     EXPECT_FALSE((*insertFn)({tbl, ScriptValue::fromString("bad-row")}).asBool());
 
     closeConn(conn);
@@ -396,7 +401,8 @@ TEST_F(DbGlueCoverageTest, QueryFunctionErrorBranches) {
     ASSERT_NE(qLimitFn, nullptr);
     ASSERT_NE(qOrderFn, nullptr);
 
-    // 无效句柄：limit/order_by 返回原对象（链式语义），其余返回空值
+    // Invalid handle: limit/order_by return the original object (chaining semantics),
+    // the rest return empty values
     EXPECT_EQ((*qAllFn)({bogusQuery}).size(), 0u);
     EXPECT_TRUE((*qFirstFn)({bogusQuery}).isNull());
     EXPECT_EQ((*qCountFn)({bogusQuery}).asInt(), 0);
@@ -405,11 +411,11 @@ TEST_F(DbGlueCoverageTest, QueryFunctionErrorBranches) {
     EXPECT_TRUE((*qLimitFn)({bogusQuery, ScriptValue::fromInt(1)}).isInt());
     EXPECT_TRUE((*qOrderFn)({bogusQuery, ScriptValue::fromString("f")}).isInt());
 
-    // 缺参：limit/order_by 无第二参返回原对象
+    // Missing arg: limit/order_by without a second argument return the original object
     EXPECT_TRUE((*qLimitFn)({bogusQuery}).isInt());
     EXPECT_TRUE((*qOrderFn)({bogusQuery}).isInt());
 
-    // query_update：row 非 Object → false
+    // query_update: row not an Object -> false
     const auto* whereFn = findFunction(mod_, "table_where");
     ASSERT_NE(whereFn, nullptr);
     EXPECT_FALSE((*qUpdateFn)({bogusQuery, ScriptValue::fromString("no")}).asBool());

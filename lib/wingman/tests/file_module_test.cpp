@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "test_helpers.hpp" // TempDirFixture：进程专属临时目录，TearDown 递归清理
+#include "test_helpers.hpp" // TempDirFixture: process-unique temp dir, TearDown cleans recursively
 #include "wingman/script/module_registry.hpp"
 #include "wingman/script/iscript_engine.hpp"
 #include <string>
@@ -35,13 +35,13 @@ std::string p(const fs::path& dir, const std::string& name = "") {
 }
 } // anonymous namespace
 
-// ========== 注册与签名 ==========
+// ========== Registration and signatures ==========
 
 TEST(FileModuleTest, RegisteredInAllModules) {
     const auto& mod = getModule("file");
     ASSERT_FALSE(mod.name.empty());
-    // todo P1-4 钉定：read/write/append/exists/isFile/isDir/size/move/copy/
-    // remove/removeAll/mkdir/listDir 十三个函数全部注册
+    // todo P1-4 pin: all thirteen functions read/write/append/exists/isFile/isDir/size/move/copy/
+    // remove/removeAll/mkdir/listDir are registered
     for (const char* fn : {"read", "write", "append", "exists", "isFile", "isDir",
                            "size", "move", "copy", "remove", "removeAll", "mkdir",
                            "listDir"}) {
@@ -52,7 +52,7 @@ TEST(FileModuleTest, RegisteredInAllModules) {
 // ========== read / write / append ==========
 
 TEST_F(TempDirFixture, WriteReadRoundtripBinarySafe) {
-    const std::string content = "line1\n中文行\x00尾" + std::string("\x01\xff", 2);
+    const std::string content = "line1\n中文行\x00尾" + std::string("\x01\xff", 2); // i18n-keep
     EXPECT_TRUE(call("write", {ScriptValue::fromString(p(tempDir(), "a.bin")),
                                ScriptValue::fromString(content)})
                     .asBool());
@@ -63,7 +63,7 @@ TEST_F(TempDirFixture, WriteReadRoundtripBinarySafe) {
 
 TEST_F(TempDirFixture, ReadNonexistentReturnsNull) {
     EXPECT_TRUE(call("read", {ScriptValue::fromString(p(tempDir(), "nope.txt"))}).isNull());
-    // 参数非法同样 null
+    // Invalid args also return null
     EXPECT_TRUE(call("read").isNull());
 }
 
@@ -108,7 +108,7 @@ TEST_F(TempDirFixture, SizeKnownAndMissing) {
     const auto file = p(tempDir(), "s.txt");
     call("write", {ScriptValue::fromString(file), ScriptValue::fromString("12345")});
     EXPECT_EQ(call("size", {ScriptValue::fromString(file)}).asInt(), 5);
-    // 不存在 → nil（0 是合法大小，不能与缺失混淆）
+    // Missing -> nil (0 is a legal size and must not be confused with missing)
     EXPECT_TRUE(call("size", {ScriptValue::fromString(p(tempDir(), "gone"))}).isNull());
 }
 
@@ -129,7 +129,8 @@ TEST_F(TempDirFixture, MoveOntoExistingTargetSucceeds) {
     const auto dst = p(tempDir(), "dst.txt");
     call("write", {ScriptValue::fromString(src), ScriptValue::fromString("new")});
     call("write", {ScriptValue::fromString(dst), ScriptValue::fromString("old")});
-    // POSIX rename 直接覆盖；Windows rename 失败后走 copy+remove 回退，殊途同归
+    // POSIX rename overwrites directly; when Windows rename fails it falls back to
+    // copy+remove — both paths converge
     EXPECT_TRUE(call("move", {ScriptValue::fromString(src), ScriptValue::fromString(dst)}).asBool());
     EXPECT_EQ(call("read", {ScriptValue::fromString(dst)}).asString(), "new");
 }
@@ -146,14 +147,14 @@ TEST_F(TempDirFixture, CopyFileOverwriteAndDirectoryRecursive) {
     EXPECT_TRUE(call("copy", {ScriptValue::fromString(src),
                               ScriptValue::fromString(p(tempDir(), "c2.txt"))})
                     .asBool());
-    // 覆盖已有目标
+    // Overwrite the existing target
     call("write", {ScriptValue::fromString(src), ScriptValue::fromString("v2")});
     EXPECT_TRUE(call("copy", {ScriptValue::fromString(src),
                               ScriptValue::fromString(p(tempDir(), "c2.txt"))})
                     .asBool());
     EXPECT_EQ(call("read", {ScriptValue::fromString(p(tempDir(), "c2.txt"))}).asString(), "v2");
 
-    // 目录递归拷贝
+    // Recursive directory copy
     const auto srcDir = tempDir() / "tree";
     call("mkdir", {ScriptValue::fromString(p(srcDir, "sub"))});
     call("write", {ScriptValue::fromString(p(srcDir / "sub", "leaf.txt")),
@@ -172,7 +173,7 @@ TEST_F(TempDirFixture, RemoveFileButNotMissing) {
     const auto file = p(tempDir(), "r.txt");
     call("write", {ScriptValue::fromString(file), ScriptValue::fromString("x")});
     EXPECT_TRUE(call("remove", {ScriptValue::fromString(file)}).asBool());
-    // 不存在 → false（区别于 removeAll 的幂等 true）
+    // Missing -> false (in contrast to removeAll's idempotent true)
     EXPECT_FALSE(call("remove", {ScriptValue::fromString(file)}).asBool());
 }
 
@@ -182,7 +183,7 @@ TEST_F(TempDirFixture, RemoveAllRecursiveAndIdempotent) {
     call("write", {ScriptValue::fromString(p(dir / "a" / "b", "leaf.txt")),
                    ScriptValue::fromString("x")});
     EXPECT_TRUE(call("removeAll", {ScriptValue::fromString(dir.string())}).asBool());
-    // 幂等：路径已不存在仍返回 true
+    // Idempotent: returns true even though the path no longer exists
     EXPECT_TRUE(call("removeAll", {ScriptValue::fromString(dir.string())}).asBool());
 }
 
@@ -190,7 +191,7 @@ TEST_F(TempDirFixture, MkdirRecursiveAndIdempotent) {
     const auto deep = p(tempDir() / "x" / "y", "z");
     EXPECT_TRUE(call("mkdir", {ScriptValue::fromString(deep)}).asBool());
     EXPECT_TRUE(call("isDir", {ScriptValue::fromString(deep)}).asBool());
-    // 已存在返回 true
+    // Returns true when it already exists
     EXPECT_TRUE(call("mkdir", {ScriptValue::fromString(deep)}).asBool());
 }
 
@@ -206,7 +207,7 @@ TEST_F(TempDirFixture, ListDirSortedNamesOnly) {
     EXPECT_EQ(got.at(0).asString(), "a.txt");
     EXPECT_EQ(got.at(1).asString(), "b.txt");
     EXPECT_EQ(got.at(2).asString(), "c");
-    // 目录路径 → nil；非法参数 → nil
+    // Directory path -> nil; invalid arg -> nil
     EXPECT_TRUE(call("listDir", {ScriptValue::fromString(p(tempDir(), "a.txt"))}).isNull());
     EXPECT_TRUE(call("listDir").isNull());
 }

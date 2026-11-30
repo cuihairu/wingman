@@ -1,6 +1,6 @@
 #include "event_module_test_common.hpp"
 
-// ========== listener / listeners 查询与按事件名清理 ==========
+// ========== listener / listeners queries and clear-by-event-name ==========
 
 TEST(EventModuleTest, ListenerByIdReturnsDescriptor) {
 	auto& hub = EventHub::instance();
@@ -41,7 +41,7 @@ TEST(EventModuleTest, ListenerByIdReturnsDescriptor) {
 	ASSERT_NE(once, nullptr);
 	EXPECT_FALSE(once->asBool());
 
-	// 未知订阅 ID 返回 nil
+	// Unknown subscription ID returns nil
 	auto missing = (*listenerFunc)({ScriptValue::fromInt(999999)});
 	EXPECT_TRUE(missing.isNull());
 
@@ -115,7 +115,7 @@ TEST(EventModuleTest, ListenerByNameReturnsDescriptor) {
 	ASSERT_NE(name, nullptr);
 	EXPECT_EQ(name->asString(), "find-me");
 
-	// 未知名称返回 nil
+	// Unknown name returns nil
 	auto missing = (*listenerFunc)({ScriptValue::fromString("no-such-handler")});
 	EXPECT_TRUE(missing.isNull());
 
@@ -150,7 +150,7 @@ TEST(EventModuleTest, ListenerByNameDuplicateReturnsEarliest) {
 		ScriptValue::fromString("dup-handler")
 	});
 
-	// 同名订阅取最早注册者，结果确定
+	// Same-name subscriptions resolve to the earliest registered one, deterministically
 	auto result = (*listenerFunc)({ScriptValue::fromString("dup-handler")});
 	ASSERT_TRUE(result.isObject());
 	auto* id = result.get("id");
@@ -171,12 +171,12 @@ TEST(EventModuleTest, ListenerBadArgsReturnFalse) {
 	}
 	ASSERT_NE(listenerFunc, nullptr);
 
-	// 缺参：与 on/off 的错误约定一致返回 false
+	// Missing args: returns false, consistent with the on/off error convention
 	auto noArgs = (*listenerFunc)({});
 	EXPECT_TRUE(noArgs.isBool());
 	EXPECT_FALSE(noArgs.asBool());
 
-	// 不支持的参数类型（既非 ID 也非名称）
+	// Unsupported argument type (neither an ID nor a name)
 	auto badType = (*listenerFunc)({ScriptValue::fromBool(true)});
 	EXPECT_TRUE(badType.isBool());
 	EXPECT_FALSE(badType.asBool());
@@ -224,7 +224,7 @@ TEST(EventModuleTest, ListenersReturnsRegisteredListeners) {
 	auto result = (*listenersFunc)({ScriptValue::fromString("test.listeners.many")});
 	ASSERT_TRUE(result.isArray());
 	ASSERT_EQ(result.arrayVal.size(), 3u);
-	// 按订阅 ID 升序（注册顺序）
+	// Ascending by subscription ID (registration order)
 	EXPECT_EQ(result.arrayVal[0].get("name")->asString(), "first");
 	EXPECT_FALSE(result.arrayVal[0].get("once")->asBool());
 	EXPECT_EQ(result.arrayVal[1].get("name")->asString(), "");
@@ -233,7 +233,7 @@ TEST(EventModuleTest, ListenersReturnsRegisteredListeners) {
 		EXPECT_EQ(item.get("type")->asString(), "test.listeners.many");
 	}
 
-	// 其他事件不受影响
+	// Other events are unaffected
 	auto others = (*listenersFunc)({ScriptValue::fromString("test.listeners.other")});
 	ASSERT_TRUE(others.isArray());
 	ASSERT_EQ(others.arrayVal.size(), 1u);
@@ -321,7 +321,7 @@ TEST(EventModuleTest, ClearByTypeRemovesOnlyThatEvent) {
 		ScriptValue::fromString("b1")
 	});
 
-	// 按事件名清理：返回 nil，只影响该事件
+	// Clear by event name: returns nil and only affects that event
 	auto result = (*clearFunc)({ScriptValue::fromString("test.clear.a")});
 	EXPECT_TRUE(result.isNull());
 
@@ -337,7 +337,7 @@ TEST(EventModuleTest, ClearByTypeRemovesOnlyThatEvent) {
 	(*emitFunc)({ScriptValue::fromString("test.clear.b")});
 	EXPECT_EQ(countB, 1);
 
-	// 清理未注册的事件：无副作用
+	// Clearing an unregistered event: no side effects
 	auto missing = (*clearFunc)({ScriptValue::fromString("never.subscribed")});
 	EXPECT_TRUE(missing.isNull());
 
@@ -407,7 +407,7 @@ TEST(EventModuleTest, ClearWithNullArgClearsAll) {
 		ScriptValue::fromCallable(callback)
 	});
 
-	// Lua 的 clear(nil) 与 clear() 等价：全量清理
+	// Lua's clear(nil) is equivalent to clear(): clears everything
 	auto result = (*clearFunc)({ScriptValue::null()});
 	EXPECT_TRUE(result.isNull());
 	EXPECT_TRUE((*listenersFunc)({ScriptValue::fromString("test.clearnull.x")}).arrayVal.empty());
@@ -440,12 +440,12 @@ TEST(EventModuleTest, ClearWithBadArgTypeReturnsFalse) {
 		ScriptValue::fromCallable(callback)
 	});
 
-	// 非字符串参数是用法错误：返回 false，不做静默全量清理
+	// A non-string argument is a usage error: returns false, no silent full clear
 	auto result = (*clearFunc)({ScriptValue::fromInt(123)});
 	EXPECT_TRUE(result.isBool());
 	EXPECT_FALSE(result.asBool());
 
-	// 原有监听不受影响
+	// Existing listeners are unaffected
 	EXPECT_EQ((*listenersFunc)({ScriptValue::fromString("test.clearbad.x")}).arrayVal.size(), 1u);
 
 	hub.clear();

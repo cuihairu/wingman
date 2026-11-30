@@ -1,5 +1,7 @@
-// 轻量基准助手：无第三方依赖（vcpkg 统一供包约束），整批计时取中位数
-// 抗单次抖动。绝对值受宿主负载影响大，对比请同机同负载成对测。
+// Lightweight benchmark helper with no third-party dependencies (per the
+// vcpkg-only packaging rule); timing for a batch uses the median to resist
+// single-run jitter. Absolute values depend heavily on host load — compare in
+// pairs on the same machine under the same load.
 #pragma once
 
 #include <algorithm>
@@ -16,7 +18,8 @@ class Bench {
 public:
     explicit Bench(std::string suite) : suite_(std::move(suite)) {}
 
-    // iterations 次调用为一轮，跑 reps 轮取中位 ns/op；warmup 取 1/10 轮。
+    // One round is `iterations` calls; run `reps` rounds and take the median ns/op.
+    // Warmup is 1/10 of a round.
     template <typename F>
     double run(const std::string& name, F&& fn, int iterations = 1000, int reps = 7) {
         const int warmup = std::max(1, iterations / 10);

@@ -1,10 +1,10 @@
-// hotkey 脚本模块桥接接真测试：ModuleDescriptor 函数直调（同
-// script_modules_test 模式）。参数校验/线程安全门控/注册注销簿记全平台一致
-// （Windows CI 是 codecov 唯一数据源，本文件无条件编译，平台差异收进文件内
-// 分支——同 system_watcher_test.cpp 先例）；回调体触发在 Linux 走
-// defaultSharedInput（XTEST 合成按键）驱动 defaultInstance 轮询线程：
-// comboDown 经 XQueryKeymap 读键态，XTEST 注入对轮询可见。无 X 环境
-// GTEST_SKIP。2026-11-12 覆盖率短板推进（hotkey_module 24%→）。
+// hotkey script module bridge end-to-end test: direct ModuleDescriptor function calls (same
+// script_modules_test pattern). Parameter validation / thread-safety gating / register-unregister bookkeeping are identical across platforms
+// (Windows CI is the only codecov data source; this file compiles unconditionally, platform differences stay in-file
+// branches -- same precedent as system_watcher_test.cpp); callback body triggering on Linux goes through
+// defaultSharedInput (XTEST synthetic keys) driving the defaultInstance polling thread:
+// comboDown reads key state via XQueryKeymap; XTEST injection is visible to polling. Without an X environment
+// GTEST_SKIP. 2026-11-12 coverage gap push (hotkey_module 24% ->).
 #include <gtest/gtest.h>
 #include "wingman/script/module_registry.hpp"
 #include "wingman/event.hpp"
@@ -30,9 +30,9 @@ using wingman::EventMessage;
 
 namespace {
 
-// 按值拷贝模块到稳定对象（getAllModules() 返回临时 vector——返回其元素
-// 取址即悬垂；Linux 堆侥幸未复用时才会读到看似正常的数据，见模块胶水
-// getModule-by-value 既有纪律）
+// Copy the module by value into a stable object (getAllModules() returns a temporary vector -- taking
+// the address of an element dangles; only when the Linux heap happens not to reuse it do you read seemingly valid data; see the module glue
+// getModule-by-value established discipline)
 bool findModule(const char* name, ModuleDescriptor& out) {
     for (const auto& mod : wingman::script::modules::getAllModules()) {
         if (mod.name == name) {
@@ -81,7 +81,7 @@ TEST(HotkeyModuleTest, RegisterArgumentValidation) {
     const auto* reg = findFunction(mod, "register");
     ASSERT_NE(reg, nullptr);
 
-    // 空参 / combo 非 string / callback 非 callable → 0（0 = 注册失败）
+    // Empty args / combo not a string / callback not callable -> 0 (0 = registration failed)
     EXPECT_EQ((*reg)({}).asInt(), 0);
     EXPECT_EQ((*reg)({ScriptValue::fromInt(5), ScriptValue::fromCallable(nullCallable, true)}).asInt(), 0);
     EXPECT_EQ((*reg)({ScriptValue::fromString("Ctrl+P"), ScriptValue::fromInt(1)}).asInt(), 0);
@@ -93,7 +93,7 @@ TEST(HotkeyModuleTest, NonThreadSafeCallableRejected) {
     const auto* reg = findFunction(mod, "register");
     ASSERT_NE(reg, nullptr);
 
-    // 清场后订阅错误事件验证门控拒绝（回调从后台轮询线程触发）
+    // After clearing, subscribe to the error event to verify gating rejects (callback fires from the background polling thread)
     wingman::HotkeyManager::defaultInstance().stop();
     std::string errorText;
     const uint64_t sub = EventHub::instance().subscribe("hotkey.error",
@@ -104,7 +104,7 @@ TEST(HotkeyModuleTest, NonThreadSafeCallableRejected) {
         [](const std::vector<ScriptValue>&) { return ScriptValue::null(); }, false);
     const ScriptValue result = (*reg)({ScriptValue::fromString("Ctrl+P"), badCallable});
     EXPECT_EQ(result.asInt(), 0);
-    EXPECT_FALSE(errorText.empty()); // 门控错误事件已携带文案
+    EXPECT_FALSE(errorText.empty()); // the gating error event already carries text
 
     EventHub::instance().unsubscribe(sub);
 }
@@ -117,17 +117,17 @@ TEST(HotkeyModuleTest, RegisterUnregisterBookkeeping) {
     ASSERT_NE(reg, nullptr);
     ASSERT_NE(unreg, nullptr);
 
-    wingman::HotkeyManager::defaultInstance().stop(); // 清场：簿记从零起算
+    wingman::HotkeyManager::defaultInstance().stop(); // clear state: bookkeeping counts from zero
 
-    // 非法组合文本：manager 解析失败返回 0，模块原样透传
+    // Invalid combo text: manager parse failure returns 0, module passes it through unchanged
     EXPECT_EQ((*reg)({ScriptValue::fromString("Ctrl+ nonsense"), ScriptValue::fromCallable(nullCallable, true)}).asInt(), 0);
 
-    // 合法组合：登记成功 → 注销 true → 重复注销 false
+    // Valid combo: register succeeds -> unregister true -> duplicate unregister false
     const int64_t id = (*reg)({ScriptValue::fromString("Ctrl+F9"), ScriptValue::fromCallable(nullCallable, true)}).asInt();
     ASSERT_GT(id, 0);
     EXPECT_EQ(wingman::HotkeyManager::defaultInstance().count(), 1u);
 
-    // unregister 校验：缺参 / 非整数 → false
+    // unregister validation: missing arg / non-integer -> false
     EXPECT_EQ((*unreg)({}).asBool(), false);
     EXPECT_EQ((*unreg)({ScriptValue::fromString("x")}).asBool(), false);
 
@@ -139,9 +139,9 @@ TEST(HotkeyModuleTest, RegisterUnregisterBookkeeping) {
 
 #ifdef __linux__
 
-// 回调体真实触发：XTEST 合成按键 → defaultInstance 轮询（30ms）→ 上升沿
-// 触发。正常回调验 callback({}) 通路；抛异常回调两拍分别走
-// std::exception 与 ... 两条 catch。
+// Callback body really fires: XTEST synthetic keys -> defaultInstance polling (30ms) -> rising edge
+// trigger. A normal callback verifies the callback({}) path; an exception-throwing callback takes two beats through
+// the std::exception and ... catches respectively.
 TEST(HotkeyModuleTest, ComboPressFiresCallbackAndErrorPaths) {
     ModuleDescriptor mod;
     ASSERT_TRUE(findModule("hotkey", mod));
@@ -155,7 +155,7 @@ TEST(HotkeyModuleTest, ComboPressFiresCallbackAndErrorPaths) {
         GTEST_SKIP() << "X display unavailable — combo firing needs a live X server";
     }
 
-    wingman::HotkeyManager::defaultInstance().stop(); // 清场后重新登记
+    wingman::HotkeyManager::defaultInstance().stop(); // clear state then re-register
 
     std::mutex mutex;
     int normalFires = 0;
@@ -166,7 +166,7 @@ TEST(HotkeyModuleTest, ComboPressFiresCallbackAndErrorPaths) {
             return ScriptValue::null();
         }, true);
 
-    // 抛异常回调：第 1 次触发抛 std::exception，第 2 次抛非 std 对象
+    // Exception-throwing callback: 1st trigger throws std::exception, 2nd throws a non-std object
     std::atomic<int> throwPhase{0};
     const ScriptValue throwingCallable = ScriptValue::fromCallable(
         [&](const std::vector<ScriptValue>&) {
@@ -174,7 +174,7 @@ TEST(HotkeyModuleTest, ComboPressFiresCallbackAndErrorPaths) {
                 throw std::runtime_error("hotkey probe");
             }
             throw 42;
-            return ScriptValue::null(); // 不可达：返回类型须与 CallableFunc 对齐
+            return ScriptValue::null(); // unreachable: return type must match CallableFunc
         }, true);
 
     const int64_t idNormal = (*reg)({ScriptValue::fromString("Ctrl+Alt+F9"), normalCallable}).asInt();
@@ -194,7 +194,7 @@ TEST(HotkeyModuleTest, ComboPressFiresCallbackAndErrorPaths) {
         input->keyUp(KeyCode::Control);
     };
 
-    // Ctrl+Alt+F9：正常回调触发（预算放宽：轮询线程在高负载下可能数秒后才被首次调度）
+    // Ctrl+Alt+F9: normal callback trigger (relaxed budget: under high load the polling thread may not be first scheduled for seconds)
     pressCombo(KeyCode::F9);
     const bool fired = waitFor([&] {
         std::lock_guard<std::mutex> lock(mutex);
@@ -203,11 +203,11 @@ TEST(HotkeyModuleTest, ComboPressFiresCallbackAndErrorPaths) {
     releaseCombo(KeyCode::F9);
     EXPECT_TRUE(fired) << "normal callback not fired via synthetic combo";
 
-    // Ctrl+Alt+F10 两拍：分别落入两条 catch（模块内吞掉异常，不得崩测试进程）
+    // Ctrl+Alt+F10 two beats: fall into the two catches respectively (module swallows the exception, must not crash the test process)
     pressCombo(KeyCode::F10);
     EXPECT_TRUE(waitFor([&] { return throwPhase.load() >= 1; }, 10000));
     releaseCombo(KeyCode::F10);
-    std::this_thread::sleep_for(std::chrono::milliseconds(60)); // 留出下降沿复位
+    std::this_thread::sleep_for(std::chrono::milliseconds(60)); // leave time for fall-edge reset
     pressCombo(KeyCode::F10);
     EXPECT_TRUE(waitFor([&] { return throwPhase.load() >= 2; }, 10000));
     releaseCombo(KeyCode::F10);
@@ -215,8 +215,8 @@ TEST(HotkeyModuleTest, ComboPressFiresCallbackAndErrorPaths) {
     EXPECT_EQ((*unreg)({ScriptValue::fromInt(idNormal)}).asBool(), true);
     EXPECT_EQ((*unreg)({ScriptValue::fromInt(idThrow)}).asBool(), true);
     wingman::HotkeyManager::defaultInstance().stop();
-    // 注意：不得 input->shutdown()——shared input 是进程级单例，关掉会让
-    // 依赖其已初始化态的后续用例（MacroRecorder playback 注入）静默空转
+    // Note: do NOT input->shutdown() -- shared input is a process-wide singleton; shutting it down makes
+    // later cases that depend on its initialized state (MacroRecorder playback injection) silently no-op
 }
 
 #endif // __linux__

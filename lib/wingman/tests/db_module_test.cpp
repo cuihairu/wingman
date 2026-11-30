@@ -15,7 +15,7 @@ namespace {
 	}
 } // anonymous namespace
 
-// 测试夹具：确保连接在清理前正确关闭
+// Test fixture: ensures the connection is properly closed before cleanup
 class DbModuleTestFixture : public ::testing::Test {
 protected:
 	void SetUp() override {
@@ -46,21 +46,21 @@ TEST(DbPathUtilsTest, GetScriptDataDir) {
 
 	EXPECT_FALSE(dataDir.empty());
 
-	// 检查目录是否存在或可以创建
+	// Check that the directory exists or can be created
 	EXPECT_TRUE(std::filesystem::exists(dataDir) ||
 				std::filesystem::create_directories(dataDir));
 }
 
 TEST(DbPathUtilsTest, GetDatabasePath) {
-	// 测试内存数据库
+	// Test an in-memory database
 	EXPECT_EQ(getDatabasePath(":memory:"), ":memory:");
 
-	// 测试命名数据库
+	// Test a named database
 	std::string path = getDatabasePath("test");
 	EXPECT_FALSE(path.empty());
 	EXPECT_NE(path, ":memory:");
 
-	// 应该以 .db 结尾
+	// Should end with .db
 	EXPECT_TRUE(path.find(".db") != std::string::npos);
 }
 
@@ -178,7 +178,7 @@ TEST_F(DbModuleTestFixture, Query_MaxRows) {
 		"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)"
 	));
 
-	// 插入 100 行
+	// Insert 100 rows
 	for (int i = 0; i < 100; ++i) {
 		ASSERT_TRUE(conn->execute(
 			"INSERT INTO users (name, age) VALUES (?, ?)",
@@ -242,15 +242,16 @@ TEST_F(DbModuleTestFixture, Transaction_Rollback) {
 		"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)"
 	));
 
-	// 故意违反约束以触发回滚
+	// Deliberately violate a constraint to trigger rollback
 	bool success = conn->transaction([](DbConnection& tx) {
 		tx.execute("INSERT INTO users (name, age) VALUES (?, ?)", {"Alice", "25"});
-		// 这会违反主键约束（假设 id 是 INTEGER PRIMARY KEY）
+		// This violates the primary key constraint (assuming id is INTEGER PRIMARY KEY)
 		tx.execute("INSERT INTO users (id, name, age) VALUES (?, ?, ?)", {"1", "Bob", "30"});
 	});
 
-	// 根据实现，这可能返回 true（SQLite 默认不强制主键约束直到查询）
-	// 但如果回滚，应该没有数据被插入
+	// Depending on the implementation this may return true (SQLite does not enforce
+	// the primary key constraint by default until a query), but if it rolled back,
+	// no data should have been inserted
 }
 
 TEST_F(DbModuleTestFixture, Transaction_CallbackException) {
@@ -288,7 +289,7 @@ TEST_F(DbModuleTestFixture, Table_Create) {
 
 	EXPECT_TRUE(success);
 
-	// 验证表已创建
+	// Verify the table was created
 	auto rows = conn->query("SELECT name FROM sqlite_master WHERE type='table' AND name='users'");
 	EXPECT_EQ(rows.size(), 1);
 }
@@ -296,7 +297,7 @@ TEST_F(DbModuleTestFixture, Table_Create) {
 TEST_F(DbModuleTestFixture, Table_InvalidIdentifier) {
 	ASSERT_TRUE(conn->isValid());
 
-	// 测试无效表名
+	// Test an invalid table name
 	DbTable invalidTable(conn, "invalid-table-name");
 	Schema schema = {{"id", "INTEGER PRIMARY KEY"}};
 
@@ -559,7 +560,7 @@ TEST_F(DbModuleTestFixture, QueryBuilder_Chained) {
 		{"age", "INTEGER"}
 	}));
 
-	// 插入 100 条数据
+	// Insert 100 rows of data
 	for (int i = 0; i < 100; ++i) {
 		ASSERT_TRUE(table.insert({
 			{"name", "User" + std::to_string(i)},
@@ -581,19 +582,19 @@ TEST_F(DbModuleTestFixture, QueryBuilder_Chained) {
 TEST(DbSecurityTest, Security_PathRestriction) {
 	std::string dataDir = getScriptDataDir();
 
-	// 测试合法路径
+	// Test a valid path
 	auto validConn = std::make_shared<DbConnection>("local", dataDir);
 	EXPECT_TRUE(validConn->isValid());
 
-	// 测试内存数据库
+	// Test an in-memory database
 	auto memConn = std::make_shared<DbConnection>(":memory:", dataDir);
 	EXPECT_TRUE(memConn->isValid());
 
-	// 测试非法路径（包含路径分隔符）
+	// Test an invalid path (contains a path separator)
 	auto invalidConn = std::make_shared<DbConnection>("../etc/passwd", dataDir);
 	EXPECT_FALSE(invalidConn->isValid());
 
-	// 清理
+	// Cleanup
 	validConn->close();
 	std::string dbPath = getDatabasePath("local");
 	if (std::filesystem::exists(dbPath)) {
@@ -610,7 +611,7 @@ TEST_F(DbModuleTestFixture, SQL_IdentifierValidation) {
 		{"name", "TEXT"}
 	}));
 
-	// 无效标识符应该失败
+	// Invalid identifiers should fail
 	DbTable invalidTable(conn, "invalid-table-name");
 	EXPECT_FALSE(invalidTable.create({
 		{"id", "INTEGER PRIMARY KEY"}
@@ -677,7 +678,7 @@ TEST_F(DbModuleTestFixture, Integration_TransactionWithORM) {
 		{"balance", "INTEGER DEFAULT 0"}
 	}));
 
-	// 在事务中执行多个操作
+	// Perform multiple operations inside a transaction
 	bool success = conn->transaction([&table](DbConnection& txConn) {
 		table.insert({{"name", "Alice"}, {"balance", "100"}});
 		table.insert({{"name", "Bob"}, {"balance", "200"}});

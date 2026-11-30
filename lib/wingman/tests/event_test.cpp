@@ -183,7 +183,7 @@ TEST(EventHubTest, SubscribeReturnsIncrementingId) {
     EXPECT_GT(id2, id1);
 }
 
-// ========== 监听器查询与按事件名清理 ==========
+// ========== Listener queries and clear-by-event-name ==========
 
 TEST(EventHubTest, SubscriptionQueryById) {
     auto& hub = EventHub::instance();
@@ -218,7 +218,7 @@ TEST(EventHubTest, SubscriptionByNameReturnsEarliest) {
 
     EXPECT_FALSE(hub.subscriptionByName("missing_h").has_value());
 
-    // 匿名订阅（name 为空串）不可按名查询
+    // Anonymous subscriptions (empty-string name) cannot be queried by name
     hub.subscribe("by.name.anon", [](const EventMessage&) {});
     EXPECT_FALSE(hub.subscriptionByName("").has_value());
 }
@@ -234,7 +234,7 @@ TEST(EventHubTest, SubscriptionsForTypeListsAll) {
 
     auto infos = hub.subscriptionsForType("list.type");
     ASSERT_EQ(infos.size(), 3u);
-    // 按订阅 ID 升序，即注册顺序
+    // Ascending by subscription ID, i.e. registration order
     EXPECT_EQ(infos[0].id, id1);
     EXPECT_EQ(infos[0].type, "list.type");
     EXPECT_EQ(infos[0].name, "a");
@@ -265,7 +265,7 @@ TEST(EventHubTest, ClearByTypeOnlyClearsThatEvent) {
     hub.emit("clear.other");
     EXPECT_EQ(countOther, 1);
 
-    // 清理不存在的事件：无副作用不崩溃
+    // Clearing a nonexistent event: no side effects, no crash
     EXPECT_NO_THROW(hub.clear("never.subscribed"));
     EXPECT_FALSE(hub.subscriptionByName("t2").has_value());
 

@@ -247,10 +247,12 @@ TEST_F(FileWatcherTest, UnwatchPath) {
     EXPECT_EQ(removed, 2U);
     EXPECT_EQ(FileWatcher::getWatchCount(), 1U);
 
-    // dir2 的 watch 不受 unwatchPath(testDir) 影响正是上面的断言意图，
-    // 但回调 capture this：必须在本用例结束前清掉，否则测试对象析构后
-    // 进程级单例仍持有它，后续事件触发即 UAF（ASan 实测）。TearDown 的
-    // unwatchPath(testDir) 精确匹配不到 dir2，救不了。
+    // The intent of the assertions above is that dir2's watch is unaffected by
+    // unwatchPath(testDir), but the callbacks capture this: they must be cleared
+    // before this case ends, otherwise the process-level singleton still holds them
+    // after the test object is destroyed and the next event triggers a UAF
+    // (observed under ASan). TearDown's unwatchPath(testDir) cannot match dir2
+    // exactly, so it cannot help here.
     EXPECT_EQ(FileWatcher::unwatchPath(dir2), 1U);
     EXPECT_EQ(FileWatcher::getWatchCount(), 0U);
 }
@@ -286,8 +288,9 @@ TEST_F(FileWatcherTest, WatchFileInsteadOfDirectory) {
     const uint64_t watchId = FileWatcher::watch(filePath, getCallback(), false);
     EXPECT_NE(watchId, 0U);
 
-    // TearDown 的 unwatchPath(testDir) 精确匹配不到 filePath，必须显式
-    // 清掉：回调 capture this，残留会在测试对象析构后触发 UAF（ASan 实测）
+    // TearDown's unwatchPath(testDir) cannot match filePath exactly, so it must be
+    // cleared explicitly: the callbacks capture this, and residue would trigger a UAF
+    // after the test object is destroyed (observed under ASan)
     EXPECT_TRUE(FileWatcher::unwatch(watchId));
 }
 

@@ -6,19 +6,22 @@ using namespace wingman;
 using namespace wingman::script;
 using namespace wingman::script::modules;
 
-// 覆盖率收尾（2026-09-30 批次）：debugger / orchestration / security 三个
-// 胶水模块的全部导出函数从未被任何测试调用（stub/纯函数面，无平台分支）。
-// 经 ModuleDescriptor 直调锁死返回契约——debugger 是有意 stub（返回 false/
-// 空集），orchestration 已落地依赖调度（拒绝路径 + 未知 ID 契约在此锁定，
-// 行为面由 orchestration_module_test.cpp 覆盖），security 是 SecurityManager
-// 薄封装。
+// Coverage close-out (2026-09-30 batch): none of the exported functions of the three
+// glue modules debugger / orchestration / security were ever called by any test
+// (stub / pure-function surface, no platform branches).
+// Locking down the return contracts via direct ModuleDescriptor calls — debugger is
+// an intentional stub (returns false / empty sets), orchestration implements
+// dependency scheduling (the rejection paths + unknown-ID contract are locked here;
+// the behavior surface is covered by orchestration_module_test.cpp), and security is
+// a thin wrapper over SecurityManager.
 
 namespace {
 
-// 先按值拷贝模块再取函数指针：getAllModules() 返回临时 vector，直接在
-// 循环里 return &f 是悬垂指针——Linux 上释放块内容未复用侥幸全绿，
-// Windows Debug 堆复用/加毒后三用例全红（2026-10-01 CI 实测，与其他
-// glue 用例的 getModule-by-value 模式对齐）
+// Copy the module by value before taking function pointers: getAllModules() returns a
+// temporary vector, and returning &f directly inside the loop is a dangling pointer —
+// on Linux it stays green only because the freed block is not reused, while the
+// Windows Debug heap reuses/poisons it and all three cases go red (observed in CI on
+// 2026-10-01; aligned with the getModule-by-value pattern of the other glue cases)
 ModuleDescriptor getModule(const std::string& moduleName) {
     for (const auto& mod : getAllModules()) {
         if (mod.name == moduleName) return mod;
@@ -34,17 +37,17 @@ ScriptValue call(const std::string& moduleName, const std::string& fnName,
         if (f.name == fnName) { fn = &f; break; }
     }
     EXPECT_NE(fn, nullptr) << moduleName << "." << fnName;
-    if (!fn) return ScriptValue::null();  // 缺函数时不断言后仍解引用（防升级为崩溃）
+    if (!fn) return ScriptValue::null();  // avoid dereferencing after a failed assert when the function is missing (prevents escalation to a crash)
     return (*fn)(args);
 }
 
 } // namespace
 
 TEST(GlueDebuggerModuleTest, StubContract) {
-    // 有意 stub：start 恒 false、stop 恒 null
+    // Intentional stub: start is always false, stop is always null
     EXPECT_FALSE(call("debugger", "start").asBool());
     EXPECT_TRUE(call("debugger", "stop").isNull());
-    // breakpoint 只回显 "file:line" 标识（真实断点由 IDE 侧设置）
+    // breakpoint only echoes the "file:line" identifier (real breakpoints are set on the IDE side)
     EXPECT_EQ(call("debugger", "breakpoint", {ScriptValue::fromString("a.lua"),
                                               ScriptValue::fromInt(12)}).asString(),
               "a.lua:12");
@@ -52,8 +55,9 @@ TEST(GlueDebuggerModuleTest, StubContract) {
 }
 
 TEST(GlueOrchestrationModuleTest, RejectionAndUnknownIdContract) {
-    // 坏定义（缺参/非对象/无 tasks）与未知 ID 查询/取消：恒拒绝——与进程内
-    // 是否已提交过工作流无关（全局管理器跨用例累积，不做空集断言）
+    // Bad definitions (missing args / non-object / no tasks) and unknown-ID query/cancel:
+    // always rejected — independent of whether a workflow was already submitted in this
+    // process (the global manager accumulates across cases, so no empty-set assertions)
     EXPECT_TRUE(call("orchestration", "submit_workflow").isNull());
     EXPECT_TRUE(call("orchestration", "submit_workflow",
                      {ScriptValue::fromString("nope")}).isNull());
@@ -72,12 +76,13 @@ TEST(GlueSecurityModuleTest, PassthroughContract) {
     ASSERT_TRUE(offset.isArray());
     ASSERT_EQ(offset.size(), 2u);
 
-    // 宿主环境探测：只锁类型（值取决于运行环境，不在测试里断言真假）
+    // Host environment probes: only the type is locked (values depend on the runtime
+    // environment; truthiness is not asserted in the test)
     EXPECT_TRUE(call("security", "isDebuggerPresent").isBool());
     EXPECT_TRUE(call("security", "isRunningInVM").isBool());
     EXPECT_TRUE(call("security", "verifyIntegrity").isBool());
 
-    // hashString 走 crypt::sha256（64 位十六进制）；同一输入稳定
+    // hashString goes through crypt::sha256 (64 hex chars); stable for the same input
     const auto h1 = call("security", "hashString", {ScriptValue::fromString("wingman")}).asString();
     const auto h2 = call("security", "hashString", {ScriptValue::fromString("wingman")}).asString();
     EXPECT_EQ(h1.size(), 64u);
@@ -85,7 +90,7 @@ TEST(GlueSecurityModuleTest, PassthroughContract) {
 
     EXPECT_EQ(call("security", "generateRandomString", {ScriptValue::fromInt(16)}).asString().size(),
               16u);
-    // filterSensitive 把敏感键名整体替换为 "***"（security.cpp 模式表）
+    // filterSensitive replaces sensitive key names wholesale with "***" (pattern table in security.cpp)
     const auto filtered = call("security", "filterSensitive",
                                {ScriptValue::fromString("password=abc123")}).asString();
     EXPECT_EQ(filtered.find("password"), std::string::npos);

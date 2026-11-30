@@ -1,8 +1,11 @@
-// PatternMatcher::templateMatch 匹配核基准：脚本 findImage 在 Android 端与
-// 触发器路径的匹配实现（桌面 Vision::findImage 走 OpenCV，不经此处）。
-// 纯合成 Bitmap、无需显示面——帧/模板尺寸与 vision_bench 的 findImage
-// 场景对齐（1600x1000 全屏 vs 32x32 噪声模板），便于两端横向读数。
-// 对比请同机同负载成对测（见 docs/benchmarks.md 优化记录）。
+// PatternMatcher::templateMatch matching-core benchmark: the script findImage
+// implementation on the Android and trigger paths (the desktop Vision::findImage
+// uses OpenCV, does not go through here).
+// Pure synthetic Bitmap, no display required — frame/template sizes aligned with
+// vision_bench's findImage scenario (1600x1000 full screen vs a 32x32 noise
+// template) for side-by-side readings across the two.
+// Compare in pairs on the same machine under the same load (see
+// docs/benchmarks.md for optimization records).
 
 #include "bench.hpp"
 
@@ -16,8 +19,8 @@ using wingman::bench::Bench;
 
 namespace {
 
-// LCG 噪声帧：逐像素确定性填充（与真实 UI 切片同为非纯色，避免
-// 未命中扫描里纯色模板的匹配代价失真）
+// LCG noise frame: deterministic per-pixel fill (non-solid like a real UI
+// crop, avoiding the matching-cost distortion of a solid template in a miss scan)
 Bitmap noiseBitmap(int w, int h, uint32_t seed) {
     Bitmap bmp(w, h);
     for (int y = 0; y < h; ++y) {
@@ -44,14 +47,14 @@ int main() {
 
     Bench b("matcher");
 
-    b.header("templateMatch 全屏搜索（1600x1000 vs 32x32，未命中最坏路径）");
+    b.header("templateMatch full-screen search (1600x1000 vs 32x32, worst-case miss)");
     Point best;
     b.run("templateMatch full-screen miss", [&] {
         best = Point{};
         (void)wingman::vision::PatternMatcher::templateMatch(frame, tpl, best, Rect{});
     }, 1);
 
-    b.header("templateMatch 区域限定（400x300，等比缩小的真实用法）");
+    b.header("templateMatch region-limited (400x300, proportionally scaled real-world usage)");
     Bitmap small = noiseBitmap(400, 300, 77);
     b.run("templateMatch 400x300 region miss", [&] {
         best = Point{};

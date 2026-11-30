@@ -91,7 +91,7 @@ TEST(PerformanceStatsTest, DefaultValues) {
 }
 
 // ========== PerformanceManager Singleton ==========
-// PerformanceManager 仅在启用 OpenCV (vision) 时有实现；以下测试同样条件化
+// PerformanceManager only has an implementation when OpenCV (vision) is enabled; the tests below are conditioned the same way
 #ifdef WINGMAN_ENABLE_VISION
 
 TEST(PerformanceManagerTest, SingletonInstance) {

@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "test_helpers.hpp" // 静态初始化 WINGMAN_CONFIG_DIR -> 临时目录，避免污染真实 config
+#include "test_helpers.hpp" // statically initializes WINGMAN_CONFIG_DIR -> temp dir, avoiding pollution of the real config
 #include "wingman/script/module_registry.hpp"
 #include "wingman/script/iscript_engine.hpp"
 
@@ -7,10 +7,10 @@ using namespace wingman;
 using namespace wingman::script;
 using namespace wingman::script::modules;
 
-// misc_modules.cpp 胶水层补测（2026-09-22 覆盖率收口）：smarttrigger / bt / node / ocr
-// 四个模块此前在 Linux 上仅有零星触达（smarttrigger 主体用例被误 gate 在 WIN32，
-// 见 tests/CMakeLists.txt）。本文件经 ModuleDescriptor 直接调用导出函数，
-// 覆盖 parseCondition/parseAction 全部类型映射与各胶水的参数/错误分支。
+// misc_modules.cpp glue-layer coverage test (2026-09-22 coverage close-out): the smarttrigger / bt / node / ocr
+// modules previously had only sporadic reach on Linux (the smarttrigger main cases were mistakenly gated behind WIN32,
+// see tests/CMakeLists.txt). This file calls the exported functions directly via ModuleDescriptor,
+// covering parseCondition/parseAction full type mappings and each glue's argument/error branches.
 
 namespace {
 
@@ -34,7 +34,7 @@ ScriptValue makeObj(std::unordered_map<std::string, ScriptValue> fields) {
 
 } // anonymous namespace
 
-// ========== smarttrigger：create/remove/参数与错误分支 ==========
+// ========== smarttrigger: create/remove/argument and error branches ==========
 
 TEST(SmartTriggerModuleTest, CreateDuplicateAndRemoveLifecycle) {
     auto mod = getModule("smarttrigger");
@@ -46,11 +46,11 @@ TEST(SmartTriggerModuleTest, CreateDuplicateAndRemoveLifecycle) {
     ASSERT_NE(removeFn, nullptr);
 
     EXPECT_TRUE((*createFn)({ScriptValue::fromString("misc_cov_trg")}).asBool());
-    // 重复创建返回已有实例（bool 语义仍为真）
+    // Duplicate create returns the existing instance (bool semantics still true)
     EXPECT_TRUE((*createFn)({ScriptValue::fromString("misc_cov_trg")}).asBool());
 
     (*removeFn)({ScriptValue::fromString("misc_cov_trg")});
-    // 移除不存在的 trigger 也不崩（返回 null）
+    // Removing a nonexistent trigger does not crash either (returns null)
     EXPECT_TRUE((*removeFn)({ScriptValue::fromString("no_such_misc_trg")}).isNull());
 }
 
@@ -79,7 +79,7 @@ TEST(SmartTriggerModuleTest, OpsOnMissingTriggerReturnFalse) {
     EXPECT_FALSE((*runningFn)({ScriptValue::fromString("ghost_trg")}).asBool());
     EXPECT_EQ((*countFn)({ScriptValue::fromString("ghost_trg")}).asInt(), 0);
 
-    // 参数不足的防御分支
+    // Defense branches for insufficient arguments
     EXPECT_FALSE((*addCondFn)({ScriptValue::fromString("x")}).asBool());
     EXPECT_FALSE((*addActionFn)({ScriptValue::fromString("x")}).asBool());
     EXPECT_FALSE((*intervalFn)({ScriptValue::fromString("x")}).asBool());
@@ -87,7 +87,7 @@ TEST(SmartTriggerModuleTest, OpsOnMissingTriggerReturnFalse) {
     EXPECT_EQ((*countFn)({}).asInt(), 0);
 }
 
-// parseCondition 类型映射（snake_case 与大写枚举名两种风格）——经 addCondition 触达
+// parseCondition type mapping (snake_case and uppercase-enum-name styles) -- reached via addCondition
 TEST(SmartTriggerModuleTest, AddConditionAcceptsAllConditionTypeStrings) {
     auto mod = getModule("smarttrigger");
     const auto* createFn = findFunction(mod, "create");
@@ -125,14 +125,14 @@ TEST(SmartTriggerModuleTest, AddConditionAcceptsAllConditionTypeStrings) {
         });
         EXPECT_TRUE((*addCondFn)({ScriptValue::fromString(name), cond}).asBool()) << "type=" << t;
     }
-    // 未知 type 字符串：拒绝添加（返回 false），避免枚举落入未初始化状态被按 COLOR_FOUND 误判
+    // Unknown type string: reject the add (returns false), avoiding the enum landing in an uninitialized state misjudged as COLOR_FOUND
     EXPECT_FALSE((*addCondFn)({ScriptValue::fromString(name), makeObj({{"type", ScriptValue::fromString("bogus")}})}).asBool());
     EXPECT_FALSE((*addCondFn)({ScriptValue::fromString(name), makeObj({})}).asBool());
 
     (*removeFn)({ScriptValue::fromString(name)});
 }
 
-// parseAction 类型映射与坐标/按键/时长/脚本/消息字段
+// parseAction type mapping and coordinate/key/duration/script/message fields
 TEST(SmartTriggerModuleTest, AddActionAcceptsAllActionTypeStringsAndFields) {
     auto mod = getModule("smarttrigger");
     const auto* createFn = findFunction(mod, "create");
@@ -164,7 +164,7 @@ TEST(SmartTriggerModuleTest, AddActionAcceptsAllActionTypeStringsAndFields) {
         });
         EXPECT_TRUE((*addActionFn)({ScriptValue::fromString(name), action}).asBool()) << "type=" << t;
     }
-    // 未知/缺失 type：拒绝添加（返回 false），同 parseCondition 契约
+    // Unknown/missing type: reject the add (returns false), same contract as parseCondition
     EXPECT_FALSE((*addActionFn)({ScriptValue::fromString(name), makeObj({{"type", ScriptValue::fromString("bogus")}})}).asBool());
     EXPECT_FALSE((*addActionFn)({ScriptValue::fromString(name), makeObj({})}).asBool());
 
@@ -190,15 +190,15 @@ TEST(SmartTriggerModuleTest, StartStopIsRunningAndCountRoundTrip) {
 
     const std::string name = "misc_cov_roundtrip";
     ASSERT_TRUE((*createFn)({ScriptValue::fromString(name)}).asBool());
-    // 恒真条件（OCR stub 下 TEXT_NOT_FOUND 必真）驱动 watchLoop；STOP 动作自停
+    // Always-true condition (TEXT_NOT_FOUND is always true under the OCR stub) drives watchLoop; the STOP action stops it
     ASSERT_TRUE((*addCondFn)({ScriptValue::fromString(name), makeObj({
         {"type", ScriptValue::fromString("TEXT_NOT_FOUND")},
         {"text", ScriptValue::fromString("never-on-screen")},
     })}).asBool());
 
     EXPECT_TRUE((*startFn)({ScriptValue::fromString(name)}).asBool());
-    // TEXT_NOT_FOUND 在 stub 下恒真，watchLoop 可能已触发（竞态）——只做过程触达，
-    // 确定性断言只有「stop 之后必然不在运行」
+    // TEXT_NOT_FOUND is always true under the stub; watchLoop may already have triggered (race) -- procedural reach only;
+    // the only deterministic assertion is "after stop it is definitely not running"
     (*runningFn)({ScriptValue::fromString(name)});
     (*countFn)({ScriptValue::fromString(name)});
     (*stopFn)({ScriptValue::fromString(name)});
@@ -207,7 +207,7 @@ TEST(SmartTriggerModuleTest, StartStopIsRunningAndCountRoundTrip) {
     (*removeFn)({ScriptValue::fromString(name)});
 }
 
-// ========== bt：行为树胶水 ==========
+// ========== bt: behavior tree glue ==========
 
 TEST(BehaviorTreeModuleTest, CreateTickRemoveLifecycle) {
     auto mod = getModule("bt");
@@ -220,12 +220,12 @@ TEST(BehaviorTreeModuleTest, CreateTickRemoveLifecycle) {
     ASSERT_NE(removeFn, nullptr);
 
     EXPECT_TRUE((*createFn)({ScriptValue::fromString("misc_cov_tree")}).asBool());
-    // 无 root 时 tick 走 manager 默认（SUCCESS/FAILURE 都合法，不得崩）
+    // Without a root, tick takes the manager default (SUCCESS/FAILURE both legal, must not crash)
     std::string status = (*tickFn)({ScriptValue::fromString("misc_cov_tree")}).asString();
     EXPECT_TRUE(status == "SUCCESS" || status == "FAILURE" || status == "RUNNING");
 
     (*removeFn)({ScriptValue::fromString("misc_cov_tree")});
-    // 移除后 tick 走兜底 FAILURE 分支
+    // After removal, tick takes the fallback FAILURE branch
     EXPECT_EQ((*tickFn)({ScriptValue::fromString("misc_cov_tree_gone")}).asString(), "FAILURE");
 }
 
@@ -251,11 +251,11 @@ TEST(BehaviorTreeModuleTest, NodeBuildersAndInvalidHandles) {
     ASSERT_NE(actionFn, nullptr);
 
     auto seq = (*seqFn)({ScriptValue::fromString("cov_seq")}).asInt();
-    auto sel = (*selFn)({}).asInt(); // 无参默认名
+    auto sel = (*selFn)({}).asInt(); // default name with no args
     EXPECT_GT(seq, 0);
     EXPECT_GT(sel, 0);
 
-    // parallel 四种 policy 字符串 + 默认
+    // parallel's four policy strings + default
     for (const char* policy : {"SUCCEED_ON_ALL", "SUCCEED_ON_ONE", "FAIL_ON_ALL", "FAIL_ON_ONE", "UNKNOWN"}) {
         EXPECT_GT((*parFn)({ScriptValue::fromString("cov_par"), ScriptValue::fromString(policy)}).asInt(), 0) << policy;
     }
@@ -263,25 +263,25 @@ TEST(BehaviorTreeModuleTest, NodeBuildersAndInvalidHandles) {
     auto waitNode = (*waitFn)({ScriptValue::fromInt(0)}).asInt();
     EXPECT_GT(waitNode, 0);
 
-    // 无效 child 句柄 → 0
+    // Invalid child handle -> 0
     EXPECT_EQ((*invFn)({ScriptValue::fromInt(999999)}).asInt(), 0);
     EXPECT_EQ((*repFn)({ScriptValue::fromInt(999999), ScriptValue::fromInt(3)}).asInt(), 0);
-    EXPECT_EQ((*condFn)({ScriptValue::fromString("c")}).asInt(), 0); // 缺 callable
+    EXPECT_EQ((*condFn)({ScriptValue::fromString("c")}).asInt(), 0); // missing callable
     EXPECT_EQ((*actionFn)({ScriptValue::fromString("a")}).asInt(), 0);
 
-    // 有效装饰器/叶子
+    // Valid decorator/leaf
     auto inv = (*invFn)({ScriptValue::fromInt(waitNode)}).asInt();
     auto rep = (*repFn)({ScriptValue::fromInt(waitNode), ScriptValue::fromInt(2)}).asInt();
     EXPECT_GT(inv, 0);
     EXPECT_GT(rep, 0);
 
-    // addChild：复合节点成功、叶子拒绝、无效句柄拒绝
+    // addChild: composite accepts, leaf rejects, invalid handle rejects
     EXPECT_TRUE((*addChildFn)({ScriptValue::fromInt(seq), ScriptValue::fromInt(waitNode)}).asBool());
     EXPECT_TRUE((*addChildFn)({ScriptValue::fromInt(sel), ScriptValue::fromInt(waitNode)}).asBool());
     EXPECT_FALSE((*addChildFn)({ScriptValue::fromInt(inv), ScriptValue::fromInt(waitNode)}).asBool());
     EXPECT_FALSE((*addChildFn)({ScriptValue::fromInt(-1), ScriptValue::fromInt(waitNode)}).asBool());
 
-    // condition/action 带 callable（含条件回调真值分支）
+    // condition/action with callables (including the truth-value branch of the condition callback)
     auto condOk = (*condFn)({ScriptValue::fromString("cov_cond"), ScriptValue::fromCallable(
         [](const std::vector<ScriptValue>&) { return ScriptValue::fromBool(true); })}).asInt();
     auto actOk = (*actionFn)({ScriptValue::fromString("cov_action"), ScriptValue::fromCallable(
@@ -316,7 +316,7 @@ TEST(BehaviorTreeModuleTest, SetRootAndTickExecuteTree) {
         [](const std::vector<ScriptValue>&) { return ScriptValue::fromString("SUCCESS"); })}).asInt();
     ASSERT_TRUE((*addChildFn)({ScriptValue::fromInt(seq), ScriptValue::fromInt(act)}).asBool());
 
-    // 无效句柄/未知树 → false
+    // Invalid handle/unknown tree -> false
     EXPECT_FALSE((*setRootFn)({ScriptValue::fromString("misc_cov_exec"), ScriptValue::fromInt(-5)}).asBool());
     EXPECT_FALSE((*setRootFn)({ScriptValue::fromString("no_such_tree"), ScriptValue::fromInt(seq)}).asBool());
 
@@ -326,7 +326,7 @@ TEST(BehaviorTreeModuleTest, SetRootAndTickExecuteTree) {
     (*removeFn)({ScriptValue::fromString("misc_cov_exec")});
 }
 
-// ========== node：NodeStatus 心跳/窗口枚举胶水 ==========
+// ========== node: NodeStatus heartbeat/window enumeration glue ==========
 
 TEST(NodeModuleTest, CreateHeartbeatReturnsShape) {
     auto mod = getModule("node");
@@ -340,15 +340,15 @@ TEST(NodeModuleTest, CreateHeartbeatReturnsShape) {
 
     auto hb = (*hbFn)({});
     ASSERT_TRUE(hb.isObject());
-    EXPECT_FALSE(hb.get("json")->asString().empty()); // toJson 恒产出
-    // nodeId/version 默认构造可为空（运行时注册后才有值）——只断言字段存在
+    EXPECT_FALSE(hb.get("json")->asString().empty()); // toJson always produces output
+    // nodeId/version may be empty on default construction (values only after runtime registration) -- only assert the fields exist
     ASSERT_NE(hb.get("nodeId"), nullptr);
     ASSERT_NE(hb.get("version"), nullptr);
 
-    // sendHeartbeat 简化实现恒返回 null
+    // sendHeartbeat simplified implementation always returns null
     EXPECT_TRUE((*sendFn)({makeObj({})}).isNull());
 
-    // getWindows 返回数组（无头 0 窗口合法，Xvfb 下通常有 root 窗口）
+    // getWindows returns an array (0 windows headless is legal; under Xvfb there is usually a root window)
     auto wins = (*winFn)({});
     ASSERT_TRUE(wins.isArray());
     for (size_t i = 0; i < wins.size(); ++i) {
@@ -361,7 +361,7 @@ TEST(NodeModuleTest, CreateHeartbeatReturnsShape) {
     }
 }
 
-// ========== ocr：识别胶水（stub 下恒失败，真实现下形状不变）==========
+// ========== ocr: recognition glue (always fails under stub; shape unchanged under real implementation) ==========
 
 TEST(OcrModuleTest, RecognizeShapeStableAcrossStubAndReal) {
     auto mod = getModule("ocr");
@@ -377,12 +377,12 @@ TEST(OcrModuleTest, RecognizeShapeStableAcrossStubAndReal) {
     });
     auto result = (*recFn)({region});
     ASSERT_TRUE(result.isObject());
-    // stub：success=false；真实现：success 可真可假——只断言字段形状
+    // stub: success=false; real implementation: success may be true or false -- only assert the field shape
     ASSERT_NE(result.get("success"), nullptr);
     ASSERT_NE(result.get("text"), nullptr);
     ASSERT_NE(result.get("confidence"), nullptr);
 
-    // recognizeText：stub 下 success=false → null；真实现成功时返回 string
+    // recognizeText: under stub success=false -> null; real implementation success returns a string
     auto text = (*recTextFn)({region});
     EXPECT_TRUE(text.isNull() || text.isString());
 }

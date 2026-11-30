@@ -5,10 +5,10 @@ using namespace wingman;
 using namespace wingman::script;
 using namespace wingman::script::modules;
 
-// ini_module.cpp 第八批覆盖率收口（2026-09-23）：ini_module_test.cpp 覆盖了
-// 常规编解码/往返/合并主路径，本文件补齐残余分支——转义矩阵中的 \r \t \\ 与
-// 非法转义、解码对畸形行/畸形 section 的容错、编码对非法 key/section 名的
-// 警告路径、get/set/delete/has_* 的参数与类型防御、merge 的类型覆盖分支。
+// ini_module.cpp batch-8 coverage close-out (2026-09-23): ini_module_test.cpp covered the
+// regular encode/decode/round-trip/merge main paths; this file fills in the remaining branches -- the \r \t \\ and
+// invalid escapes of the escape matrix, decode tolerance for malformed lines/malformed sections, encode warning paths for
+// invalid key/section names, get/set/delete/has_* argument and type defenses, merge type-override branches.
 
 namespace {
 
@@ -46,19 +46,19 @@ namespace {
 
 } // anonymous namespace
 
-// ========== decode 容错 ==========
+// ========== decode tolerance ==========
 
-// 非法 section 行与非法 key=value 行：警告并跳过，其余内容正常解析
+// Invalid section lines and invalid key=value lines: warn and skip, the rest parses normally
 TEST_F(IniBranchTest, DecodeMalformedLinesSkipped) {
 	auto result = call("decode", {ScriptValue::fromString(
-		"[unclosed\n"     // section 缺右括号
-		"[]\n"            // 空 section 名 → trim 后合法？名字为空仍创建 section
-		"no_equals_here\n" // 无等号
-		"=novalue\n"      // key 为空
+		"[unclosed\n"     // section missing the closing bracket
+		"[]\n"            // empty section name -> legal after trim? An empty name still creates a section
+		"no_equals_here\n" // no equals sign
+		"=novalue\n"      // empty key
 		"ok = fine\n")});
 
 	ASSERT_TRUE(result.isObject());
-	// 非法行全部被跳过，只有合法 kv 进入全局 section
+	// All invalid lines are skipped; only valid kv entries enter the global section
 	ASSERT_NE(result.get(""), nullptr);
 	EXPECT_NE(result.get("")->get("ok"), nullptr);
 	EXPECT_EQ(result.get("")->get("ok")->asString(), "fine");
@@ -66,14 +66,14 @@ TEST_F(IniBranchTest, DecodeMalformedLinesSkipped) {
 	EXPECT_EQ(result.get("")->get(""), nullptr);
 }
 
-// decode 空参数 → 空对象
+// decode with empty args -> empty object
 TEST_F(IniBranchTest, DecodeEmptyArgsReturnsEmptyObject) {
 	auto result = call("decode", {});
 	EXPECT_TRUE(result.isObject());
 	EXPECT_EQ(result.size(), 0u);
 }
 
-// 未知转义序列保留反斜杠原样
+// Unknown escape sequences keep the backslash as-is
 TEST_F(IniBranchTest, DecodeUnknownEscapeKeepsBackslash) {
 	auto result = call("decode", {ScriptValue::fromString("[s]\nv = a\\xb\n")});
 	ASSERT_TRUE(result.isObject());
@@ -84,15 +84,15 @@ TEST_F(IniBranchTest, DecodeUnknownEscapeKeepsBackslash) {
 	EXPECT_EQ(v->asString(), "a\\xb");
 }
 
-// ========== encode 防御与转义矩阵 ==========
+// ========== encode defense and escape matrix ==========
 
-// 非对象输入 → 空串
+// Non-object input -> empty string
 TEST_F(IniBranchTest, EncodeRejectsNonObject) {
 	EXPECT_EQ(call("encode", {}).asString(), "");
 	EXPECT_EQ(call("encode", {ScriptValue::fromString("not-an-object")}).asString(), "");
 }
 
-// 值不是 Object 的 section 被跳过（不产出非法 INI）
+// Sections whose value is not an Object are skipped (no invalid INI emitted)
 TEST_F(IniBranchTest, EncodeSkipsNonObjectSection) {
 	auto data = obj({
 		{"bad", ScriptValue::fromString("i-am-a-string")},
@@ -103,7 +103,7 @@ TEST_F(IniBranchTest, EncodeSkipsNonObjectSection) {
 	EXPECT_NE(out.asString().find("[good]"), std::string::npos);
 }
 
-// 非法 key/section 名字符触发警告但仍产出（降级不失败）
+// Invalid key/section name characters trigger a warning but still produce output (degrades without failing)
 TEST_F(IniBranchTest, EncodeWarnsInvalidKeyAndSectionNames) {
 	auto data = obj({
 		{"sec]tion", obj({{"we=ird", ScriptValue::fromString("1")}})},
@@ -113,13 +113,13 @@ TEST_F(IniBranchTest, EncodeWarnsInvalidKeyAndSectionNames) {
 	EXPECT_NE(out.asString().find("[sec]tion]"), std::string::npos);
 }
 
-// 控制字符转义矩阵：\n \r \t \\ 编码后解码还原（round trip）
+// Control-character escape matrix: \n \r \t \\ encoded then decoded back (round trip)
 TEST_F(IniBranchTest, EscapeMatrixRoundTrip) {
 	const std::string tricky = "line1\nline2\rret\ttab\\slash";
 	auto data = obj({{"s", obj({{"v", ScriptValue::fromString(tricky)}})}});
 
 	auto encoded = call("encode", {data});
-	// 编码结果单行内不含裸控制字符
+	// The encoded result has no bare control characters on a single line
 	EXPECT_EQ(encoded.asString().find("\r"), std::string::npos);
 	EXPECT_EQ(encoded.asString().find("\t"), std::string::npos);
 
@@ -129,39 +129,39 @@ TEST_F(IniBranchTest, EscapeMatrixRoundTrip) {
 	EXPECT_EQ(v->asString(), tricky);
 }
 
-// ========== get / set / delete 防御分支 ==========
+// ========== get / set / delete defense branches ==========
 
 TEST_F(IniBranchTest, GetDefensiveBranches) {
 	auto data = obj({{"s", obj({{"k", ScriptValue::fromString("v")}})}});
 
-	EXPECT_TRUE(call("get", {}).isNull());                       // 缺参
+	EXPECT_TRUE(call("get", {}).isNull());                       // missing arg
 	EXPECT_TRUE(call("get", {ScriptValue::fromString("str"), ScriptValue::fromString("s")}).isNull());
-	EXPECT_TRUE(call("get", {data, ScriptValue::fromString("noexist")}).isNull()); // section 不存在
-	// section 值非 Object
+	EXPECT_TRUE(call("get", {data, ScriptValue::fromString("noexist")}).isNull()); // section does not exist
+	// section value not an Object
 	auto bad = obj({{"s", ScriptValue::fromString("notobj")}});
 	EXPECT_TRUE(call("get", {bad, ScriptValue::fromString("s")}).isNull());
-	// key 不存在 → null
+	// key does not exist -> null
 	EXPECT_TRUE(call("get", {data, ScriptValue::fromString("s"), ScriptValue::fromString("nokey")}).isNull());
-	// key 存在 → 值
+	// key exists -> value
 	EXPECT_EQ(call("get", {data, ScriptValue::fromString("s"), ScriptValue::fromString("k")}).asString(), "v");
 }
 
 TEST_F(IniBranchTest, SetDefensiveBranches) {
 	auto data = obj({{"s", obj({{"k", ScriptValue::fromString("old")}})}});
 
-	EXPECT_TRUE(call("set", {data, ScriptValue::fromString("s")}).isNull());            // 缺 key
+	EXPECT_TRUE(call("set", {data, ScriptValue::fromString("s")}).isNull());            // missing key
 	EXPECT_TRUE(call("set", {ScriptValue::fromString("str"), ScriptValue::fromString("s"),
-							 ScriptValue::fromString("k"), ScriptValue::fromString("v")}).isNull()); // 非 Object
-	// section 值非 Object → 无法合并 → null
+							 ScriptValue::fromString("k"), ScriptValue::fromString("v")}).isNull()); // not an Object
+	// section value not an Object -> cannot merge -> null
 	auto bad = obj({{"s", ScriptValue::fromString("notobj")}});
 	EXPECT_TRUE(call("set", {bad, ScriptValue::fromString("s"), ScriptValue::fromString("k"),
 							 ScriptValue::fromString("v")}).isNull());
-	// 正常 set：新 section 创建 / 旧值覆盖
+	// Normal set: new section created / old value overwritten
 	auto out1 = call("set", {data, ScriptValue::fromString("new"), ScriptValue::fromString("k"),
 							 ScriptValue::fromString("v")});
 	ASSERT_TRUE(out1.isObject());
 	EXPECT_EQ(out1.get("new")->get("k")->asString(), "v");
-	// 原 data 不被就地修改（副本语义）
+	// Original data not modified in place (copy semantics)
 	EXPECT_EQ(data.get("new"), nullptr);
 
 	auto out2 = call("set", {data, ScriptValue::fromString("s"), ScriptValue::fromString("k"),
@@ -176,13 +176,13 @@ TEST_F(IniBranchTest, DeleteDefensiveBranches) {
 		{"t", ScriptValue::fromString("notobj")},
 	});
 
-	EXPECT_TRUE(call("delete", {}).isNull());                   // 缺参
+	EXPECT_TRUE(call("delete", {}).isNull());                   // missing arg
 	EXPECT_TRUE(call("delete", {ScriptValue::fromString("str"), ScriptValue::fromString("s")}).isNull());
-	// section 值非 Object → 原样返回副本
+	// section value not an Object -> return a copy as-is
 	auto out1 = call("delete", {data, ScriptValue::fromString("t"), ScriptValue::fromString("k")});
 	ASSERT_TRUE(out1.isObject());
 	EXPECT_NE(out1.get("t"), nullptr);
-	// 删 key / 删整个 section
+	// Delete key / delete the whole section
 	auto out2 = call("delete", {data, ScriptValue::fromString("s"), ScriptValue::fromString("k")});
 	EXPECT_EQ(out2.get("s")->get("k"), nullptr);
 	EXPECT_NE(out2.get("s")->get("k2"), nullptr);
@@ -190,7 +190,7 @@ TEST_F(IniBranchTest, DeleteDefensiveBranches) {
 	EXPECT_EQ(out3.get("s"), nullptr);
 }
 
-// ========== has_section / has_key / sections / keys 防御分支 ==========
+// ========== has_section / has_key / sections / keys defense branches ==========
 
 TEST_F(IniBranchTest, HasSectionAndHasKeyDefensive) {
 	auto data = obj({{"s", obj({{"k", ScriptValue::fromString("v")}})}});
@@ -206,7 +206,7 @@ TEST_F(IniBranchTest, HasSectionAndHasKeyDefensive) {
 								  ScriptValue::fromString("k")}).asBool());
 	EXPECT_TRUE(call("has_key", {data, ScriptValue::fromString("s"), ScriptValue::fromString("k")}).asBool());
 	EXPECT_FALSE(call("has_key", {data, ScriptValue::fromString("s"), ScriptValue::fromString("no")}).asBool());
-	// section 值非 Object → false
+	// section value not an Object -> false
 	EXPECT_FALSE(call("has_key", {bad, ScriptValue::fromString("s"), ScriptValue::fromString("k")}).asBool());
 }
 
@@ -217,21 +217,21 @@ TEST_F(IniBranchTest, SectionsAndKeysDefensive) {
 	EXPECT_EQ(call("sections", {ScriptValue::fromString("x")}).size(), 0u);
 	EXPECT_EQ(call("sections", {data}).size(), 1u);
 
-	EXPECT_EQ(call("keys", {}).size(), 0u);                    // 缺参
+	EXPECT_EQ(call("keys", {}).size(), 0u);                    // missing arg
 	EXPECT_EQ(call("keys", {ScriptValue::fromString("x"), ScriptValue::fromString("s")}).size(), 0u);
 	EXPECT_EQ(call("keys", {data, ScriptValue::fromString("noexist")}).size(), 0u);
 	EXPECT_EQ(call("keys", {data, ScriptValue::fromString("s")}).size(), 1u);
 }
 
-// ========== merge 防御与类型覆盖 ==========
+// ========== merge defense and type override ==========
 
 TEST_F(IniBranchTest, MergeDefensiveAndTypeOverride) {
-	EXPECT_TRUE(call("merge", {}).isNull());                   // 缺参
+	EXPECT_TRUE(call("merge", {}).isNull());                   // missing arg
 	EXPECT_TRUE(call("merge", {ScriptValue::fromString("x")}).isNull());
 	EXPECT_TRUE(call("merge", {ScriptValue::fromString("x"),
 							   ScriptValue::fromString("y")}).isNull());
 
-	// 同名 section 类型不匹配（object vs string）→ 整体覆盖
+	// Same-name section type mismatch (object vs string) -> whole replacement
 	auto base = obj({
 		{"keep", obj({{"a", ScriptValue::fromString("1")}})},
 		{"clash", obj({{"old", ScriptValue::fromString("x")}})},
@@ -242,9 +242,9 @@ TEST_F(IniBranchTest, MergeDefensiveAndTypeOverride) {
 	});
 	auto merged = call("merge", {base, patch});
 	ASSERT_TRUE(merged.isObject());
-	EXPECT_EQ(merged.get("clash")->asString(), "scalar-wins");   // 类型覆盖
-	EXPECT_EQ(merged.get("keep")->get("a")->asString(), "1");    // 未涉及 section 保留
-	EXPECT_EQ(merged.get("new")->get("b")->asString(), "2");     // 新 section 复制
-	// base 不被就地修改
+	EXPECT_EQ(merged.get("clash")->asString(), "scalar-wins");   // type override
+	EXPECT_EQ(merged.get("keep")->get("a")->asString(), "1");    // untouched section preserved
+	EXPECT_EQ(merged.get("new")->get("b")->asString(), "2");     // new section copied
+	// base not modified in place
 	EXPECT_TRUE(base.get("clash")->isObject());
 }
