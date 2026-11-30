@@ -6,13 +6,14 @@ import android.content.Intent
 import android.util.Log
 
 /**
- * A3 崩溃自重启的闹钟腿（docs/android-agent-design.md §7）：
- * [CrashRestartHandler] 在崩溃时按退避延迟调度，到点后以 ACTION_START
- * 拉起前台服务（不清零崩溃串，保持退避累积）。
+ * Alarm leg of A3 crash auto-restart (docs/android-agent-design.md §7):
+ * [CrashRestartHandler] schedules it with a backoff delay at crash time; when it fires, it
+ * starts the foreground service with ACTION_START (without clearing the crash streak, so
+ * backoff keeps accumulating).
  *
- * best-effort：API 31+ 后台 FGS 启动限制下 startForegroundService 可能
- * 抛 ForegroundServiceStartNotAllowedException——吞掉并记录，系统
- * START_STICKY 路径兜底。
+ * Best-effort: under API 31+ background FGS start restrictions, startForegroundService may
+ * throw ForegroundServiceStartNotAllowedException — swallowed and logged; the system's
+ * START_STICKY path is the fallback.
  */
 class CrashAlarmReceiver : BroadcastReceiver() {
 

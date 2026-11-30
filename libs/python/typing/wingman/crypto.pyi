@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-# 模块函数按引擎注册名（camelCase 原名）声明；引擎对每个注册名自动追加
-# snake_case 别名（camelToSnake），两种签名均可调用。
-# 失败/缺参时返回空字符串（不抛异常）。sha256/sha512 无大写字母，无别名。
+# Module functions are declared under their engine-registered names (original
+# camelCase); the engine automatically adds a snake_case alias (camelToSnake)
+# for each registered name, and both signatures are callable. Failures or
+# missing arguments return an empty string (no exception is raised). sha256
+# and sha512 contain no uppercase letters and have no aliases.
 
 def encryptAES(plaintext: str, password: str, salt: str = ...) -> str: ...
 def encrypt_aes(plaintext: str, password: str, salt: str = ...) -> str: ...

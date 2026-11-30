@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from typing import Any
 
-# condition/action 为描述符 dict（键表见 misc_modules.cpp parseCondition/
-# parseAction；condition: type/color/tolerance/threshold/region/text/template，
-# action: type/position/x/y/key/keyCode/waitMs/delay/script/message，type 值
-# 兼容 snake_case 与大写枚举名）。函数按引擎注册名（camelCase 原名）声明；
-# 引擎同时自动注册 snake_case 别名，两种签名均可调用。
+# condition/action are descriptor dicts (see parseCondition/parseAction in
+# misc_modules.cpp for the key tables; condition:
+# type/color/tolerance/threshold/region/text/template, action:
+# type/position/x/y/key/keyCode/waitMs/delay/script/message; type values
+# accept both snake_case and uppercase enum names). Functions are declared
+# under their engine-registered names (original camelCase); the engine also
+# automatically registers snake_case aliases, and both signatures are
+# callable.
 
 TriggerCondition = dict[str, Any]
 TriggerAction = dict[str, Any]

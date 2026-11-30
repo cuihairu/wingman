@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-# 模块函数按引擎注册名（camelCase 原名）声明；引擎对每个注册名自动追加
-# snake_case 别名（camelToSnake），两种签名均可调用。
-# IO 基于 std::filesystem 实现，系统调用异常吞掉转为 None/False，不向脚本抛出。
+# Module functions are declared under their engine-registered names (original
+# camelCase); the engine automatically adds a snake_case alias (camelToSnake)
+# for each registered name, and both signatures are callable. I/O is built on
+# std::filesystem; system call exceptions are swallowed and converted to
+# None/False rather than propagated to scripts.
 
 def read(path: str) -> str | None: ...
 def write(path: str, content: str) -> bool: ...

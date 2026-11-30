@@ -83,10 +83,11 @@ script::ScriptValue toScriptValue(const py::object& obj) {
 		}
 		// Check if callable (function, lambda, etc.)
 		if (py::isinstance<py::function>(obj) || PyObject_HasAttrString(obj.ptr(), "__call__")) {
-			// ScriptValue 的销毁发生在调用方任意时刻、任意线程（不保证持有
-			// GIL），而 py::object 析构的 dec_ref 需要 GIL——引用放进带 GIL
-			// 守卫 deleter 的 shared_ptr，拷贝共享同一引用，最后一个释放者
-			// 在 deleter 里补取 GIL
+			// ScriptValue may be destroyed at any time, on any caller thread (the GIL is
+			// not guaranteed to be held), while py::object's destructor needs the GIL for
+			// its dec_ref — put the reference in a shared_ptr whose deleter acquires the
+			// GIL; copies share the same reference and the last releaser takes the GIL
+			// inside the deleter
 			auto pyCallable = std::shared_ptr<py::object>(
 				new py::object(obj),
 				[](py::object* held) {

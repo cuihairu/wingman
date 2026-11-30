@@ -7,26 +7,30 @@ import android.content.Intent
 import android.util.Log
 
 /**
- * A3 崩溃自重启（docs/android-agent-design.md §7）：进程级未捕获异常
- * 处理器，在交给系统默认处理器（崩溃记录/对话框/进程终止）之前：
+ * A3 crash auto-restart (docs/android-agent-design.md §7): process-level uncaught-exception
+ * handler that, before handing over to the system default handler (crash logging / dialog /
+ * process termination):
  *
- * 1. 记录崩溃状态与摘要到 prefs（退避策略输入 + 现场诊断）；
- * 2. 若崩溃前前台服务在跑且退避策略未放弃，经 AlarmManager 在退避
- *    延迟后调度一次服务重启（[CrashAlarmReceiver]）。
+ * 1. Records crash state and summary into prefs (backoff policy input + post-mortem
+ *    diagnostics);
+ * 2. If the foreground service was running before the crash and the backoff policy has not
+ *    given up, schedules one service restart via AlarmManager after the backoff delay
+ *    ([CrashAlarmReceiver]).
  *
- * 三层兜底关系：START_STICKY 是系统保证的拉起路径（不受本处理器成败
- * 影响）；本类的 AlarmManager 调度是「更快、带退避上限」的加速路径，
- * 仅 best-effort——设备处于后台 FGS 启动限制（API 31+）时
- * startForegroundService 可能被系统拒绝，此时让位于 START_STICKY。
+ * Three-tier fallback relationship: START_STICKY is the system-guaranteed restart path
+ * (unaffected by this handler's success or failure); this class's AlarmManager scheduling is
+ * the "faster, backoff-capped" acceleration path and is best-effort only — when the device is
+ * under background FGS start restrictions (API 31+), startForegroundService may be rejected
+ * by the system, in which case START_STICKY takes over.
  *
- * 只在「服务确实在跑」时重启：MainActivity 崩溃而 agent 从未启动的
- * 场景不应该把 agent 拉起来（状态恢复语义）。
+ * Only restarts when "the service was actually running": if MainActivity crashes while the
+ * agent was never started, the agent must not be brought up (state-recovery semantics).
  */
 object CrashRestartHandler {
 
     private const val TAG = "CrashRestart"
 
-    /** 由 WingmanApplication.onCreate 安装（进程级、含主线程）。 */
+    /** Installed by WingmanApplication.onCreate (process-wide, covers the main thread). */
     fun install(context: Context) {
         val appContext = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
@@ -34,7 +38,7 @@ object CrashRestartHandler {
             try {
                 handleCrash(appContext, throwable)
             } catch (t: Throwable) {
-                // 崩溃处理器自身绝不能再抛——否则吞掉原始崩溃
+                // The crash handler itself must never throw — otherwise it swallows the original crash
                 Log.w(TAG, "crash handler failed", t)
             }
             previous?.uncaughtException(thread, throwable)
@@ -42,8 +46,9 @@ object CrashRestartHandler {
     }
 
     /**
-     * 用户/开机路径的显式启动清零崩溃串（新一轮使用意愿 = 重置退避）。
-     * 崩溃恢复路径（CrashAlarmReceiver）不清零，保持退避累积。
+     * Explicit starts on the user/boot path clear the crash streak (a fresh user intent =
+     * reset backoff). The crash recovery path (CrashAlarmReceiver) does not clear it, keeping
+     * the backoff accumulating.
      */
     fun clearCrashState(context: Context) {
         context.getSharedPreferences(AgentPrefs.NAME, Context.MODE_PRIVATE).edit()
@@ -58,7 +63,7 @@ object CrashRestartHandler {
         val now = System.currentTimeMillis()
         val prev = readState(prefs)
         val next = RestartPolicy.nextState(prev, now)
-        // 先读门控再落盘（写入会作废服务运行标志）
+        // Read the gate before persisting (the write invalidates the service-running flag)
         val serviceWasRunning = prefs.getBoolean(AgentPrefs.KEY_CORE_RUNNING, false)
 
         prefs.edit()
@@ -66,7 +71,7 @@ object CrashRestartHandler {
             .putLong(AgentPrefs.KEY_CRASH_LAST_AT, now)
             .putLong(AgentPrefs.KEY_CRASH_WINDOW_START, next.windowStartMs)
             .putString(AgentPrefs.KEY_LAST_CRASH_MESSAGE, "${throwable::class.java.simpleName}: ${throwable.message}")
-            .putBoolean(AgentPrefs.KEY_CORE_RUNNING, false) // 进程已死，服务状态作废
+            .putBoolean(AgentPrefs.KEY_CORE_RUNNING, false) // process is dead, service state is void
             .apply()
 
         if (!serviceWasRunning) {
@@ -93,11 +98,11 @@ object CrashRestartHandler {
     private fun scheduleRestart(context: Context, delayMs: Long) {
         val intent = Intent(context, CrashAlarmReceiver::class.java)
             .setAction(CrashAlarmReceiver.ACTION_RESTART)
-        // 目标是 BroadcastReceiver，必须 getBroadcast——getForegroundService
-        // 会让系统到点按 service 组件解析 CrashAlarmReceiver 而恒
-        // 「Unable to start service ... not found」，闹钟腿自 A3 落地起从未
-        // 真正触发（API 34 模拟器 am crash 实测；此前被 START_STICKY 兜底
-        // 掩盖）
+        // The target is a BroadcastReceiver, so getBroadcast is mandatory — getForegroundService
+        // makes the system resolve CrashAlarmReceiver as a service component when the alarm
+        // fires, always failing with "Unable to start service ... not found"; the alarm leg had
+        // never actually fired since A3 landed (verified with am crash on an API 34 emulator;
+        // previously masked by the START_STICKY fallback)
         val pending = PendingIntent.getBroadcast(
             context, CrashAlarmReceiver.REQUEST_CODE, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

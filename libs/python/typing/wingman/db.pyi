@@ -5,18 +5,18 @@ from typing import Protocol, runtime_checkable, Callable
 # ========== Type Definitions ==========
 
 class Connection:
-	"""数据库连接对象（不直接实例化，通过 db.open() 获取）"""
+	"""Database connection object (not instantiated directly; obtain via db.open())."""
 	pass
 
 class Table:
-	"""表对象（不直接实例化，通过 db.table() 获取）"""
+	"""Table handle (not instantiated directly; obtain via db.table())."""
 	pass
 
 class Query:
-	"""查询构建器对象（通过 table.where() 获取）"""
+	"""Query builder object (obtained via table.where())."""
 	pass
 
-# 类型别名
+# Type aliases
 Row = dict[str, str]
 Rows = list[Row]
 Params = list[str]
@@ -27,13 +27,13 @@ TransactionCallback = Callable[[], None]
 
 def open(name: str) -> Connection:
 	"""
-	打开数据库连接
+	Open a database connection.
 
 	Args:
-		name: 数据库名称（预置名称如 "local", "cache"）或 ":memory:"
+		name: Database name (preset names such as "local", "cache") or ":memory:"
 
 	Returns:
-		数据库连接对象
+		Database connection object
 
 	Example:
 		conn = db.open("local")
@@ -43,15 +43,15 @@ def open(name: str) -> Connection:
 
 def execute(conn: Connection, sql: str, params: Params | None = ...) -> bool:
 	"""
-	执行 SQL 语句（无结果返回）
+	Execute an SQL statement (no rows returned).
 
 	Args:
-		conn: 数据库连接对象
-		sql: SQL 语句，使用 ? 作为参数占位符
-		params: 参数列表
+		conn: Database connection object
+		sql: SQL statement, using ? as the parameter placeholder
+		params: Parameter list
 
 	Returns:
-		是否成功
+		Whether execution succeeded
 
 	Example:
 		db.execute(conn, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
@@ -61,16 +61,16 @@ def execute(conn: Connection, sql: str, params: Params | None = ...) -> bool:
 
 def query(conn: Connection, sql: str, params: Params | None = ..., max_rows: int = ...) -> Rows:
 	"""
-	查询 SQL 语句（返回多行）
+	Run an SQL query (returns multiple rows).
 
 	Args:
-		conn: 数据库连接对象
-		sql: SQL 语句，使用 ? 作为参数占位符
-		params: 参数列表
-		max_rows: 最大返回行数（默认 1000）
+		conn: Database connection object
+		sql: SQL statement, using ? as the parameter placeholder
+		params: Parameter list
+		max_rows: Maximum number of rows to return (default 1000)
 
 	Returns:
-		查询结果（字典列表）
+		Query results (list of dictionaries)
 
 	Example:
 		rows = db.query(conn, "SELECT * FROM users WHERE age > ?", [20])
@@ -81,15 +81,15 @@ def query(conn: Connection, sql: str, params: Params | None = ..., max_rows: int
 
 def scalar(conn: Connection, sql: str, params: Params | None = ...) -> str:
 	"""
-	查询单个值（标量）
+	Query a single value (scalar).
 
 	Args:
-		conn: 数据库连接对象
-		sql: SQL 语句，使用 ? 作为参数占位符
-		params: 参数列表
+		conn: Database connection object
+		sql: SQL statement, using ? as the parameter placeholder
+		params: Parameter list
 
 	Returns:
-		查询结果（第一行第一列）
+		Query result (first row, first column)
 
 	Example:
 		count = db.scalar(conn, "SELECT COUNT(*) FROM users")
@@ -98,14 +98,14 @@ def scalar(conn: Connection, sql: str, params: Params | None = ...) -> str:
 
 def transaction(conn: Connection, callback: Callable[[Connection], None]) -> bool:
 	"""
-	执行事务
+	Execute a transaction.
 
 	Args:
-		conn: 数据库连接对象
-		callback: 事务回调函数
+		conn: Database connection object
+		callback: Transaction callback
 
 	Returns:
-		是否成功
+		Whether the transaction succeeded
 
 	Example:
 		def tx(conn):
@@ -118,13 +118,13 @@ def transaction(conn: Connection, callback: Callable[[Connection], None]) -> boo
 
 def last_insert_id(conn: Connection) -> int:
 	"""
-	获取最后插入的行 ID
+	Get the row ID of the last insert.
 
 	Args:
-		conn: 数据库连接对象
+		conn: Database connection object
 
 	Returns:
-		最后插入的行 ID
+		Row ID of the last insert
 
 	Example:
 		db.execute(conn, "INSERT INTO users (name) VALUES (?)", ["Alice"])
@@ -134,13 +134,13 @@ def last_insert_id(conn: Connection) -> int:
 
 def changes(conn: Connection) -> int:
 	"""
-	获取受影响的行数
+	Get the number of affected rows.
 
 	Args:
-		conn: 数据库连接对象
+		conn: Database connection object
 
 	Returns:
-		受影响的行数
+		Number of affected rows
 
 	Example:
 		db.execute(conn, "UPDATE users SET age = 30 WHERE name = ?", ["Alice"])
@@ -150,13 +150,13 @@ def changes(conn: Connection) -> int:
 
 def close(conn: Connection) -> bool:
 	"""
-	关闭数据库连接
+	Close a database connection.
 
 	Args:
-		conn: 数据库连接对象
+		conn: Database connection object
 
 	Returns:
-		是否成功
+		Whether the connection was closed successfully
 
 	Example:
 		db.close(conn)
@@ -165,14 +165,14 @@ def close(conn: Connection) -> bool:
 
 def table(conn: Connection, table_name: str) -> Table:
 	"""
-	创建表助手
+	Create a table helper.
 
 	Args:
-		conn: 数据库连接对象
-		table_name: 表名
+		conn: Database connection object
+		table_name: Table name
 
 	Returns:
-		表对象
+		Table object
 
 	Example:
 		users = db.table(conn, "users")
@@ -183,14 +183,14 @@ def table(conn: Connection, table_name: str) -> Table:
 
 def table_create(table: Table, schema: Schema) -> bool:
 	"""
-	创建表
+	Create a table.
 
 	Args:
-		table: 表对象
-		schema: 表结构定义 {字段名: 类型定义}
+		table: Table object
+		schema: Table schema definition {field name: type definition}
 
 	Returns:
-		是否成功
+		Whether creation succeeded
 
 	Example:
 		db.table_create(users, {
@@ -203,14 +203,14 @@ def table_create(table: Table, schema: Schema) -> bool:
 
 def table_insert(table: Table, row: Row) -> bool:
 	"""
-	插入行
+	Insert a row.
 
 	Args:
-		table: 表对象
-		row: 行数据 {字段名: 值}
+		table: Table object
+		row: Row data {field name: value}
 
 	Returns:
-		是否成功
+		Whether insertion succeeded
 
 	Example:
 		db.table_insert(users, {"name": "Alice", "age": "25"})
@@ -219,14 +219,14 @@ def table_insert(table: Table, row: Row) -> bool:
 
 def table_get(table: Table, id: str) -> Row | None:
 	"""
-	按 ID 查询
+	Look up a row by ID.
 
 	Args:
-		table: 表对象
-		id: ID 值
+		table: Table object
+		id: ID value
 
 	Returns:
-		查询结果或 None
+		Query result or None
 
 	Example:
 		user = db.table_get(users, "1")
@@ -235,16 +235,16 @@ def table_get(table: Table, id: str) -> Row | None:
 
 def table_where(table: Table, field: str, op: str, value: str) -> Query:
 	"""
-	构建查询
+	Build a query.
 
 	Args:
-		table: 表对象
-		field: 字段名
-		op: 操作符 (=, !=, >, >=, <, <=, like, in)
-		value: 值
+		table: Table object
+		field: Field name
+		op: Operator (=, !=, >, >=, <, <=, like, in)
+		value: Value
 
 	Returns:
-		查询构建器对象
+		Query builder object
 
 	Example:
 		query = db.table_where(users, "age", ">", "20")
@@ -253,13 +253,13 @@ def table_where(table: Table, field: str, op: str, value: str) -> Query:
 
 def table_all(table: Table) -> Rows:
 	"""
-	获取所有行（带默认 limit）
+	Get all rows (with a default limit).
 
 	Args:
-		table: 表对象
+		table: Table object
 
 	Returns:
-		所有行（最多 1000 行）
+		All rows (at most 1000)
 
 	Example:
 		rows = db.table_all(users)
@@ -268,13 +268,13 @@ def table_all(table: Table) -> Rows:
 
 def table_count(table: Table) -> int:
 	"""
-	计数
+	Count rows.
 
 	Args:
-		table: 表对象
+		table: Table object
 
 	Returns:
-		行数
+		Number of rows
 
 	Example:
 		count = db.table_count(users)
@@ -283,13 +283,13 @@ def table_count(table: Table) -> int:
 
 def table_close(table: Table) -> bool:
 	"""
-	关闭表助手
+	Close a table helper.
 
 	Args:
-		table: 表对象
+		table: Table object
 
 	Returns:
-		是否成功
+		Whether the helper was closed successfully
 
 	Example:
 		db.table_close(users)
@@ -300,13 +300,13 @@ def table_close(table: Table) -> bool:
 
 def query_all(query: Query) -> Rows:
 	"""
-	获取所有结果
+	Get all results.
 
 	Args:
-		query: 查询构建器对象
+		query: Query builder object
 
 	Returns:
-		查询结果
+		Query results
 
 	Example:
 		rows = db.query_all(query)
@@ -315,13 +315,13 @@ def query_all(query: Query) -> Rows:
 
 def query_first(query: Query) -> Row | None:
 	"""
-	获取单行
+	Get a single row.
 
 	Args:
-		query: 查询构建器对象
+		query: Query builder object
 
 	Returns:
-		第一行或 None
+		First row or None
 
 	Example:
 		row = db.query_first(query)
@@ -330,13 +330,13 @@ def query_first(query: Query) -> Row | None:
 
 def query_count(query: Query) -> int:
 	"""
-	计数
+	Count rows.
 
 	Args:
-		query: 查询构建器对象
+		query: Query builder object
 
 	Returns:
-		行数
+		Number of rows
 
 	Example:
 		count = db.query_count(query)
@@ -345,14 +345,14 @@ def query_count(query: Query) -> int:
 
 def query_update(query: Query, row: Row) -> bool:
 	"""
-	更新匹配的行
+	Update matching rows.
 
 	Args:
-		query: 查询构建器对象
-		row: 更新数据
+		query: Query builder object
+		row: Update data
 
 	Returns:
-		是否成功
+		Whether the update succeeded
 
 	Example:
 		db.query_update(query, {"age": "26"})
@@ -361,13 +361,13 @@ def query_update(query: Query, row: Row) -> bool:
 
 def query_delete(query: Query) -> int:
 	"""
-	删除匹配的行
+	Delete matching rows.
 
 	Args:
-		query: 查询构建器对象
+		query: Query builder object
 
 	Returns:
-		删除的行数
+		Number of deleted rows
 
 	Example:
 		count = db.query_delete(query)
@@ -376,14 +376,14 @@ def query_delete(query: Query) -> int:
 
 def query_limit(query: Query, n: int) -> Query:
 	"""
-	限制行数
+	Limit the number of rows.
 
 	Args:
-		query: 查询构建器对象
-		n: 行数
+		query: Query builder object
+		n: Number of rows
 
 	Returns:
-		查询构建器对象（支持链式调用）
+		Query builder object (supports chaining)
 
 	Example:
 		query = db.query_limit(query, 10)
@@ -392,15 +392,15 @@ def query_limit(query: Query, n: int) -> Query:
 
 def query_order_by(query: Query, field: str, direction: str = ...) -> Query:
 	"""
-	排序
+	Sort results.
 
 	Args:
-		query: 查询构建器对象
-		field: 字段名
-		direction: 方向 (asc, desc)
+		query: Query builder object
+		field: Field name
+		direction: Sort direction (asc, desc)
 
 	Returns:
-		查询构建器对象（支持链式调用）
+		Query builder object (supports chaining)
 
 	Example:
 		query = db.query_order_by(query, "id", "desc")
@@ -409,13 +409,13 @@ def query_order_by(query: Query, field: str, direction: str = ...) -> Query:
 
 def query_close(query: Query) -> bool:
 	"""
-	关闭查询构建器
+	Close a query builder.
 
 	Args:
-		query: 查询构建器对象
+		query: Query builder object
 
 	Returns:
-		是否成功
+		Whether the builder was closed successfully
 
 	Example:
 		db.query_close(query)

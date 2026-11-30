@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
-# TCP/UDP 网络通信模块。
-# 注: 受 WINGMAN_HAS_TRANSPORT 编译选项保护，未启用时模块不可用。
-# 函数签名以 C++ 实现 (lib/wingman/src/script/modules/transport_module.cpp) 为准。
+# TCP/UDP network communication module.
+# Note: guarded by the WINGMAN_HAS_TRANSPORT build option; the module is
+# unavailable when it is not enabled. Function signatures follow the C++
+# implementation (lib/wingman/src/script/modules/transport_module.cpp).
 
 def tcpConnect(host: str, port: int, timeout: int = ...) -> str: ...
 def tcpSend(sessionId: str, data: str) -> bool: ...

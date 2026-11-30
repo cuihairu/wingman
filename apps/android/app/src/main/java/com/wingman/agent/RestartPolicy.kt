@@ -1,38 +1,40 @@
 package com.wingman.agent
 
 /**
- * A3 崩溃自重启的退避与放弃策略（docs/android-agent-design.md §7）。
+ * Backoff and give-up policy for A3 crash auto-restart (docs/android-agent-design.md §7).
  *
- * 纯逻辑、无 Android 依赖，JVM 单测直测（app/src/test）。
+ * Pure logic with no Android dependency, directly unit-tested on the JVM (app/src/test).
  *
- * 语义：把「距本串首次崩溃不足 [CRASH_WINDOW_MS]」的连续崩溃视为同一串
- * （burst）。第 N 次崩溃的重启延迟为 BASE_DELAY_MS * 2^(N-1)，封顶
- * [MAX_DELAY_MS]；串内崩溃次数达到 [MAX_ATTEMPTS] 后放弃自动重启
- * （防崩溃风暴循环——持续崩溃说明环境已不适合无人值守重启，等待用户
- * 或下一次开机/手动启动清零）。串首间隔超窗的新崩溃开启新串（计数归 1）。
+ * Semantics: consecutive crashes occurring within [CRASH_WINDOW_MS] of the streak's first
+ * crash count as the same streak (burst). The restart delay for the Nth crash is
+ * BASE_DELAY_MS * 2^(N-1), capped at [MAX_DELAY_MS]; once crashes within a streak reach
+ * [MAX_ATTEMPTS], auto-restart is abandoned (guards against crash-storm loops — persistent
+ * crashing means the environment is no longer fit for unattended restarts; wait for the
+ * user, or for the next boot/manual start to clear the state). A new crash whose gap from
+ * the streak start exceeds the window opens a new streak (count resets to 1).
  */
 object RestartPolicy {
 
-    /** 串内最多自动重启次数（第 MAX_ATTEMPTS 次崩溃起放弃）。 */
+    /** Max auto-restarts within a streak (gives up starting from the MAX_ATTEMPTS-th crash). */
     const val MAX_ATTEMPTS = 5
 
-    /** 崩溃串判定窗口：距串首不足该值的崩溃归入同串。 */
+    /** Crash streak window: crashes within this interval of the streak start belong to the same streak. */
     const val CRASH_WINDOW_MS = 10 * 60_000L
 
-    /** 首次崩溃后的重启延迟基数（指数退避 1s/2s/4s/...）。 */
+    /** Base restart delay after the first crash (exponential backoff 1s/2s/4s/...). */
     const val BASE_DELAY_MS = 1_000L
 
-    /** 重启延迟封顶（AlarmManager 精度下的实际值可能略有出入）。 */
+    /** Restart delay cap (actual value under AlarmManager granularity may differ slightly). */
     const val MAX_DELAY_MS = 60_000L
 
-    /** 持久化的崩溃状态（读写方：[CrashRestartHandler]）。 */
+    /** Persisted crash state (read/written by [CrashRestartHandler]). */
     data class CrashState(
         val crashCount: Int,
         val lastCrashAtMs: Long,
         val windowStartMs: Long,
     )
 
-    /** 计入一次发生在 [nowMs] 的新崩溃，返回推进后的状态。 */
+    /** Records a new crash occurring at [nowMs] and returns the advanced state. */
     fun nextState(state: CrashState?, nowMs: Long): CrashState {
         if (state == null) return CrashState(1, nowMs, nowMs)
         val inWindow = nowMs - state.windowStartMs < CRASH_WINDOW_MS
@@ -43,13 +45,13 @@ object RestartPolicy {
         }
     }
 
-    /** 是否仍应自动重启（放弃后等待用户/开机/手动启动清零）。 */
+    /** Whether auto-restart should still happen (after giving up, wait for user/boot/manual start to clear). */
     fun shouldAutoRestart(state: CrashState): Boolean = state.crashCount < MAX_ATTEMPTS
 
-    /** 本次崩溃后的重启延迟。 */
+    /** Restart delay after this crash. */
     fun restartDelayMs(state: CrashState): Long {
         val exp = (state.crashCount - 1).coerceAtLeast(0)
-            .coerceAtMost(20) // 防御性钳位：Long 溢出前远早被 MAX_DELAY 封顶
+            .coerceAtMost(20) // defensive clamp: MAX_DELAY caps in far before Long overflow
         return (BASE_DELAY_MS shl exp).coerceAtMost(MAX_DELAY_MS)
     }
 }

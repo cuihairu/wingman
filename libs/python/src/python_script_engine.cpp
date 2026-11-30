@@ -23,7 +23,7 @@ namespace modules {
 namespace wingman {
 namespace python {
 
-// 跟踪 CPython 解释器是否已初始化（全局共享，进程只初始化一次）
+// Tracks whether the CPython interpreter has been initialized (shared globally; initialized only once per process)
 static bool g_interpreterInitialized = false;
 
 namespace {
@@ -100,19 +100,21 @@ void clearOutputState(uintptr_t engineId) {
 }
 } // anonymous namespace
 
-// camelCase -> snake_case 转换，使模块函数名同时以 pythonic 形式暴露。
+// camelCase -> snake_case conversion so module function names are also exposed in pythonic form.
 //
-// 算法：在大写字母前插入下划线并转小写；首字母前不插；连续大写
-// （如 URL、HTTP）作为一个整体处理，下划线只插在该连续大写段的最后一个
-// 大写字母之前（parseURL -> parse_url, getHTTP -> get_http）。
+// Algorithm: insert an underscore before an uppercase letter and lowercase it; never
+// insert before the first character; a run of consecutive uppercase letters (e.g. URL,
+// HTTP) is treated as one unit, with the underscore inserted only before the last
+// uppercase letter of the run (parseURL -> parse_url, getHTTP -> get_http).
 //
-// 放在 wingman::python 命名空间（非匿名）以便单元测试直接调用，但只在该
-// 翻译单元内定义，不进公共头文件，避免污染公开 API。
+// Lives in the wingman::python namespace (not anonymous) so unit tests can call it
+// directly, but is defined only in this translation unit and kept out of the public
+// header to avoid polluting the public API.
 std::string camelToSnake(const std::string& camel) {
 	if (camel.empty()) return {};
 
 	std::string out;
-	out.reserve(camel.size() + 4); // 预留少量下划线空间
+	out.reserve(camel.size() + 4); // reserve a little room for underscores
 
 	for (size_t i = 0; i < camel.size(); ++i) {
 		const char c = camel[i];
@@ -122,20 +124,20 @@ std::string camelToSnake(const std::string& camel) {
 			const char prev = camel[i - 1];
 			const bool prevIsLower = prev >= 'a' && prev <= 'z';
 			const bool prevIsUnderscore = prev == '_';
-			// 当前字符后面是否为小写（用于判断连续大写段的尾部，如 URL 的 L）
+			// whether the character after the current one is lowercase (marks the end of a consecutive-uppercase run, e.g. the L in URL)
 			const bool nextIsLower = (i + 1 < camel.size()) &&
 			                        (camel[i + 1] >= 'a' && camel[i + 1] <= 'z');
 
-			// 在以下情况插入下划线：
-			//  - 前一个是字母（小写）：getForeground 的 F 前
-			//  - 前一个是下划线：避免双下划线
-			//  - 连续大写段的最后一个小写前：parseURL 的 L 前
+			// Insert an underscore when:
+			//  - the previous character is a (lowercase) letter: before the F in getForeground
+			//  - the previous character is an underscore: avoid double underscores
+			//  - before the last uppercase letter of a consecutive-uppercase run: before the L in parseURL
 			if (prevIsLower) {
 				out.push_back('_');
 			} else if (prevIsUnderscore) {
-				// 已有下划线后的大写，不再额外加下划线
+				// uppercase right after an existing underscore: no extra underscore
 			} else if (nextIsLower) {
-				// 前面也是大写、后面是小写 -> 连续大写段的边界
+				// previous is also uppercase and next is lowercase -> boundary of a consecutive-uppercase run
 				out.push_back('_');
 			}
 		}
@@ -156,30 +158,32 @@ bool PythonScriptEngine::initialize(const script::EngineConfig& config) {
 	if (initialized_) return true;
 
 	try {
-		// 首次初始化 CPython 解释器
+		// Initialize the CPython interpreter on first use
 		if (!g_interpreterInitialized) {
 			Py_Initialize();
 			g_interpreterInitialized = true;
 			ownsInterpreter_ = true;
-			// Py_Initialize 返回时调用线程持有 GIL。必须在这里释放：
-			// 否则初始化线程从此永久持有 GIL，任何其他线程（ScriptManager
-			// 的脚本执行线程）一碰引擎就死锁。此后所有 C-API 段都由
-			// gil_scoped_acquire_simple（PyGILState_Ensure/Release）配对持有
+			// The calling thread holds the GIL when Py_Initialize returns. It must be
+			// released here: otherwise the initializing thread would hold the GIL
+			// forever, and any other thread (the ScriptManager script execution
+			// thread) would deadlock the moment it touched the engine. From here on,
+			// every C-API section is bracketed by a gil_scoped_acquire_simple
+			// (PyGILState_Ensure/Release) pair.
 			PyEval_SaveThread();
 		}
 
-		// 确保当前线程有 GIL
+		// Ensure the current thread holds the GIL
 		py::gil_scoped_acquire_simple gil;
 
-		// 创建隔离的 globals dict
+		// Create an isolated globals dict
 		globals_ = py::dict();
-		// 导入 builtins 使基本函数可用
+		// Import builtins so basic functions are available
 		globals_["__builtins__"] = py::module_::import("builtins");
 
-		// 创建主模块命名空间
+		// Create the main module namespace
 		mainModule_ = py::module_::import("__main__");
 
-		// 设置环境变量 (在沙箱之前，因为需要 os 模块)
+		// Set environment variables (before sandboxing, because the os module is needed)
 		if (!config.sandboxed) {
 			for (const auto& [k, v] : config.env) {
 				py::module_::import("os").attr("environ")[py::str(k)] = py::str(v);
@@ -228,12 +232,13 @@ void PythonScriptEngine::shutdown() {
 		stderrProxy_ = py::object();
 		previousStdout_ = py::object();
 		previousStderr_ = py::object();
-		// 置空对象（而非空 dict）：成员析构时 dec_ref 需要 GIL，而析构发生
-		// 在 shutdown 返回之后（GIL 已释放）——null handle 析构不碰 C-API
+		// Reset to null objects (not empty dicts): member destruction needs the GIL
+		// for its dec_ref, but destruction happens after shutdown returns (GIL already
+		// released) — destructing a null handle never touches the C-API
 		globals_ = py::object();
 		mainModule_ = py::module_();
 	} catch (...) {
-		// 忽略 shutdown 时的异常
+		// Ignore exceptions during shutdown
 	}
 
 	clearOutputState(reinterpret_cast<uintptr_t>(this));
@@ -246,8 +251,8 @@ void PythonScriptEngine::shutdown() {
 	// Cancel timers created by this script (callbacks hold engine-owned callables)
 	script::modules::cleanupTimerModule();
 
-	// 注意：不调用 Py_Finalize()，因为其他 Python 对象可能仍存在
-	// CPython 会在进程退出时清理
+	// Note: Py_Finalize() is deliberately not called, since other Python objects may
+	// still be alive; CPython cleans up at process exit
 	initialized_ = false;
 }
 
@@ -257,7 +262,7 @@ bool PythonScriptEngine::executeFile(const std::string& path) {
 	try {
 		py::gil_scoped_acquire_simple gil;
 
-		// 读取文件内容
+		// Read the file contents
 		std::ifstream file(path);
 		if (!file.is_open()) {
 			lastError_ = "Cannot open file: " + path;
@@ -266,7 +271,7 @@ bool PythonScriptEngine::executeFile(const std::string& path) {
 		std::string code((std::istreambuf_iterator<char>(file)),
 		                  std::istreambuf_iterator<char>());
 
-		// 在隔离的 globals 中执行
+		// Execute in the isolated globals
 		py::eval<py::eval_statements>(code, globals_);
 		flushOutputCapture();
 		return true;
@@ -300,7 +305,7 @@ bool PythonScriptEngine::callFunction(const std::string& name,
 	try {
 		py::gil_scoped_acquire_simple gil;
 
-		// 从 globals 查找函数
+		// Look up the function in globals
 		if (!globals_.contains(name.c_str())) {
 			lastError_ = "Function not found: " + name;
 			return false;
@@ -312,13 +317,13 @@ bool PythonScriptEngine::callFunction(const std::string& name,
 			return false;
 		}
 
-		// 构建参数
+		// Build the argument tuple
 		py::tuple pyArgs(args.size());
 		for (size_t i = 0; i < args.size(); ++i) {
 			pyArgs[i] = toPythonObject(args[i]);
 		}
 
-		// 调用（解包 tuple）
+		// Call it (unpacking the tuple)
 		py::object pyResult = func(*pyArgs);
 		flushOutputCapture();
 		result = toScriptValue(pyResult);
@@ -354,9 +359,10 @@ void PythonScriptEngine::registerModule(const script::ModuleDescriptor& module) 
 		py::object moduleObject = types.attr("ModuleType")(fullName);
 
 		for (const auto& fn : module.functions) {
-			// 将 ScriptFunction 包装为 Python 可调用对象的工厂：
-			// 同一份包装逻辑为 camelCase（原始名，兼容）和 snake_case（pythonic）
-			// 两个属性名各生成一个 py::cpp_function。
+			// Factory that wraps a ScriptFunction as a Python callable:
+			// one shared wrapping body builds a py::cpp_function for each of the two
+			// attribute names, camelCase (original name, for compatibility) and
+			// snake_case (pythonic).
 			auto makeCallable = [&fn]() -> py::cpp_function {
 				script::ScriptFunction funcCopy = fn.func;
 				return py::cpp_function(
@@ -380,10 +386,10 @@ void PythonScriptEngine::registerModule(const script::ModuleDescriptor& module) 
 				);
 			};
 
-			// 保留原始 camelCase 名（兼容已有脚本与 Lua 一致性）
+			// Keep the original camelCase name (compatibility with existing scripts and consistency with Lua)
 			moduleObject.attr(fn.name.c_str()) = makeCallable();
 
-			// 额外注册 snake_case 别名（PEP 8 pythonic 风格）
+			// Also register a snake_case alias (PEP 8 pythonic style)
 			const std::string snakeName = camelToSnake(fn.name);
 			if (!snakeName.empty() && snakeName != fn.name) {
 				moduleObject.attr(snakeName.c_str()) = makeCallable();
@@ -433,7 +439,7 @@ void PythonScriptEngine::enableSandbox(const script::EngineConfig& config) {
 
 void PythonScriptEngine::disableSandbox() {
 	if (!initialized_) return;
-	// 恢复完整的 builtins
+	// Restore the full builtins
 	py::gil_scoped_acquire_simple gil;
 	globals_["__builtins__"] = py::module_::import("builtins");
 	sandboxed_ = false;
@@ -524,18 +530,18 @@ void PythonScriptEngine::flushOutputCapture() {
 }
 
 void PythonScriptEngine::applySandbox(const script::EngineConfig& config) {
-	// 以 globals_ 就绪为准，而非 initialized_：initialize() 在置位
-	// initialized_ 之前调用本函数，用旧守卫会让沙箱在每次初始化时
-	// 静默跳过（首次被 python_engine_tests 抓到）
+	// Guard on globals_ being ready rather than initialized_: initialize() calls this
+	// function before setting initialized_, so the old guard silently skipped sandboxing
+	// on every initialization (first caught by python_engine_tests)
 	if (!globals_.ptr()) return;
 
 	py::gil_scoped_acquire_simple gil;
 
-	// 创建受限的 builtins
+	// Create a restricted set of builtins
 	py::dict safeBuiltins;
 	py::module_ builtins = py::module_::import("builtins");
 
-	// 只保留安全的内建函数
+	// Keep only the safe builtins
 	const char* safeNames[] = {
 		"print", "len", "range", "int", "float", "str", "bool",
 		"list", "dict", "tuple", "set", "type", "isinstance",
@@ -549,25 +555,27 @@ void PythonScriptEngine::applySandbox(const script::EngineConfig& config) {
 
 	for (int i = 0; safeNames[i]; ++i) {
 		const char* name = safeNames[i];
-		// 不能用 builtins.contains(name)：pybind11 的 contains 走
-		// obj.__contains__，模块没有该属性会直接抛 AttributeError
+		// Cannot use builtins.contains(name): pybind11's contains calls
+		// obj.__contains__, and a module lacks that attribute, raising AttributeError
 		if (py::hasattr(builtins, name)) {
 			safeBuiltins[name] = builtins.attr(name);
 		}
 	}
 
-	// __import__ 以受控 shim 接管而非禁用：文档与示例统一使用
-	// from wingman import <module> 惯用法，wingman 模块对象在
-	// initialize() 注入 globals_ 与 sys.modules。此处仅放行 wingman
-	// 与其子模块，其余模块名（含 stdlib）显式报错，未开口任何解释器
-	// 内建能力。GL 持脚本全局表的引用做惰性查找——本函数在 wingman
-	// 模块创建之前调用，创建期捕获会拿到空键。
+	// __import__ is replaced with a controlled shim rather than disabled: docs and
+	// examples uniformly use the `from wingman import <module>` idiom, and the wingman
+	// module object is injected by initialize() into globals_ and sys.modules. Only
+	// wingman and its submodules are allowed here; every other module name (including
+	// the stdlib) fails explicitly, so no interpreter built-in capability is exposed.
+	// GL holds a reference to the script globals for the lazy lookup — this function
+	// runs before the wingman module is created, so capturing it here would yield an
+	// empty key.
 	{
 		py::dict shimGlobals;
 		shimGlobals["GL"] = globals_;
-		// shim 的内建也挂白名单：否则脚本可经 __import__.__globals__
-		// ["__builtins__"] 摸回完整内建（exec 对缺 __builtins__ 的
-		// globals 会自动注入真实 builtins 模块）
+		// Whitelist the shim's builtins too: otherwise a script could reach the full
+		// builtins via __import__.__globals__["__builtins__"] (exec injects the real
+		// builtins module into globals that lack a __builtins__ entry)
 		shimGlobals["__builtins__"] = safeBuiltins;
 		py::exec(R"(
 def __import__(name, globals=None, locals=None, fromlist=(), level=0):
@@ -580,7 +588,7 @@ def __import__(name, globals=None, locals=None, fromlist=(), level=0):
 
 	globals_["__builtins__"] = safeBuiltins;
 
-	// 移除危险模块别名（防止绕过 shim 直接取用）
+	// Remove dangerous module aliases (prevents bypassing the shim)
 	globals_["os"] = py::none();
 	globals_["sys"] = py::none();
 	globals_["subprocess"] = py::none();
@@ -588,7 +596,7 @@ def __import__(name, globals=None, locals=None, fromlist=(), level=0):
 	globals_["importlib"] = py::none();
 }
 
-// ========== 自注册 ==========
+// ========== self-registration ==========
 
 namespace {
 struct PythonEngineAutoRegistrar {

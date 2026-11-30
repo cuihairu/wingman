@@ -15,24 +15,27 @@ import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONObject
 
 /**
- * 主界面（A1，docs/android-agent-design.md §5.4；A2 投屏授权 §5.6）：
- * 服务器配置 + 启停 + 状态轮询（1s nativeStatus）+ 权限引导
- * （无障碍设置入口、投屏授权对话框）。
- * A3：开机自启开关（BootCompletedReceiver 的放行来源）+ 机型保活指引
- * （厂商 ROM 后台清理对策，详见 docs/guides/android-keep-alive.md）
- * + 受限设置引导（Android 13+ 侧载开箱失败最高来源，自动弹一次 +
- * 按钮常驻，详见 docs/guides/android-restricted-settings.md）。
+ * Main screen (A1, docs/android-agent-design.md §5.4; A2 capture consent §5.6):
+ * server configuration + start/stop + status polling (1s nativeStatus) + permission
+ * onboarding (accessibility settings entry, capture consent dialog).
+ * A3: boot auto-start switch (the gate consulted by BootCompletedReceiver) + vendor
+ * keep-alive guidance (countermeasures for vendor ROM background cleanup, see
+ * docs/guides/android-keep-alive.md)
+ * + restricted-settings guidance (the top source of out-of-the-box sideload failure on
+ * Android 13+; auto-prompts once + a persistent button, see
+ * docs/guides/android-restricted-settings.md).
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: android.content.SharedPreferences
-    // serverToken 走 Keystore 加密库（A3-P2；装配时一次性迁移旧明文键）
+    // serverToken goes through the Keystore-backed store (A3-P2; legacy plaintext keys migrated once at wiring time)
     private lateinit var tokenStore: SecretStore
     private lateinit var statusView: TextView
     private val uiHandler = Handler(Looper.getMainLooper())
 
-    // 投屏授权（MediaProjection）：结果转发前台服务；Android 14 起授权
-    // 单服务会话一次性，每次重开投屏都会再走一遍系统对话框（符合预期）
+    // Capture consent (MediaProjection): the result is forwarded to the foreground service;
+    // since Android 14 the consent is one-shot per service session, so every new capture
+    // session walks the system dialog again (expected behavior)
     private val projectionConsent =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK && result.data != null) {
@@ -93,34 +96,36 @@ class MainActivity : AppCompatActivity() {
             projectionConsent.launch(manager.createScreenCaptureIntent())
         }
 
-        // 无障碍能力启用入口（注入前置）
+        // Entry point for enabling accessibility (prerequisite for input injection)
         findViewById<Button>(R.id.btnAccessibility).setOnClickListener {
             startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
-        // A3 部署体验：受限设置指引（Android 13+ 侧载默认屏蔽无障碍等受限
-        // 服务——用户去系统设置打不开开关的根因；三档解法见对话框正文）
+        // A3 deployment experience: restricted-settings guidance (on Android 13+, sideloading
+        // blocks accessibility and other restricted services by default — the root cause of
+        // users being unable to flip the toggle in system settings; the three-tier remedies
+        // are in the dialog body)
         findViewById<Button>(R.id.btnRestrictedSettingsGuide).setOnClickListener {
             showRestrictedSettingsGuide()
         }
 
-        // A3：开机自启开关（默认关、显式开启——BootCompletedReceiver 放行
-        // 判定读同一键；默认值单一来源 BootStartGate.DEFAULT_ENABLED）
+        // A3: boot auto-start switch (off by default, explicitly enabled — BootCompletedReceiver's
+        // gating decision reads the same key; default's single source is BootStartGate.DEFAULT_ENABLED)
         val bootView = findViewById<CheckBox>(R.id.checkAutoStartBoot)
         bootView.isChecked = prefs.getBoolean(AgentPrefs.KEY_AUTO_START_ON_BOOT, BootStartGate.DEFAULT_ENABLED)
         bootView.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean(AgentPrefs.KEY_AUTO_START_ON_BOOT, checked).apply()
         }
 
-        // A3-P2：challenge 注册鉴权开关（默认关 = P1 明文兼容——旧 server
-        // 不理解 challenge 字段会按缺 token 拒绝）
+        // A3-P2: challenge registration auth switch (off by default = P1 plaintext compatibility —
+        // older servers do not understand the challenge field and would reject as missing token)
         val challengeView = findViewById<CheckBox>(R.id.checkChallengeAuth)
         challengeView.isChecked = prefs.getBoolean(AgentPrefs.KEY_CHALLENGE_AUTH, false)
         challengeView.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean(AgentPrefs.KEY_CHALLENGE_AUTH, checked).apply()
         }
 
-        // A3：机型保活指引（厂商 ROM 对策清单，完整版 docs/guides/android-keep-alive.md）
+        // A3: vendor keep-alive guidance (vendor ROM countermeasure checklist; full version at docs/guides/android-keep-alive.md)
         findViewById<Button>(R.id.btnKeepAliveGuide).setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle(R.string.keep_alive_guide_title)
@@ -143,9 +148,10 @@ class MainActivity : AppCompatActivity() {
         uiHandler.removeCallbacks(pollStatus)
     }
 
-    // A3 部署体验：Android 13+ 且无障碍未启用时，回前台自动弹一次受限设置
-    // 引导（判定口径与诚实边界见 RestrictedSettingsPolicy）。弹过一次即落
-    // ack 不再自动弹；按钮入口常驻，可随时重看。
+    // A3 deployment experience: on Android 13+ with accessibility disabled, auto-prompt the
+    // restricted-settings guidance once when returning to the foreground (decision criteria
+    // and the honesty boundary in RestrictedSettingsPolicy). Once shown, the ack is persisted
+    // and no auto-prompt occurs; the button entry stays available to revisit at any time.
     private fun maybePromptRestrictedSettings() {
         if (!RestrictedSettingsPolicy.shouldPrompt(
                 android.os.Build.VERSION.SDK_INT,
@@ -167,9 +173,10 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // 与 WingmanService 同款判定：公开 API 无「被受限设置挡住」状态，只能查
-    // 已启用无障碍服务列表是否含本包。三行副本抽公共层需 Context 注入，
-    // 不值得；两处同步维护。
+    // Same check as WingmanService: the public API has no "blocked by restricted settings"
+    // state, so we can only check whether the enabled accessibility services list contains
+    // this package. Extracting these three lines into a common layer would need Context
+    // injection — not worth it; the two sites are maintained in sync.
     private fun isAccessibilityEnabled(): Boolean {
         val setting = android.provider.Settings.Secure.getString(
             contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
@@ -182,9 +189,9 @@ class MainActivity : AppCompatActivity() {
             .putInt("serverPort", portView.text.toString().trim().toIntOrNull() ?: 8888)
             .putString("agentId", agentView.text.toString().trim())
             .apply()
-        // token 不落明文库，走 Keystore 加密库（A3-P2）
+        // The token is never stored in plaintext prefs; it goes through the Keystore-backed store (A3-P2)
         tokenStore.write(tokenView.text.toString().trim())
-        // A3-P2：challenge 开关随配置一并落库（WingmanService.startCore 读）
+        // A3-P2: the challenge switch is persisted together with the config (read by WingmanService.startCore)
         prefs.edit()
             .putBoolean(AgentPrefs.KEY_CHALLENGE_AUTH,
                 findViewById<CheckBox>(R.id.checkChallengeAuth).isChecked)

@@ -23,7 +23,7 @@ using platform::android::AndroidHostBridge;
 using runtime::CommandData;
 using runtime::CommandResult;
 
-// 与桌面 screenshot_handler 一致的上限（4K 面 / 像素总量）
+// Same caps as the desktop screenshot_handler (4K edge / total pixels)
 constexpr int kMaxCaptureWidth = 3840;
 constexpr int kMaxCaptureHeight = 2160;
 constexpr int kMaxCapturePixels = 3840 * 2160;
@@ -34,9 +34,9 @@ uint64_t nowMillis() {
             std::chrono::system_clock::now().time_since_epoch()).count());
 }
 
-// region 以 JSON 字符串到达（RemoteClient 将命令 JSON 扁平化为
-// CommandData，非字符串值经 value.dump()），容错解析；
-// 缺省 = 全屏（空 Rect）
+// region arrives as a JSON string (RemoteClient flattens the command JSON into
+// CommandData, where non-string values go through value.dump()); parsed tolerantly;
+// default = full screen (empty Rect)
 Rect parseRegion(const CommandData& data) {
     const auto it = data.find("region");
     if (it == data.end() || it->second.empty()) {
@@ -60,7 +60,7 @@ Rect clampRegion(const Rect& region, const Bitmap& frame) {
     clamped.y = std::max(0, std::min(region.y, frame.getHeight() - 1));
     clamped.width = std::min(region.width, frame.getWidth() - clamped.x);
     clamped.height = std::min(region.height, frame.getHeight() - clamped.y);
-    // 与桌面同款总量上限（越界裁剪）
+    // Same total-size caps as the desktop (clip out-of-bounds values)
     clamped.width = std::min(clamped.width, kMaxCaptureWidth);
     clamped.height = std::min(clamped.height, kMaxCaptureHeight);
     if (clamped.width * clamped.height > kMaxCapturePixels) {
@@ -74,7 +74,7 @@ Rect clampRegion(const Rect& region, const Bitmap& frame) {
 
 runtime::CommandResult handleScreenshotCapture(const CommandData& data,
                                                AndroidHostBridge* bridge) {
-    (void)data;  // region 下方解析；displayId 接受即忽略（单一虚拟显示）
+    (void)data;  // region parsed below; displayId is accepted and ignored (single virtual display)
     if (!bridge) {
         return CommandResult::error("screenshot capture requires the input bridge");
     }
@@ -89,7 +89,7 @@ runtime::CommandResult handleScreenshotCapture(const CommandData& data,
         return CommandResult::error("Screenshot region out of bounds");
     }
 
-    // BGRA 帧包一层 Mat（零拷贝），转 BGR 后 JPEG 编码（对齐桌面 q82）
+    // Wrap the BGRA frame in a Mat (zero copy), convert to BGR, then JPEG encode (aligned with the desktop q82)
     cv::Mat bgraMat(region.height, region.width, CV_8UC4,
                     frame->getData() + (static_cast<size_t>(region.y) * frame->getWidth() +
                                         region.x) * 4,

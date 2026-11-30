@@ -13,17 +13,18 @@ import android.os.HandlerThread
 import android.util.Log
 
 /**
- * 投屏采集管理器（A2，docs/android-agent-design.md §5.6）。
+ * Screen capture manager (A2, docs/android-agent-design.md §5.6).
  *
- * MediaProjection + VirtualDisplay + ImageReader（RGBA_8888）：
- *  - 帧走推送：onImageAvailable（handler 线程）acquireLatestImage 取最新、
- *    拷平面字节、立即 close，再经 JNI 推给 C++ 缓存（Image 生命周期不出
- *    本类，规避跨线程持有）；
- *  - projection 停止（用户停止/系统回收）时自动释放并保持幂等。
+ * MediaProjection + VirtualDisplay + ImageReader (RGBA_8888):
+ *  - Frames are pushed: onImageAvailable (handler thread) uses acquireLatestImage to grab the
+ *    newest frame, copies the plane bytes, closes immediately, then pushes to the C++ cache
+ *    via JNI (the Image never outlives this class, avoiding cross-thread retention);
+ *  - When the projection stops (user stop / system revoke), resources are released
+ *    automatically and idempotently.
  *
- * 时序约束（API 34）：调用方必须已以 mediaProjection 类型 startForeground
- * （WingmanService ACTION_START_CAPTURE 分支保证），否则 getMediaProjection
- * 抛 SecurityException。
+ * Timing constraint (API 34): the caller must already have called startForeground with the
+ * mediaProjection type (guaranteed by the WingmanService ACTION_START_CAPTURE branch),
+ * otherwise getMediaProjection throws SecurityException.
  */
 class ScreenCaptureManager(private val context: Context) {
 
@@ -38,11 +39,11 @@ class ScreenCaptureManager(private val context: Context) {
     private var readerThread: HandlerThread? = null
     private val stopLock = Any()
 
-    /** 投屏是否已就绪（授权 + VirtualDisplay 建立）。 */
+    /** Whether screen capture is ready (authorized + VirtualDisplay established). */
     var isActive: Boolean = false
         private set
 
-    /** 用户授权回调结果启动投屏。失败（拒绝/异常）返回 false。 */
+    /** Starts capture with the user's consent-callback result. Returns false on failure (denied / exception). */
     fun start(resultCode: Int, data: Intent): Boolean {
         synchronized(stopLock) {
             if (isActive) {
@@ -68,7 +69,7 @@ class ScreenCaptureManager(private val context: Context) {
 
             val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
             reader.setOnImageAvailableListener({ r ->
-                // 只关心最新帧：acquireLatestImage 丢弃积压旧帧
+                // Only care about the newest frame: acquireLatestImage drops backed-up older frames
                 val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
                 try {
                     val plane = image.planes[0]
@@ -85,7 +86,7 @@ class ScreenCaptureManager(private val context: Context) {
 
             projection.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
-                    // 用户/系统侧停止：释放并保持状态一致（不回调 projection.stop）
+                    // Stopped from the user/system side: release and keep state consistent (do not call projection.stop)
                     releaseInternal(callProjectionStop = false)
                 }
             }, handler)
@@ -101,7 +102,7 @@ class ScreenCaptureManager(private val context: Context) {
         }
     }
 
-    /** 停止并释放全部资源（幂等；WingmanService 停止/销毁时调用）。 */
+    /** Stops and releases all resources (idempotent; called when WingmanService stops/is destroyed). */
     fun stop() {
         synchronized(stopLock) {
             releaseInternal(callProjectionStop = true)
@@ -129,7 +130,7 @@ class ScreenCaptureManager(private val context: Context) {
             if (callProjectionStop) {
                 projection?.stop()
             } else {
-                // projection 已停：仅需解除回调引用
+                // Projection already stopped: only the callback reference needs releasing
             }
         } finally {
             projection = null

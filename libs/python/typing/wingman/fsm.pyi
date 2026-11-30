@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, TypedDict
 
-# "from" 是 Python 保留字，类语法定义不了该键，走函数式 TypedDict
+# "from" is a Python reserved keyword, so the class syntax cannot define that
+# key; use the functional TypedDict form instead.
 StateContext = TypedDict(
     "StateContext",
     {"state": str, "from": str, "event": str, "payload": dict[str, Any]},

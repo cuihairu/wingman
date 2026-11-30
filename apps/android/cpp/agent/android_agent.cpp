@@ -19,8 +19,9 @@ using runtime::RemoteClientConfig;
 
 namespace {
 
-// server 下发的 path 形如 "scripts/hello.lua"：取 basename 去扩展名，
-// 作为日志回传的 scriptId（与桌面 execution_id 展示口径一致）
+// The path sent down by the server looks like "scripts/hello.lua": take the basename,
+// drop the extension, and use it as the scriptId for log relay (consistent with how the
+// desktop presents execution_id)
 std::string scriptIdFromPath(const std::string& path) {
     std::string name = path;
     const auto slash = name.find_last_of("/\\");
@@ -34,10 +35,10 @@ std::string scriptIdFromPath(const std::string& path) {
     return name;
 }
 
-// dispatchViaRpcDispatcher 把远程命令转成 RPC 请求经共享 dispatcher 执行
-//（与桌面 apps/agent/src/agent.cpp 同形；Dispatcher Reuse——远程 agent 命令
-// 复用 lib/wingman 注册的同一套 handler，CommandData 的字符串值尽量按
-// JSON 解析）
+// dispatchViaRpcDispatcher turns a remote command into an RPC request executed through
+// the shared dispatcher (same shape as the desktop apps/agent/src/agent.cpp; dispatcher
+// reuse — remote agent commands reuse the same handlers registered in lib/wingman, and
+// CommandData string values are parsed as JSON where possible)
 CommandResult dispatchViaRpcDispatcher(rpc::RpcDispatcher& dispatcher,
                                        const std::string& command,
                                        const CommandData& data,
@@ -112,9 +113,9 @@ bool AndroidAgent::start(const Config& config) {
         client_->setAuthToken(config.authToken);
     }
 
-    // 脚本输出 → agent.event "script_output"（字段与桌面 standalone_mode.cpp
-    // 的 script.output 一致：id/output 加 level；server handleEvent 落库
-    // ExecutionLog（scriptId/message/level）并转发 Dashboard）
+    // Script output → agent.event "script_output" (fields match the desktop
+    // standalone_mode.cpp script.output: id/output plus level; the server's handleEvent
+    // persists into ExecutionLog (scriptId/message/level) and forwards to the Dashboard)
     runner_.setOutputCallback(
         [this](const std::string& line) {
             std::string scriptId;
@@ -125,14 +126,14 @@ bool AndroidAgent::start(const Config& config) {
             sendScriptOutput(scriptId, line, "");
         });
 
-    // A2 能力注入：宿主桥（jni_bridge 在 start 前注册全局；未注册时脚本
-    // API 降级）+ 模板图根目录
+    // A2 capability injection: host bridge (jni_bridge registers the global before start;
+    // when absent, script APIs degrade) + template image root directory
     runner_.setHostBridge(platform::android::globalHostBridge());
     runner_.setFilesDir(config.filesDir);
 
-    // asset.sync 端侧落盘（A3）：模板图片等资产落 <filesDir>/assets/
-    //（脚本以 assets/<name> 相对引用——findImage 相对路径按 filesDir
-    // 解析，与桌面 scriptDir/assets 的引用形态一致）
+    // Device-side persistence for asset.sync (A3): assets such as template images land in
+    // <filesDir>/assets/ (scripts reference them relatively as assets/<name> — findImage
+    // resolves relative paths against filesDir, matching the desktop scriptDir/assets form)
     assetDispatcher_ = std::make_unique<rpc::RpcDispatcher>();
     rpc::registerAssetHandlers(
         *assetDispatcher_,
@@ -151,7 +152,7 @@ bool AndroidAgent::start(const Config& config) {
 }
 
 void AndroidAgent::stop() {
-    runner_.stop();  // 置停止标志（幂等）；执行线程由 ScriptRunner 析构 join
+    runner_.stop();  // sets the stop flag (idempotent); the executor thread is joined by ~ScriptRunner
     std::unique_ptr<RemoteClient> client;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -193,7 +194,7 @@ std::string AndroidAgent::statusJson() const {
 CommandResult AndroidAgent::onCommand(const std::string& command,
                                       const CommandData& data) {
     if (command == "run_script") {
-        // Android 无服务器文件系统：必须走 content 内联（§3.2）
+        // Android has no server filesystem: content must be inline (§3.2)
         const auto contentIt = data.find("content");
         if (contentIt == data.end() || contentIt->second.empty()) {
             return CommandResult::error(
@@ -226,22 +227,23 @@ CommandResult AndroidAgent::onCommand(const std::string& command,
         return CommandResult::ok("stop requested");
 
     } else if (command == "screenshot.capture") {
-        // A2：与桌面同形返回（JPEG q82 + base64 data URI），Go server
-        // workflow 的 screenshot 步骤零改动消费；桥在命令时点解析，
-        // 支持服务连接晚于 agent 启动的时序
+        // A2: same-shape response as the desktop (JPEG q82 + base64 data URI), consumed
+        // by the Go server workflow's screenshot step with zero changes; the bridge is
+        // resolved at command time, tolerating the service connecting after agent start
         return handleScreenshotCapture(
             data, platform::android::globalHostBridge());
 
     } else if (command.rfind("asset.", 0) == 0) {
-        // asset.sync：server 下发模板图片等资产落盘 filesDir/assets
-        //（远程通道复用 RPC handler，与桌面 agent.cpp 的 asset.* 分支同形）
+        // asset.sync: assets such as template images sent down by the server land in
+        // filesDir/assets (the remote channel reuses the RPC handlers, same shape as the
+        // desktop agent.cpp asset.* branch)
         if (!assetDispatcher_) {
             return CommandResult::error("asset handlers not available");
         }
         return dispatchViaRpcDispatcher(*assetDispatcher_, command, data, "asset command");
 
     } else if (command == "system.shutdown") {
-        // 服务生命周期归 Kotlin 前台服务管理，不响应远端关停
+        // Service lifecycle is owned by the Kotlin foreground service; no remote shutdown
         return CommandResult::error("system.shutdown not supported on android agent");
     }
 

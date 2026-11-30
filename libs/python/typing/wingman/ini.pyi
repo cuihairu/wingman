@@ -4,23 +4,23 @@ from typing import Protocol, runtime_checkable
 
 # ========== Type Definitions ==========
 
-# INI 数据类型：{section: {key: value}}
+# INI data type: {section: {key: value}}
 IniData = dict[str, dict[str, str]]
 
-# Section 数据类型：{key: value}
+# Section data type: {key: value}
 IniSection = dict[str, str]
 
 # ========== ini Module Functions ==========
 
 def decode(content: str) -> IniData:
 	"""
-	解析 INI 格式字符串
+	Parse an INI-formatted string.
 
 	Args:
-		content: INI 格式的内容
+		content: INI-formatted content
 
 	Returns:
-		解析后的数据 {section: {key: value}}
+		Parsed data {section: {key: value}}
 
 	Example:
 		data = ini.decode('''
@@ -37,13 +37,13 @@ def decode(content: str) -> IniData:
 
 def encode(data: IniData) -> str:
 	"""
-	将数据编码为 INI 格式字符串
+	Encode data as an INI-formatted string.
 
 	Args:
-		data: INI 数据 {section: {key: value}}
+		data: INI data {section: {key: value}}
 
 	Returns:
-		INI 格式字符串
+		INI-formatted string
 
 	Example:
 		data = {
@@ -56,22 +56,22 @@ def encode(data: IniData) -> str:
 
 def get(data: IniData, section: str, key: str | None = ...) -> IniSection | str | None:
 	"""
-	获取配置值
+	Get a configuration value.
 
 	Args:
-		data: INI 数据
-		section: section 名称
-		key: key 名称（可选，不提供则返回整个 section）
+		data: INI data
+		section: Section name
+		key: Key name (optional; when omitted, the whole section is returned)
 
 	Returns:
-		如果提供 key：返回对应值或 None
-		如果不提供 key：返回整个 section 或 None
+		With key given: the value or None
+		Without key: the whole section or None
 
 	Example:
-		# 获取整个 section
+		# Get the whole section
 		server = ini.get(data, "Server")
 
-		# 获取特定值
+		# Get specific values
 		host = ini.get(data, "Server", "host")
 		port = ini.get(data, "Server", "port")
 	"""
@@ -79,16 +79,16 @@ def get(data: IniData, section: str, key: str | None = ...) -> IniSection | str 
 
 def set(data: IniData, section: str, key: str, value: str) -> str:
 	"""
-	设置配置值
+	Set a configuration value.
 
 	Args:
-		data: INI 数据（会被修改）
-		section: section 名称
-		key: key 名称
-		value: 新值
+		data: INI data (mutated in place)
+		section: Section name
+		key: Key name
+		value: New value
 
 	Returns:
-		设置的值
+		The value that was set
 
 	Example:
 		ini.set(data, "Server", "host", "192.168.1.1")
@@ -98,35 +98,35 @@ def set(data: IniData, section: str, key: str, value: str) -> str:
 
 def delete(data: IniData, section: str, key: str | None = ...) -> bool:
 	"""
-	删除配置
+	Delete configuration.
 
 	Args:
-		data: INI 数据（会被修改）
-		section: section 名称
-		key: key 名称（可选，不提供则删除整个 section）
+		data: INI data (mutated in place)
+		section: Section name
+		key: Key name (optional; when omitted, the whole section is deleted)
 
 	Returns:
-		是否成功删除
+		Whether deletion succeeded
 
 	Example:
-		# 删除整个 section
+		# Delete the whole section
 		ini.delete(data, "OldSection")
 
-		# 删除特定 key
+		# Delete a specific key
 		ini.delete(data, "Server", "debug")
 	"""
 	...
 
 def has_section(data: IniData, section: str) -> bool:
 	"""
-	检查 section 是否存在
+	Check whether a section exists.
 
 	Args:
-		data: INI 数据
-		section: section 名称
+		data: INI data
+		section: Section name
 
 	Returns:
-		是否存在
+		Whether it exists
 
 	Example:
 		if ini.has_section(data, "Server"):
@@ -136,15 +136,15 @@ def has_section(data: IniData, section: str) -> bool:
 
 def has_key(data: IniData, section: str, key: str) -> bool:
 	"""
-	检查 key 是否存在
+	Check whether a key exists.
 
 	Args:
-		data: INI 数据
-		section: section 名称
-		key: key 名称
+		data: INI data
+		section: Section name
+		key: Key name
 
 	Returns:
-		是否存在
+		Whether it exists
 
 	Example:
 		if ini.has_key(data, "Server", "host"):
@@ -154,13 +154,13 @@ def has_key(data: IniData, section: str, key: str) -> bool:
 
 def sections(data: IniData) -> list[str]:
 	"""
-	获取所有 section 名称
+	Get all section names.
 
 	Args:
-		data: INI 数据
+		data: INI data
 
 	Returns:
-		section 名称列表
+		List of section names
 
 	Example:
 		for section in ini.sections(data):
@@ -170,14 +170,14 @@ def sections(data: IniData) -> list[str]:
 
 def keys(data: IniData, section: str) -> list[str]:
 	"""
-	获取指定 section 的所有 key 名称
+	Get all key names in a section.
 
 	Args:
-		data: INI 数据
-		section: section 名称
+		data: INI data
+		section: Section name
 
 	Returns:
-		key 名称列表
+		List of key names
 
 	Example:
 		for key in ini.keys(data, "Server"):
@@ -188,17 +188,17 @@ def keys(data: IniData, section: str) -> list[str]:
 
 def merge(base: IniData, override: IniData) -> IniData:
 	"""
-	合并两个 INI 数据
+	Merge two INI datasets.
 
 	Args:
-		base: 基础数据
-		override: 覆盖数据
+		base: Base data
+		override: Overriding data
 
 	Returns:
-		合并后的数据
+		Merged data
 
 	Example:
-		# 合并用户配置到默认配置
+		# Merge user configuration over defaults
 		config = ini.merge(default_config, user_config)
 	"""
 	...

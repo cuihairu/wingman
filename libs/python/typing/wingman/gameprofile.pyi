@@ -1,34 +1,35 @@
 from __future__ import annotations
 
 def load(id: str) -> bool:
-	"""加载指定档案为当前档案。"""
+	"""Load the given profile as the active profile."""
 def save(id: str) -> bool:
-	"""保存当前状态到指定档案。"""
+	"""Save the current state to the given profile."""
 def get(id: str) -> tuple[str, str] | None:
-	"""查询档案，返回 (id, 名称)；不存在返回 None。"""
+	"""Look up a profile, returning (id, name); None if it does not exist."""
 def get_active() -> tuple[str, str] | None:
-	"""当前激活档案（camelCase 形式为 getActive）。"""
+	"""The currently active profile (camelCase form: getActive)."""
 def set_active(id: str) -> bool:
-	"""切换激活档案（camelCase 形式为 setActive）。"""
+	"""Switch the active profile (camelCase form: setActive)."""
 def list() -> list[str]:
-	"""全部档案 ID。"""
+	"""All profile IDs."""
 def find_by_window(title: str) -> tuple[str, str] | None:
-	"""按窗口标题匹配档案（camelCase 形式为 findByWindow）。"""
+	"""Match a profile by window title (camelCase form: findByWindow)."""
 def set_profiles_directory(dir: str) -> bool:
-	"""设置档案存储目录（camelCase 形式为 setProfilesDirectory）。"""
+	"""Set the profile storage directory (camelCase form: setProfilesDirectory)."""
 def get_profiles_directory() -> str:
-	"""档案存储目录（camelCase 形式为 getProfilesDirectory）。"""
+	"""The profile storage directory (camelCase form: getProfilesDirectory)."""
 def scan() -> bool:
-	"""扫描存储目录重建档案列表。"""
+	"""Scan the storage directory to rebuild the profile list."""
 def create_template(game_name: str) -> tuple[str, str] | None:
-	"""按游戏名创建档案模板（camelCase 形式为 createTemplate）。"""
+	"""Create a profile template from a game name (camelCase form: createTemplate)."""
 def export_json(id: str) -> str:
-	"""导出档案为 JSON 字符串（camelCase 形式为 exportJson）。"""
+	"""Export a profile as a JSON string (camelCase form: exportJson)."""
 def import_json(json: str, id: str | None = ...) -> bool:
-	"""从 JSON 导入档案，id 缺省沿用内容自带（camelCase 形式为 importJson）。"""
+	"""Import a profile from JSON; if id is omitted, the one embedded in the
+	content is used (camelCase form: importJson)."""
 def export_package(id: str, output_path: str) -> bool:
-	"""导出档案为分发包（camelCase 形式为 exportPackage）。"""
+	"""Export a profile as a distributable package (camelCase form: exportPackage)."""
 def import_package(package_path: str) -> bool:
-	"""导入分发包（camelCase 形式为 importPackage）。"""
+	"""Import a distributable package (camelCase form: importPackage)."""
 def delete(id: str) -> bool:
-	"""删除档案。"""
+	"""Delete a profile."""

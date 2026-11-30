@@ -2,13 +2,17 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-# 模块函数按引擎注册名（camelCase 原名）声明；引擎对每个注册名自动追加
-# snake_case 别名（camelToSnake），两种签名均可调用。
-# 统一系统事件源（进程/窗口两腿；文件变化由 wingman.filewatcher 提供）。
-# 回调从 SystemWatcher 后台轮询线程触发，需传 Python 函数（线程安全
-# callable；Lua callable 会被拒绝并以 id=0 返回）。命中事件同时以
-# "systemwatch.process"/"systemwatch.window" 进 wingman.event（source
-# "systemwatch"，亦从后台线程分发，event.on 订阅同受线程安全约束）。
+# Module functions are declared under their engine-registered names (original
+# camelCase); the engine automatically adds a snake_case alias (camelToSnake)
+# for each registered name, and both signatures are callable.
+# Unified system event source (process/window legs; file changes are provided
+# by wingman.filewatcher). Callbacks fire from the SystemWatcher background
+# polling thread and must be Python functions (thread-safe callables; Lua
+# callables are rejected and the registration returns id=0). Match events are
+# also published to wingman.event as "systemwatch.process"/
+# "systemwatch.window" (source "systemwatch"), likewise dispatched from the
+# background thread, so event.on subscriptions are subject to the same
+# thread-safety constraints.
 
 WatchCallback = Callable[[dict[str, Any]], Any]
 

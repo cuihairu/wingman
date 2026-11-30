@@ -4,12 +4,14 @@ from typing import Any, Callable
 
 WatchCallback = Callable[..., Any]
 
-# 模块函数按引擎注册名（camelCase 原名）声明；引擎对每个注册名自动追加
-# snake_case 别名（camelToSnake），两种签名均可调用。
+# Module functions are declared under their engine registration names
+# (original camelCase); the engine automatically appends a snake_case alias
+# (camelToSnake) for each registration name, so both signatures are callable.
 
-# 回调载荷：{"type": "added"|"removed"|"modified"|"renamed_old"|"renamed_new",
+# Callback payload: {"type": "added"|"removed"|"modified"|"renamed_old"|"renamed_new",
 #            "path": str, "oldPath": str, "timestamp": int}
-# 返回注册 ID（0 = 失败：回调非线程安全或原生后端注册失败）。
+# Returns a registration ID (0 = failure: non-thread-safe callback or a
+# failed native backend registration).
 def watch(path: str, callback: WatchCallback, recursive: bool = True) -> int: ...
 def unwatch(path: str) -> bool: ...
 def unwatchAll() -> None: ...

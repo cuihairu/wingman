@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from typing import TypedDict
 
-# 模块函数按引擎注册名（camelCase 原名）声明；引擎对每个注册名自动追加
-# snake_case 别名（camelToSnake），两种签名均可调用。
-# setFiles 接受变参：每个实参为路径字符串或路径列表（两种形态可混用）。
+# Module functions are declared under their engine-registered names (original
+# camelCase); the engine automatically adds a snake_case alias (camelToSnake)
+# for each registered name, and both signatures are callable. setFiles is
+# variadic: each argument is a path string or a list of paths (the two forms
+# may be mixed).
 
 
 class ClipboardImage(TypedDict):
-    """getImage() 返回的剪贴板图像（data 为图像字节串，无图像时返回 None）。"""
+    """Clipboard image returned by getImage() (data is the image byte string, or None when no image is present)."""
 
     data: str
     width: int

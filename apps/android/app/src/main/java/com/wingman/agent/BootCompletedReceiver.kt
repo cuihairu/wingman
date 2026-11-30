@@ -6,14 +6,16 @@ import android.content.Intent
 import android.util.Log
 
 /**
- * A3 开机自启（docs/android-agent-design.md §7）：
- * BOOT_COMPLETED（开机）与 MY_PACKAGE_REPLACED（覆盖安装后）按用户开关
- * （默认关、显式开启，[BootStartGate.DEFAULT_ENABLED] 单一来源）+ 已配置
- * 服务器地址放行启动前台服务。两者均在系统的后台 FGS 启动豁免名单内
- * （API 31+ 也可 startForegroundService）。
+ * A3 boot auto-start (docs/android-agent-design.md §7):
+ * BOOT_COMPLETED (device boot) and MY_PACKAGE_REPLACED (after an update install) start the
+ * foreground service when the user switch is on (off by default, explicitly enabled;
+ * [BootStartGate.DEFAULT_ENABLED] is the single source of truth) and a server address is
+ * configured. Both actions are on the system's background FGS start exemption list
+ * (startForegroundService is also allowed on API 31+).
  *
- * 显式启动（开机/更新 = 新的使用意愿）同时清零崩溃退避串。
- * Receiver 保持薄壳：放行判定在 [BootStartGate]（纯逻辑，单测直测）。
+ * An explicit start (boot/update = fresh user intent) also clears the crash backoff streak.
+ * The receiver stays thin: the gating decision lives in [BootStartGate] (pure logic, directly
+ * unit-testable).
  */
 class BootCompletedReceiver : BroadcastReceiver() {
 
@@ -38,7 +40,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
             context.startForegroundService(start)
             Log.i(TAG, "boot auto-start triggered")
         } catch (e: Exception) {
-            // 防御：豁免名单内理论上不会拒绝；真被拒时如实记录
+            // Defensive: the exemption list should never reject; log honestly if it does
             Log.w(TAG, "boot auto-start rejected", e)
         }
     }

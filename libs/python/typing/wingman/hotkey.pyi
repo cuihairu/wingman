@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-# 全局热键：回调从 HotkeyManager 后台轮询线程触发，需传 Python 函数
-# （线程安全 callable；Lua callable 会被拒绝并以 id=0 返回）。
+# Global hotkeys: callbacks fire from the HotkeyManager background polling
+# thread; pass Python functions (thread-safe callables; Lua callables are
+# rejected and return id=0).
 
 HotkeyCallback = Callable[[], Any]
 

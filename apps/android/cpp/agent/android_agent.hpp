@@ -1,17 +1,18 @@
 #pragma once
 
-// Android Agent 装配层（A1，docs/android-agent-design.md §5.2）。
+// Android Agent wiring layer (A1, docs/android-agent-design.md §5.2).
 //
-// 组合两块既有能力：
-//  - runtime::RemoteClient（复用桌面 runtime，重连/outbox/心跳/register 现成）
-//  - ScriptRunner（本目录，sol2 执行器）
+// Composes two existing capabilities:
+//  - runtime::RemoteClient (reuses the desktop runtime: reconnection/outbox/
+//    heartbeat/register are ready-made)
+//  - ScriptRunner (this directory, the sol2 executor)
 //
-// 职责：注册身份（agentId/hostname/platform/capabilities）、命令分发
-// （run_script/stop_script）、脚本日志回传（agent.event "script_output"，
-// 字段与桌面一致：scriptId/message/level，server 落 ExecutionLog 并转发
-// Dashboard，无需 Dashboard 改动）。
+// Responsibilities: register identity (agentId/hostname/platform/capabilities), command
+// dispatch (run_script/stop_script), and script log relay (agent.event "script_output"
+// with fields matching the desktop: scriptId/message/level; the server persists into
+// ExecutionLog and forwards to the Dashboard, requiring no Dashboard changes).
 //
-// 本层不触碰 JNI：jni_bridge.cpp 是唯一 JNIEnv 翻译层。
+// This layer never touches JNI: jni_bridge.cpp is the only JNIEnv translation layer.
 
 #include <memory>
 #include <mutex>
@@ -32,43 +33,46 @@ public:
     struct Config {
         std::string serverIp = "127.0.0.1";
         int serverPort = 8888;
-        std::string agentId;    // 空：RemoteClient 自动生成
-        std::string hostname;   // 空：取系统主机名
+        std::string agentId;    // empty: RemoteClient auto-generates
+        std::string hostname;   // empty: use the system hostname
         std::string platform = "android";
-        // 附加注册字段 JSON 对象字符串（可空），如 {"apiLevel":34,"abi":"arm64-v8a"}，
-        // 合并进 agent.register 的 capabilities 键
+        // Additional registration fields as a JSON object string (may be empty),
+        // e.g. {"apiLevel":34,"abi":"arm64-v8a"}, merged into the capabilities key
+        // of agent.register
         std::string capabilitiesJson;
-        // 注册鉴权 token（可空；server 侧 WINGMAN_AGENT_TOKENS 开启鉴权时必填，
-        // 见 docs/agent-token-auth-design.md §4.2）
+        // Registration auth token (may be empty; required when the server enables
+        // auth via WINGMAN_AGENT_TOKENS, see docs/agent-token-auth-design.md §4.2)
         std::string authToken;
-        // challenge-response 注册鉴权（A3-P2 §6.1；默认关 = P1 明文兼容）。
-        // 开启后注册携 challenge:true 且明文 token 绝不过网
+        // challenge-response registration auth (A3-P2 §6.1; off by default = P1 plaintext
+        // compatibility). When enabled, registration carries challenge:true and the
+        // plaintext token never goes over the wire
         bool useChallengeAuth = false;
-        // 模板图根目录（A2：wingman.vision.findImage 相对路径解析根；
-        // 经 configJson 由 jni_bridge 传入）
+        // Template image root directory (A2: resolution root for relative paths of
+        // wingman.vision.findImage; passed in via configJson from jni_bridge)
         std::string filesDir;
     };
 
-    // 构造/析构均出内联（.cpp 内 =default/定义）：assetDispatcher_ 是
-    // unique_ptr<RpcDispatcher>（头内仅前向声明），内联默认构造会在
-    // jni_bridge.cpp 等只有前向声明的 TU 实例化成员析构（sizeof 不完整
-    // 类型编译错，nightly Android arm64 2026-10-18 实证）
+    // Constructor/destructor are defined out-of-line (=default/defined in the .cpp):
+    // assetDispatcher_ is a unique_ptr<RpcDispatcher> (forward-declared only in this
+    // header); an inline default constructor would instantiate member destruction in
+    // TUs like jni_bridge.cpp that only see the forward declaration (compile error on
+    // sizeof of an incomplete type; confirmed by nightly Android arm64 on 2026-10-18)
     AndroidAgent();
     ~AndroidAgent();
 
     AndroidAgent(const AndroidAgent&) = delete;
     AndroidAgent& operator=(const AndroidAgent&) = delete;
 
-    // 启动（幂等：已在跑则返回 true）
+    // Start (idempotent: returns true if already running)
     bool start(const Config& config);
-    // 停止（先停脚本再停链路；幂等）
+    // Stop (stops scripts first, then the link; idempotent)
     void stop();
 
     bool isRunning() const;
     bool isConnected() const;
     bool isScriptRunning() const;
 
-    // 状态 JSON（供 JNI nativeStatus / Kotlin UI）：
+    // Status JSON (consumed by JNI nativeStatus / the Kotlin UI):
     // {"running":bool,"connected":bool,"script":{"running":bool,"executionId":str}}
     std::string statusJson() const;
 
@@ -82,11 +86,12 @@ private:
     std::unique_ptr<runtime::RemoteClient> client_;
     ScriptRunner runner_;
     Config config_;
-    // asset.sync 端侧落盘（A3）：远程通道经 RpcDispatcher 复用
-    // registerAssetHandlers（start 时按 filesDir/assets 装配）
+    // Device-side persistence for asset.sync (A3): the remote channel goes through
+    // RpcDispatcher reusing registerAssetHandlers (wired at start against filesDir/assets)
     std::unique_ptr<rpc::RpcDispatcher> assetDispatcher_;
     mutable std::mutex mutex_;
-    // 当前脚本回传用的 scriptId（onCommand 启动成功时设置；单脚本模型）
+    // scriptId used for the current script's output relay (set when onCommand starts a
+    // script successfully; single-script model)
     std::string activeScriptId_;
     std::uint64_t executionSeq_ = 0;
 };
