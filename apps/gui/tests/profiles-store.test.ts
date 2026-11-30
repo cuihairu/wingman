@@ -11,30 +11,30 @@ async function fresh(): Promise<ProfilesModule> {
 	return import('$lib/stores/profiles');
 }
 
-describe('profiles store（dev 模式，无 __TAURI_INVOKE__）', () => {
+describe('profiles store (dev mode, no __TAURI_INVOKE__)', () => {
 	beforeEach(() => {
 		delete (window as any)[INVOKE_KEY];
 	});
 
-	it('create 新建配置：补默认热键，首个配置自动激活，后续不改变激活项', async () => {
+	it('create adds a profile with default hotkeys, the first is auto-activated, later ones do not change the active item', async () => {
 		const { profiles } = await fresh();
-		const id1 = await profiles.create('配置 A');
+		const id1 = await profiles.create('配置 A'); // i18n-keep
 		expect(id1).toMatch(/^profile_\d+_[0-9a-z]+$/);
 		let list = get(profiles);
 		expect(list).toHaveLength(1);
 		expect(list[0]).toMatchObject({
-			name: '配置 A',
+			name: '配置 A', // i18n-keep
 			version: '1.0',
 			hotkeys: { start: ['F5'], stop: ['F6'], pause: ['F7'], emergencyStop: ['F12'] },
 		});
 		expect(get(profiles.activeId)).toBe(id1);
 
-		const id2 = await profiles.create('配置 B');
+		const id2 = await profiles.create('配置 B'); // i18n-keep
 		expect(get(profiles.activeId)).toBe(id1);
 		expect(id2).not.toBe(id1);
 	});
 
-	it('remove 删除配置；删除激活项时切换到剩余第一个', async () => {
+	it('remove deletes a profile; removing the active one switches to the first remaining', async () => {
 		const { profiles } = await fresh();
 		const id1 = await profiles.create('A');
 		const id2 = await profiles.create('B');
@@ -47,7 +47,7 @@ describe('profiles store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		expect(get(profiles.activeId)).toBe('');
 	});
 
-	it('remove 未激活项不影响激活状态', async () => {
+	it('removing an inactive profile does not affect the active state', async () => {
 		const { profiles } = await fresh();
 		const id1 = await profiles.create('A');
 		const id2 = await profiles.create('B');
@@ -55,7 +55,7 @@ describe('profiles store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		expect(get(profiles.activeId)).toBe(id1);
 	});
 
-	it('update 按 id 覆盖并补默认热键', async () => {
+	it('update overrides by id and fills default hotkeys', async () => {
 		const { profiles } = await fresh();
 		const id = await profiles.create('A');
 		await profiles.update({
@@ -76,7 +76,7 @@ describe('profiles store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		expect(item.hotkeys.start).toEqual(['F5']);
 	});
 
-	it('setActive 切换激活配置', async () => {
+	it('setActive switches the active profile', async () => {
 		const { profiles } = await fresh();
 		const id1 = await profiles.create('A');
 		const id2 = await profiles.create('B');
@@ -85,7 +85,7 @@ describe('profiles store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		expect(get(profiles.activeId)).toBe(id2);
 	});
 
-	it('exportToJson 序列化指定配置，未找到返回空串', async () => {
+	it('exportToJson serializes the target profile and returns an empty string when not found', async () => {
 		const { profiles } = await fresh();
 		const id = await profiles.create('A');
 		const json = await profiles.exportToJson(id);
@@ -93,10 +93,10 @@ describe('profiles store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		await expect(profiles.exportToJson('ghost')).resolves.toBe('');
 	});
 
-	it('importFromJson：新增、按 id 替换、非法 JSON 返回 false', async () => {
+	it('importFromJson: adds a new one, replaces by id, and returns false for invalid JSON', async () => {
 		const { profiles } = await fresh();
 		const ok = await profiles.importFromJson(JSON.stringify({
-			id: 'p1', name: '导入配置', version: '1.0', description: '',
+			id: 'p1', name: 'Imported Profile', version: '1.0', description: '',
 			window: { title: '', className: '', processName: '', exactMatch: false, fullscreen: false },
 			colors: [], images: [], triggers: [], scripts: [], settings: {},
 		}));
@@ -104,32 +104,32 @@ describe('profiles store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		expect(get(profiles)).toHaveLength(1);
 
 		const replaced = await profiles.importFromJson(JSON.stringify({
-			id: 'p1', name: '覆盖配置', version: '1.1', description: '',
+			id: 'p1', name: 'Overwritten Profile', version: '1.1', description: '',
 			window: { title: '', className: '', processName: '', exactMatch: false, fullscreen: false },
 			colors: [], images: [], triggers: [], scripts: [], settings: {},
 		}));
 		expect(replaced).toBe(true);
 		expect(get(profiles)).toHaveLength(1);
-		expect(get(profiles)[0].name).toBe('覆盖配置');
+		expect(get(profiles)[0].name).toBe('Overwritten Profile');
 
 		await expect(profiles.importFromJson('{bad json')).resolves.toBe(false);
 	});
 
-	it('loadDevData 填充两个示例配置并激活第一个', async () => {
+	it('loadDevData fills two sample profiles and activates the first', async () => {
 		const { profiles, activeProfile } = await fresh();
 		profiles.loadDevData();
 		expect(get(profiles).map(p => p.id)).toEqual(['default', 'game1']);
-		expect(get(activeProfile)?.name).toBe('默认配置');
+		expect(get(activeProfile)?.name).toBe('默认配置'); // i18n-keep
 	});
 
-	it('load/loadActive 在 dev 模式下为 no-op', async () => {
+	it('load/loadActive are no-ops in dev mode', async () => {
 		const { profiles } = await fresh();
 		await expect(profiles.load()).resolves.toBeUndefined();
 		await expect(profiles.loadActive()).resolves.toBeUndefined();
 		expect(get(profiles)).toHaveLength(0);
 	});
 
-	it('activeProfile derived：激活项存在返回配置，否则 null', async () => {
+	it('activeProfile derived: returns the active profile when present, otherwise null', async () => {
 		const { profiles, activeProfile } = await fresh();
 		expect(get(activeProfile)).toBeNull();
 		const id = await profiles.create('A');
@@ -139,7 +139,7 @@ describe('profiles store（dev 模式，无 __TAURI_INVOKE__）', () => {
 	});
 });
 
-describe('profiles store（invoke 模式）', () => {
+describe('profiles store (invoke mode)', () => {
 	let invokeMock: ReturnType<typeof vi.fn>;
 
 	beforeEach(async () => {
@@ -151,7 +151,7 @@ describe('profiles store（invoke 模式）', () => {
 		delete (window as any)[INVOKE_KEY];
 	});
 
-	it('load 拉取配置并补默认热键；失败静默', async () => {
+	it('load fetches profiles and fills default hotkeys; failures are silent', async () => {
 		const { profiles } = await fresh();
 		invokeMock.mockResolvedValueOnce([{ id: 'p1', name: 'P1' }]);
 		await profiles.load();
@@ -162,7 +162,7 @@ describe('profiles store（invoke 模式）', () => {
 		await expect(profiles.load()).resolves.toBeUndefined();
 	});
 
-	it('loadActive 读取激活配置 id；无 id / 失败保持现状', async () => {
+	it('loadActive reads the active profile id; keeps the current one on missing id or failure', async () => {
 		const { profiles } = await fresh();
 		invokeMock.mockResolvedValueOnce({ id: 'p9' });
 		await profiles.loadActive();
@@ -176,7 +176,7 @@ describe('profiles store（invoke 模式）', () => {
 		await expect(profiles.loadActive()).resolves.toBeUndefined();
 	});
 
-	it('setActive 调用后端成功才更新本地', async () => {
+	it('setActive updates local state only when the backend call succeeds', async () => {
 		const { profiles } = await fresh();
 		invokeMock.mockResolvedValueOnce(null);
 		await profiles.setActive('p1');
@@ -188,7 +188,7 @@ describe('profiles store（invoke 模式）', () => {
 		expect(get(profiles.activeId)).toBe('p1');
 	});
 
-	it('create 调用后端并重新 load；失败返回空串', async () => {
+	it('create calls the backend and reloads; returns an empty string on failure', async () => {
 		const { profiles } = await fresh();
 		invokeMock.mockImplementation(async (cmd: string) => {
 			if (cmd === 'create_profile') return 'new-id';
@@ -203,7 +203,7 @@ describe('profiles store（invoke 模式）', () => {
 		await expect(profiles.create('X')).resolves.toBe('');
 	});
 
-	it('remove/update 调用后端并刷新；失败静默', async () => {
+	it('remove/update call the backend and refresh; failures are silent', async () => {
 		const { profiles } = await fresh();
 		invokeMock.mockImplementation(async (cmd: string) => {
 			if (cmd === 'get_profiles') return [{ id: 'p1', name: 'P1' }];
@@ -212,7 +212,7 @@ describe('profiles store（invoke 模式）', () => {
 		await profiles.load();
 		await profiles.remove('p1');
 		expect(invokeMock).toHaveBeenCalledWith('delete_profile', { id: 'p1' });
-		expect(get(profiles)).toHaveLength(1); // mock 未真正删除
+		expect(get(profiles)).toHaveLength(1); // the mock does not really delete
 
 		const profile = get(profiles)[0];
 		await profiles.update({ ...profile, name: 'P1x' } as GameProfile);
@@ -222,7 +222,7 @@ describe('profiles store（invoke 模式）', () => {
 		await expect(profiles.remove('p1')).resolves.toBeUndefined();
 	});
 
-	it('exportToJson 走后端；失败返回空串', async () => {
+	it('exportToJson goes through the backend; returns an empty string on failure', async () => {
 		const { profiles } = await fresh();
 		invokeMock.mockResolvedValueOnce('{"id":"p1"}');
 		await expect(profiles.exportToJson('p1')).resolves.toBe('{"id":"p1"}');
@@ -232,7 +232,7 @@ describe('profiles store（invoke 模式）', () => {
 		await expect(profiles.exportToJson('p1')).resolves.toBe('');
 	});
 
-	it('importFromJson 走后端并刷新；失败返回 false', async () => {
+	it('importFromJson goes through the backend and refreshes; returns false on failure', async () => {
 		const { profiles } = await fresh();
 		invokeMock.mockImplementation(async (cmd: string) => {
 			if (cmd === 'import_profile_json') return null;

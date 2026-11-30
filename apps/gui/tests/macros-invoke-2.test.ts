@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
- * 宏页第二组（invoke 模式）：回放中的重复回放守卫、清空会话与刷新状态。
- * 录制/回放/保存/载入主链路见 macros-invoke.test.ts。
+ * Macros page group 2 (invoke mode): replay-guard while a replay is in flight, clear session and refresh status.
+ * See macros-invoke.test.ts for the record/replay/save/load main paths.
  */
 
 let rtl: typeof import('@testing-library/svelte');
@@ -44,8 +44,8 @@ afterEach(() => {
 	delete (window as any).__TAURI_INVOKE__;
 });
 
-describe('宏页（invoke 模式）第二组', () => {
-	it('回放进行中再次点击回放被守卫拦截，完成后复位', async () => {
+describe('Macros page (invoke mode) group 2', () => {
+	it('a replay click while playing is blocked by the guard; state resets after completion', async () => {
 		let release!: (v: unknown) => void;
 		const gate = new Promise(r => { release = r; });
 		let plays = 0;
@@ -59,23 +59,23 @@ describe('宏页（invoke 模式）第二组', () => {
 		});
 
 		render(pageMod.default);
-		const playBtn = screen.getByRole('button', { name: '开始回放' });
+		const playBtn = screen.getByRole('button', { name: '开始回放' }); // i18n-keep
 		await fireEvent.click(playBtn);
-		// playing=true：按钮禁用且文案切换为「回放中」
+		// playing=true: button disabled and label switched to "playing"
 		await waitFor(() => {
-			expect(screen.getByRole('button', { name: '回放中' })).toBeDisabled();
+			expect(screen.getByRole('button', { name: '回放中' })).toBeDisabled(); // i18n-keep
 		});
-		await fireEvent.click(screen.getByRole('button', { name: '回放中' }));
+		await fireEvent.click(screen.getByRole('button', { name: '回放中' })); // i18n-keep
 		expect(plays).toBe(1);
 
 		release({});
 		await waitFor(() => {
-			expect(screen.getByRole('button', { name: '开始回放' })).toBeInTheDocument();
-			expect(screen.getByText('空闲')).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: '开始回放' })).toBeInTheDocument(); // i18n-keep
+			expect(screen.getByText('空闲')).toBeInTheDocument(); // i18n-keep
 		});
 	});
 
-	it('事件数非零时清空会话并复位计数', async () => {
+	it('clear session resets the count when the event count is non-zero', async () => {
 		let cleared = false;
 		const { macros, render, screen, fireEvent, waitFor, get, logs } = await fresh((cmd) => {
 			if (cmd === 'macro_status') return { recording: false, eventCount: cleared ? 0 : 5 };
@@ -87,22 +87,22 @@ describe('宏页（invoke 模式）第二组', () => {
 		});
 
 		render(pageMod.default);
-		// 等挂载时的 macro_status 刷新（eventCount=5）解除禁用
+		// wait for the mount-time macro_status refresh (eventCount=5) to lift the disabled state
 		await waitFor(() => {
 			expect(get(macros).eventCount).toBe(5);
 		});
-		const clearBtn = screen.getByRole('button', { name: '清空会话' });
+		const clearBtn = screen.getByRole('button', { name: '清空会话' }); // i18n-keep
 		expect(clearBtn).not.toBeDisabled();
 		await fireEvent.click(clearBtn);
 		await waitFor(() => {
-			expect(get(logs).some(e => e.type === 'info' && e.message === '已清空录制')).toBe(true);
+			expect(get(logs).some(e => e.type === 'info' && e.message === '已清空录制')).toBe(true); // i18n-keep
 		});
 		await waitFor(() => {
 			expect(get(macros).eventCount).toBe(0);
 		});
 	});
 
-	it('刷新状态按钮重新拉取宏状态', async () => {
+	it('refresh status button re-fetches the macro status', async () => {
 		let count = 3;
 		const { macros, render, screen, fireEvent, waitFor, get } = await fresh((cmd) => {
 			if (cmd === 'macro_status') return { recording: false, eventCount: count };
@@ -115,7 +115,7 @@ describe('宏页（invoke 模式）第二组', () => {
 		});
 
 		count = 8;
-		await fireEvent.click(screen.getByRole('button', { name: '刷新状态' }));
+		await fireEvent.click(screen.getByRole('button', { name: '刷新状态' })); // i18n-keep
 		await waitFor(() => {
 			expect(get(macros).eventCount).toBe(8);
 		});

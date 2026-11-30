@@ -1,13 +1,15 @@
 #include "agent_loopback_test_common.hpp"
 
-// ========== Agent 装配回环（POSIX：本地 IPC + agentcore 协议） ==========
+// ========== Agent wiring loopback (POSIX: local IPC + agentcore protocol) ==========
 
 #ifndef _WIN32
 
 namespace {
 
-// Agent 装配的 LocalIpcServer 走默认端点（XDG_RUNTIME_DIR/wingman.sock）；
-// 用例把 XDG/TMPDIR 重定向到私有目录后用极简客户端直连，驱动 GUI 请求全链
+// The LocalIpcServer assembled by the Agent uses the default endpoint
+// (XDG_RUNTIME_DIR/wingman.sock); each case redirects XDG/TMPDIR to a private
+// directory, connects directly with a minimal client, and drives the full GUI
+// request chain
 class LoopbackIpcClient {
 public:
     explicit LoopbackIpcClient(const std::string& endpoint) : endpoint_(endpoint) {
@@ -76,12 +78,13 @@ private:
 class AgentLoopbackTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        wingman::lua::registerLuaEngine(); // 幂等：脚本用例需要真实 Lua 引擎
+        wingman::lua::registerLuaEngine(); // idempotent: script cases need a real Lua engine
         EventBuffer::instance().setRemoteSink(nullptr);
         EventBuffer::instance().clear();
 
-        // XDG/TMPDIR 重定向：Agent::start() 空端点 → IpcFactory::getDefaultEndpoint()
-        // 读环境变量 → 每用例私有目录，socket 不撞不残留
+        // XDG/TMPDIR redirection: Agent::start() with an empty endpoint ->
+        // IpcFactory::getDefaultEndpoint() reads the env vars -> per-case private
+        // directory, so sockets neither collide nor leak
         for (const char* name : {"XDG_RUNTIME_DIR", "TMPDIR"}) {
             const char* old = std::getenv(name);
             hadEnv_[name] = old != nullptr;
@@ -90,7 +93,8 @@ protected:
         runtimeDir_ = tempPath("xdg");
         std::filesystem::create_directories(runtimeDir_);
         setenv("XDG_RUNTIME_DIR", runtimeDir_.c_str(), 1);
-        // macOS 分支直接拼 TMPDIR + "wingman.sock"，惯例要求尾斜杠
+        // The macOS branch concatenates TMPDIR + "wingman.sock" directly; the
+        // convention requires a trailing slash
         setenv("TMPDIR", (runtimeDir_.string() + "/").c_str(), 1);
 
         port_ = findFreePort();
@@ -127,7 +131,8 @@ protected:
         std::filesystem::remove_all(runtimeDir_, ec);
     }
 
-    // 能力组合 + 回环 server 地址；remote=false 时不下发不可达端口干扰断言
+    // Capability combination + loopback server address; with remote=false the
+    // unreachable port is not configured, avoiding interference with assertions
     AgentConfig loopConfig(bool remote, bool standalone, bool ipc) {
         AgentConfig config;
         config.enableRemote = remote;
@@ -142,8 +147,10 @@ protected:
         return config;
     }
 
-    // 初始化 + 启动；remote 用例再走注册握手（server 收到 agent.register
-    // 即回注册确认），local-only 用例只验证装配与 IPC 面
+    // Initialize + start; remote cases additionally run the registration
+    // handshake (the server replies with a registration ack as soon as it
+    // receives agent.register), while local-only cases only verify wiring and
+    // the IPC surface
     bool startAgent(const AgentConfig& config, bool expectRegister) {
         agent_ = std::make_unique<Agent>();
         if (!agent_->initialize(config)) return false;
@@ -184,7 +191,8 @@ protected:
         return false;
     }
 
-    // 对所有未确认的 agent.register 补发注册确认（重建客户端后再次握手同理）
+    // Re-send registration acks for every unacked agent.register (same applies
+    // when the handshake repeats after a client rebuild)
     void ackAllRegisters() {
         std::vector<MessagePtr> pending;
         {
@@ -210,10 +218,12 @@ protected:
         }
     }
 
-    // Agent 装配的 LocalIpcServer 固定落在重定向后的默认端点
+    // The Agent-assembled LocalIpcServer always lands on the redirected default
+    // endpoint
     std::string ipcEndpoint() const { return (runtimeDir_ / "wingman.sock").string(); }
 
-    // 向已注册会话下发远程命令并等待同序号 Response，返回响应 body JSON
+    // Send a remote command to the registered session and wait for the Response
+    // with the same sequence number; returns the response body JSON
     json sendCommand(const std::string& type, const json& fields = json::object(),
                      std::chrono::milliseconds timeout = 5000ms) {
         json body = {{"type", type}};
@@ -243,10 +253,11 @@ protected:
             }
             std::this_thread::sleep_for(10ms);
         }
-        return json(); // 超时
+        return json(); // timed out
     }
 
-    // 经本地 IPC 发起 GUI 请求，返回响应信封 {type,id,data}
+    // Issue a GUI request over local IPC, returning the response envelope
+    // {type,id,data}
     std::optional<json> ipc(const std::string& method,
                             const json& params = json::object()) {
         const uint64_t id = ipcClient_->call(method, params.dump());
@@ -278,7 +289,7 @@ protected:
     std::map<std::string, bool> hadEnv_;
 };
 
-// ----- Agent::start() 装配的本地 IPC 面（GUI 全链） -----
+// ----- Local IPC surface assembled by Agent::start() (full GUI chain) -----
 
 TEST_F(AgentLoopbackTest, LocalIpcServesVersionThroughAgentWiring) {
     ASSERT_TRUE(startAgent(loopConfig(false, true, true), false));
@@ -294,8 +305,8 @@ TEST_F(AgentLoopbackTest, LocalIpcServesVersionThroughAgentWiring) {
 }
 
 TEST_F(AgentLoopbackTest, GetStatusProvidersReflectLocalOnlyAgent) {
-    // LocalIpc-only agent：start() 注入的 providers 应如实反映「远程禁用、
-    // IPC 客户端在线、遗留模式 Unknown」
+    // LocalIpc-only agent: the providers injected by start() should faithfully
+    // report "remote disabled, IPC client online, legacy mode Unknown"
     ASSERT_TRUE(startAgent(loopConfig(false, true, true), false));
     ipcClient_ = std::make_unique<LoopbackIpcClient>(ipcEndpoint());
     ASSERT_TRUE(ipcClient_->connect());
@@ -305,7 +316,7 @@ TEST_F(AgentLoopbackTest, GetStatusProvidersReflectLocalOnlyAgent) {
     const auto& data = response->at("data");
     ASSERT_TRUE(data.at("success").get<bool>());
     const auto& result = data.at("result");
-    // 配置含 StandaloneScript + LocalIpc（无远程）→ 派生 Standalone
+    // Config has StandaloneScript + LocalIpc (no remote) -> derived Standalone
     EXPECT_EQ(result.at("mode").get<int>(),
         static_cast<int>(RunMode::Standalone));
     EXPECT_FALSE(result.at("remoteConnected").get<bool>());
@@ -332,20 +343,21 @@ TEST_F(AgentLoopbackTest, ConfigGetRemoteMirrorsAgentConfig) {
 }
 
 TEST_F(AgentLoopbackTest, ConfigSetRemoteValidationMatrixAndNoRemoteApply) {
-    // 校验在 start() 注入的 lambda 内完成，先于 applyRemoteConfig：
-    // 非法输入逐项拒绝且配置不被改动；合法输入落到「远程出站未启用」
+    // Validation happens inside the lambda injected by start(), before
+    // applyRemoteConfig: each invalid input is rejected in turn and the config is
+    // left untouched; valid input falls into "remote outbound not enabled"
     ASSERT_TRUE(startAgent(loopConfig(false, true, true), false));
     ipcClient_ = std::make_unique<LoopbackIpcClient>(ipcEndpoint());
     ASSERT_TRUE(ipcClient_->connect());
 
     const std::vector<std::pair<json, std::string>> invalid{
-        {json{{"serverIp", 123}}, "serverIp 必须为非空字符串"},
-        {json{{"serverIp", ""}}, "serverIp 必须为非空字符串"},
-        {json{{"serverPort", "9527"}}, "serverPort 必须为整数"},
-        {json{{"serverPort", 0}}, "serverPort 超出范围 (1-65535)"},
-        {json{{"serverPort", 70000}}, "serverPort 超出范围 (1-65535)"},
-        {json{{"registerToken", 5}}, "registerToken 必须为字符串"},
-        {json{{"registerToken", std::string(257, 'x')}}, "registerToken 过长（上限 256 字符）"},
+        {json{{"serverIp", 123}}, "serverIp 必须为非空字符串"},  // i18n-keep: exact error string from agent.cpp
+        {json{{"serverIp", ""}}, "serverIp 必须为非空字符串"},  // i18n-keep: exact error string from agent.cpp
+        {json{{"serverPort", "9527"}}, "serverPort 必须为整数"},  // i18n-keep: exact error string from agent.cpp
+        {json{{"serverPort", 0}}, "serverPort 超出范围 (1-65535)"},  // i18n-keep: exact error string from agent.cpp
+        {json{{"serverPort", 70000}}, "serverPort 超出范围 (1-65535)"},  // i18n-keep: exact error string from agent.cpp
+        {json{{"registerToken", 5}}, "registerToken 必须为字符串"},  // i18n-keep: exact error string from agent.cpp
+        {json{{"registerToken", std::string(257, 'x')}}, "registerToken 过长（上限 256 字符）"},  // i18n-keep: exact error string from agent.cpp
     };
     for (const auto& [params, expected] : invalid) {
         const auto response = ipc("config.setRemote", params);
@@ -354,15 +366,16 @@ TEST_F(AgentLoopbackTest, ConfigSetRemoteValidationMatrixAndNoRemoteApply) {
         EXPECT_EQ(response->at("data").at("error").get<std::string>(), expected);
     }
 
-    // 校验通过但 agent 无远程出站能力：apply 层拒绝
+    // Validation passes but the agent has no remote-outbound capability: rejected
+    // at the apply layer
     const auto valid = ipc("config.setRemote",
         json{{"serverIp", "10.1.1.1"}, {"serverPort", 4950}});
     ASSERT_TRUE(valid.has_value());
     EXPECT_FALSE(valid->at("data").at("success").get<bool>());
     EXPECT_EQ(valid->at("data").at("error").get<std::string>(),
-        "远程出站未启用，无法应用远程配置");
+        "远程出站未启用，无法应用远程配置");  // i18n-keep: exact error string from agent.cpp
 
-    // 拒绝路径不触碰配置
+    // The rejection path does not touch the config
     const auto after = ipc("config.getRemote");
     ASSERT_TRUE(after.has_value());
     EXPECT_EQ(after->at("data").at("result").at("serverIp").get<std::string>(),
@@ -370,8 +383,9 @@ TEST_F(AgentLoopbackTest, ConfigSetRemoteValidationMatrixAndNoRemoteApply) {
 }
 
 TEST_F(AgentLoopbackTest, ConfigSetRemoteAppliesAndPersists) {
-    // 真实链路：GUI config.setRemote → start() 注入的校验/apply lambda →
-    // Agent::applyRemoteConfig 热重建客户端 → 写回配置文件
+    // Real chain: GUI config.setRemote -> validation/apply lambda injected by
+    // start() -> Agent::applyRemoteConfig hot-rebuilds the client -> writes back
+    // to the config file
     const auto path = fs::path(tempPath("setremote"));
     AgentConfig seed = loopConfig(true, true, true);
     ASSERT_TRUE(seed.saveToFile(path.string()));
@@ -386,9 +400,11 @@ TEST_F(AgentLoopbackTest, ConfigSetRemoteAppliesAndPersists) {
     ipcClient_ = std::make_unique<LoopbackIpcClient>(ipcEndpoint());
     ASSERT_TRUE(ipcClient_->connect());
 
-    // 新地址指向回环 fixture server（127.0.0.1:port_）：重建后可即时重连。
-    // 注意不可用不可路由 IP（如 10.x 假地址）：同步 connect 的 SYN 重试会
-    // 长时间阻塞 applyRemoteConfig，进而拖垮 IPC 响应时序（已实测）
+    // The new address points at the loopback fixture server (127.0.0.1:port_):
+    // reconnect succeeds immediately after the rebuild. Beware unusable
+    // unroutable IPs (e.g. fake 10.x addresses): the synchronous connect's SYN
+    // retries block applyRemoteConfig for a long time and then wreck the IPC
+    // response timing (observed in practice)
     const auto response = ipc("config.setRemote",
         json{{"serverIp", "127.0.0.1"}, {"serverPort", port_},
              {"registerToken", "tok-9"}});
@@ -399,7 +415,7 @@ TEST_F(AgentLoopbackTest, ConfigSetRemoteAppliesAndPersists) {
     EXPECT_EQ(data.at("result").at("serverPort").get<int>(), port_);
     EXPECT_EQ(data.at("result").at("registerToken").get<std::string>(), "tok-9");
 
-    // 内存生效 + 落盘持久化（runtime 重启后保持）
+    // Takes effect in memory + persisted to disk (survives a runtime restart)
     EXPECT_EQ(agent_->getConfig().remoteClient.serverPort, port_);
     const auto reloaded = AgentConfig::loadFromFile(path.string());
     EXPECT_EQ(reloaded.remoteClient.serverIp, "127.0.0.1");
@@ -407,9 +423,10 @@ TEST_F(AgentLoopbackTest, ConfigSetRemoteAppliesAndPersists) {
     EXPECT_EQ(reloaded.remoteClient.registerToken, "tok-9");
 }
 
-// agent.register 应携带设备能力词汇（ADR: Capability System）：platform=desktop +
-// capabilities 列表（与 server 侧 KnownCapabilities 对齐、只报真实实现的能力）；
-// 不虚报 input.touch/screen.stream（桌面不提供）。
+// agent.register should carry the device capability vocabulary (ADR: Capability
+// System): platform=desktop + a capabilities list (aligned with the server side's
+// KnownCapabilities, reporting only genuinely implemented capabilities); it must
+// not over-report input.touch/screen.stream (not provided on desktop).
 TEST_F(AgentLoopbackTest, RegisterReportsDesktopCapabilityVocabulary) {
     const auto path = fs::path(tempPath("caps"));
     AgentConfig seed = loopConfig(true, true, true);
@@ -420,7 +437,8 @@ TEST_F(AgentLoopbackTest, RegisterReportsDesktopCapabilityVocabulary) {
     ASSERT_TRUE(agent_->start());
     ASSERT_TRUE(waitForServerBodyType("agent.register", 1));
 
-    // 取最后一个 agent.register body 断言（重连场景会多次注册，取最新）
+    // Assert on the last agent.register body (reconnect scenarios register
+    // multiple times; take the newest)
     json registerBody;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -446,10 +464,11 @@ TEST_F(AgentLoopbackTest, RegisterReportsDesktopCapabilityVocabulary) {
         EXPECT_TRUE(std::find(caps.begin(), caps.end(), expect) != caps.end())
             << "missing capability: " << expect;
     }
-    // 不谎报：桌面无触摸/流式能力
+    // No over-reporting: desktop has no touch/streaming capability
     EXPECT_TRUE(std::find(caps.begin(), caps.end(), "input.touch") == caps.end());
     EXPECT_TRUE(std::find(caps.begin(), caps.end(), "screen.stream") == caps.end());
-    // ml.onnx 声明与否与本二进制编译开关一致（默认 OFF 走 ml_stub）
+    // Whether ml.onnx is declared matches this binary's build switch (default OFF
+    // uses ml_stub)
 #ifdef WINGMAN_ENABLE_ML
     EXPECT_TRUE(std::find(caps.begin(), caps.end(), "ml.onnx") != caps.end());
 #else
@@ -461,15 +480,16 @@ TEST_F(AgentLoopbackTest, ConfigSetRemoteWithUnwritableConfigPathReportsPartialA
     const auto dir = fs::path(tempPath("dir3"));
     const auto path = dir / "nested" / "config.toml";
     agent_ = std::make_unique<Agent>();
-    // 配置路径不可写：initialize 落默认配置（远程指向默认 8888 端口），
-    // 先经 applyRemoteConfig 把远程改指回环 server（同样吃到写回失败腿），
-    // start 后远程可连，再走 IPC config.setRemote 全链
+    // Unwritable config path: initialize lands the default config (remote pointing
+    // at the default port 8888); applyRemoteConfig first re-points the remote at
+    // the loopback server (hitting the same write-back failure leg), after start()
+    // the remote is connectable, then the full IPC config.setRemote chain runs
     ASSERT_TRUE(agent_->initialize(path.string()));
     AgentConfig redirect;
     redirect.remoteClient.serverIp = "127.0.0.1";
     redirect.remoteClient.serverPort = port_;
     EXPECT_EQ(agent_->applyRemoteConfig(redirect.remoteClient),
-        "配置已应用（本次运行生效），但写入配置文件失败");
+        "配置已应用（本次运行生效），但写入配置文件失败");  // i18n-keep: exact error string from agent.cpp
 
     ASSERT_TRUE(agent_->start());
     ASSERT_TRUE(waitForServerBodyType("agent.register", 1));
@@ -484,16 +504,18 @@ TEST_F(AgentLoopbackTest, ConfigSetRemoteWithUnwritableConfigPathReportsPartialA
              {"registerToken", "tok-part"}});
     ASSERT_TRUE(response.has_value());
     const auto& data = response->at("data");
-    // 新客户端对可达 server 重连成功，但配置文件写回失败 → 部分成功错误串
+    // The new client reconnects to the reachable server successfully, but the
+    // config-file write-back fails -> the partial-success error string
     EXPECT_FALSE(data.at("success").get<bool>()) << data.dump();
     EXPECT_EQ(data.at("error").get<std::string>(),
-        "配置已应用（本次运行生效），但写入配置文件失败");
+        "配置已应用（本次运行生效），但写入配置文件失败");  // i18n-keep: exact error string from agent.cpp
     EXPECT_EQ(agent_->getConfig().remoteClient.registerToken, "tok-part");
 }
 
 TEST_F(AgentLoopbackTest, EventBufferForwardsSelectedEventsToServer) {
-    // EventBuffer → 远程 sink 过滤转发：trigger.fired/script.state_changed/
-    // script.output 三类上线（agent.event），log.line 留本地
+    // EventBuffer -> remote sink filtered forwarding: the three types
+    // trigger.fired/script.state_changed/script.output go out (agent.event),
+    // log.line stays local
     ASSERT_TRUE(startAgent(loopConfig(true, true, false), true));
 
     EventBuffer::instance().push("trigger.fired", json{{"id", 7}});
@@ -526,9 +548,11 @@ TEST_F(AgentLoopbackTest, EventBufferForwardsSelectedEventsToServer) {
 }
 
 TEST_F(AgentLoopbackTest, ShutdownClearsRemoteEventSink) {
-    // 缺陷回归钉：shutdown 必须摘除 EventBuffer 远程 sink（lambda 捕获 this）。
-    // 回归场景：Agent 析构后进程级单例仍持悬空回调，后续 push 即 UB。
-    // 断言：shutdown 后 push 不崩溃也不产生 agent.event。
+    // Defect regression pin: shutdown must detach the EventBuffer remote sink
+    // (the lambda captures `this`). Regression scenario: after the Agent is
+    // destroyed the process-level singleton still holds a dangling callback and
+    // any later push is UB. Assertion: a push after shutdown neither crashes nor
+    // produces an agent.event.
     ASSERT_TRUE(startAgent(loopConfig(true, true, false), true));
     agent_->shutdown();
     agent_.reset();
@@ -548,14 +572,15 @@ TEST_F(AgentLoopbackTest, ShutdownClearsRemoteEventSink) {
     EXPECT_EQ(events, 0u);
 }
 
-// ----- 远程命令面（Go server → agent 经 agentcore 协议） -----
+// ----- Remote command surface (Go server -> agent over agentcore protocol) -----
 
 TEST_F(AgentLoopbackTest, GetStatusReportsScriptsAndLinkState) {
     ASSERT_TRUE(startAgent(loopConfig(true, true, false), true));
 
-    // 预置一个已加载（未启动）脚本：get_status 应列出。真实契约：加载后
-    // 状态异步落定为 stopped（loaded 只是过渡态，首次查询可能仍见 loaded），
-    // 轮询到落定值再钉信封字段
+    // Preseed a loaded (not started) script: get_status should list it. Real
+    // contract: after loading, the state asynchronously settles to stopped
+    // (loaded is only a transient state, so the first query may still see
+    // loaded); poll until the settled value, then pin the envelope fields
     const auto scriptPath = writeScriptFile("loaded.lua", "return 1\n");
     const auto scriptId = agent_->getStandaloneMode()->loadScript(scriptPath);
     ASSERT_FALSE(scriptId.empty());
@@ -587,8 +612,9 @@ TEST_F(AgentLoopbackTest, GetStatusReportsScriptsAndLinkState) {
 }
 
 TEST_F(AgentLoopbackTest, GetStatusReportsErroredScript) {
-    // 语法错误的脚本：startScript 同步编译失败 → run_script 直接错误信封
-    //（failed to start script），脚本列在 get_status 中状态为 error
+    // Syntactically invalid script: startScript fails compilation synchronously
+    // -> run_script returns an error envelope directly ("failed to start script"),
+    // and the script is listed in get_status with state error
     ASSERT_TRUE(startAgent(loopConfig(true, true, false), true));
     const auto badPath = writeScriptFile("bad.lua", "this is not lua )(\n");
 
@@ -618,7 +644,8 @@ TEST_F(AgentLoopbackTest, ListWindowsReturnsArrayEnvelope) {
     ASSERT_TRUE(body.is_object()) << "timed out waiting for list_windows response";
     ASSERT_TRUE(body.at("success").get<bool>()) << body.dump();
     ASSERT_TRUE(body.at("data").is_array());
-    // 窗口数量随桌面环境不同；逐元素钉信封契约
+    // Window counts vary by desktop environment; pin the envelope contract
+    // element by element
     for (const auto& window : body.at("data")) {
         EXPECT_TRUE(window.contains("handle"));
         EXPECT_TRUE(window.contains("title"));
@@ -627,8 +654,8 @@ TEST_F(AgentLoopbackTest, ListWindowsReturnsArrayEnvelope) {
 }
 
 TEST_F(AgentLoopbackTest, RemoteOnlyAgentCommandLegs) {
-    // 无 StandaloneMode 的 agent：run_script / stop_script 两条「不可用」腿
-    // + get_status 空 scripts
+    // Agent with no StandaloneMode: the two "unavailable" legs for run_script /
+    // stop_script, plus get_status with empty scripts
     ASSERT_TRUE(startAgent(loopConfig(true, false, false), true));
 
     auto body = sendCommand("run_script", json{{"path", "/tmp/whatever.lua"}});
@@ -651,25 +678,25 @@ TEST_F(AgentLoopbackTest, RemoteOnlyAgentCommandLegs) {
 TEST_F(AgentLoopbackTest, RunScriptParameterLegs) {
     ASSERT_TRUE(startAgent(loopConfig(true, true, false), true));
 
-    // 缺 path 参数
+    // Missing path parameter
     auto body = sendCommand("run_script");
     ASSERT_TRUE(body.is_object()) << "timed out";
     EXPECT_FALSE(body.at("success").get<bool>());
     EXPECT_EQ(body.at("error"), "missing path parameter");
 
-    // 空 path 同样拒绝
+    // An empty path is rejected too
     body = sendCommand("run_script", json{{"path", ""}});
     ASSERT_TRUE(body.is_object()) << "timed out";
     EXPECT_EQ(body.at("error"), "missing path parameter");
 
-    // 不存在的文件：加载失败
+    // Non-existent file: load fails
     const auto missing = (fs::path(tempPath("missing")) += ".lua").string();
     body = sendCommand("run_script", json{{"path", missing}});
     ASSERT_TRUE(body.is_object()) << "timed out";
     EXPECT_FALSE(body.at("success").get<bool>());
     EXPECT_EQ(body.at("error"), "failed to load script: " + missing);
 
-    // 正常文件：受理并启动
+    // Valid file: accepted and started
     const auto good = writeScriptFile("good.lua", "return 42\n");
     body = sendCommand("run_script", json{{"path", good}});
     ASSERT_TRUE(body.is_object()) << "timed out";
@@ -680,13 +707,14 @@ TEST_F(AgentLoopbackTest, RunScriptParameterLegs) {
 TEST_F(AgentLoopbackTest, StopScriptErrorLegs) {
     ASSERT_TRUE(startAgent(loopConfig(true, true, false), true));
 
-    // 缺 script_id
+    // Missing script_id
     auto body = sendCommand("stop_script");
     ASSERT_TRUE(body.is_object()) << "timed out";
     EXPECT_FALSE(body.at("success").get<bool>());
     EXPECT_EQ(body.at("error"), "missing script_id parameter");
 
-    // 未知 id（脚本存在但从未运行 → 协作停止返回失败，错误腿确定性）
+    // Unknown id (script exists but was never run -> cooperative stop returns
+    // failure, so this error leg is deterministic)
     const auto scriptPath = writeScriptFile("idle.lua", "return 9\n");
     const auto scriptId = agent_->getStandaloneMode()->loadScript(scriptPath);
     ASSERT_FALSE(scriptId.empty());
@@ -710,19 +738,21 @@ TEST_F(AgentLoopbackTest, UnknownRemoteCommandFails) {
 }
 
 TEST_F(AgentLoopbackTest, TriggerCommandsReuseRpcDispatcher) {
-    // Dispatcher Reuse：远程 trigger.* 与本地 IPC 共用 handler。
-    // CommandData 字符串值按 JSON 解析（config 对象串 → 对象参数），
-    // 非 JSON 值原样透传（普通字符串名），handler 错误信封回传远端。
+    // Dispatcher reuse: remote trigger.* and local IPC share the handler.
+    // CommandData string values are parsed as JSON (a config object string ->
+    // object parameters), non-JSON values are passed through verbatim (plain
+    // string names), and handler error envelopes are relayed back remotely.
     ASSERT_TRUE(startAgent(loopConfig(true, true, false), true));
 
-    // config 以 JSON 字符串下发 → dispatchViaRpcDispatcher 解析回对象
+    // config is sent as a JSON string -> dispatchViaRpcDispatcher parses it
+    // back into an object
     auto body = sendCommand("trigger.add",
         json{{"config", R"({"name":"from-json","interval":250})"}});
     ASSERT_TRUE(body.is_object()) << "timed out";
     ASSERT_TRUE(body.at("success").get<bool>()) << body.dump();
     ASSERT_TRUE(body.at("data").contains("id"));
 
-    // 非 JSON 值回退为字符串参数
+    // Non-JSON value falls back to a string parameter
     body = sendCommand("trigger.add", json{{"name", "plain-name"}});
     ASSERT_TRUE(body.is_object()) << "timed out";
     ASSERT_TRUE(body.at("success").get<bool>()) << body.dump();
@@ -739,11 +769,13 @@ TEST_F(AgentLoopbackTest, TriggerCommandsReuseRpcDispatcher) {
     EXPECT_NE(std::find(names.begin(), names.end(), "from-json"), names.end());
     EXPECT_NE(std::find(names.begin(), names.end(), "plain-name"), names.end());
 
-    // handler 错误信封 → success=false + error 原样回传（71-73 分支）。
-    // 不带 id 字段：CommandData 缺 id → handler 落默认 "0" → 不存在的触发器
-    //（带数字串 id 会被 dispatchViaRpcDispatcher 按 JSON 解析成数值，
-    //   handler 的 value("id","0") 再取字符串会抛 type_error——那是另一条
-    //   dispatcher 捕获腿，语义等价但不钉在此处）
+    // Handler error envelope -> success=false + error relayed verbatim
+    // (branches 71-73). With no id field: CommandData lacks id -> handler falls
+    // back to the default "0" -> non-existent trigger. (A numeric-string id
+    // would be parsed into a number by dispatchViaRpcDispatcher, and the
+    // handler's value("id","0") string read would throw type_error — that's a
+    // different dispatcher-catch leg, semantically equivalent but not pinned
+    // here.)
     body = sendCommand("trigger.update");
     ASSERT_TRUE(body.is_object()) << "timed out";
     EXPECT_FALSE(body.at("success").get<bool>());
@@ -751,9 +783,11 @@ TEST_F(AgentLoopbackTest, TriggerCommandsReuseRpcDispatcher) {
 }
 
 TEST_F(AgentLoopbackTest, ScreenshotCaptureReusesRpcDispatcherEnvelope) {
-    // screenshot.capture 经 dispatchViaRpcDispatcher 复用 handler。采集成败
-    // 随环境（有无 VISION/可用屏幕）不同，只钉信封契约：必有 success 布尔。
-    // 该信封含 success 无 result → 走 okData(payload.dump()) 兜底腿（79 行）
+    // screenshot.capture reuses the handler via dispatchViaRpcDispatcher.
+    // Capture success depends on the environment (VISION available / a usable
+    // screen), so only the envelope contract is pinned: a `success` boolean must
+    // be present. This envelope has success but no result -> it takes the
+    // okData(payload.dump()) fallback leg (line 79)
     ASSERT_TRUE(startAgent(loopConfig(true, true, false), true));
 
     const auto body = sendCommand("screenshot.capture");
@@ -762,9 +796,11 @@ TEST_F(AgentLoopbackTest, ScreenshotCaptureReusesRpcDispatcherEnvelope) {
 }
 
 TEST_F(AgentLoopbackTest, SystemShutdownCommandStopsAgent) {
-    // 缺陷回归钉：system.shutdown 曾在命令回调线程内同步 stop() → 与
-    // RemoteClient 消息处理线程自我互等（EDEADLK），ack 永远发不出。现契约：
-    // 先回 ack，stop 由独立线程异步完成
+    // Defect regression pin: system.shutdown once ran stop() synchronously on
+    // the command callback thread -> self-deadlock against the RemoteClient
+    // message-handling thread (EDEADLK), so the ack could never be sent. Current
+    // contract: ack first, with stop completed asynchronously on a dedicated
+    // thread
     ASSERT_TRUE(startAgent(loopConfig(true, true, false), true));
 
     const auto body = sendCommand("system.shutdown");
@@ -772,8 +808,10 @@ TEST_F(AgentLoopbackTest, SystemShutdownCommandStopsAgent) {
     ASSERT_TRUE(body.at("success").get<bool>()) << body.dump();
     EXPECT_EQ(body.at("message"), "agent shutting down");
 
-    // 异步 stop：轮询到组件全部落停（stop() 先清 running_ 再逐个停组件，
-    // 只等 isRunning 不足以确认收尾完成，TearDown 会与后台线程竞态）
+    // Asynchronous stop: poll until every component has fully stopped (stop()
+    // clears running_ first, then stops components one by one; waiting on
+    // isRunning alone is not enough to confirm teardown finished — TearDown
+    // would race with the background thread)
     const auto deadline = std::chrono::steady_clock::now() + 3000ms;
     while (std::chrono::steady_clock::now() < deadline) {
         if (!agent_->isRunning() &&
@@ -786,7 +824,7 @@ TEST_F(AgentLoopbackTest, SystemShutdownCommandStopsAgent) {
     EXPECT_FALSE(agent_->isRunning());
     EXPECT_FALSE(agent_->getRemoteClient()->isRunning());
     EXPECT_FALSE(agent_->getStandaloneMode()->isRunning());
-    std::this_thread::sleep_for(200ms); // 收尾余量：后台 stop 线程退出再进 TearDown
+    std::this_thread::sleep_for(200ms); // teardown margin: let the background stop thread exit before TearDown
 }
 
 #endif // !_WIN32

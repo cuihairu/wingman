@@ -12,12 +12,12 @@ async function fresh(): Promise<ScreenModule> {
 	return import('$lib/stores/screen');
 }
 
-describe('screen store（dev 模式，无 __TAURI_INVOKE__）', () => {
+describe('screen store (dev mode, no __TAURI_INVOKE__)', () => {
 	beforeEach(() => {
 		delete (window as any)[INVOKE_KEY];
 	});
 
-	it('capture 生成开发预览截图（SVG data URL），region 尺寸为 0 时回退默认 1280x720', async () => {
+	it('capture produces a dev preview screenshot (SVG data URL) and falls back to 1280x720 for a zero-size region', async () => {
 		const { screen } = await fresh();
 		const shot = await screen.capture({ x: 5, y: 6, width: 0, height: 0 });
 		expect(shot).not.toBeNull();
@@ -33,20 +33,20 @@ describe('screen store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		expect(state.lastUpdated).toMatch(/\d{1,2}:\d{2}:\d{2}/);
 	});
 
-	it('capture 遵循非零 region 尺寸', async () => {
+	it('capture respects non-zero region dimensions', async () => {
 		const { screen } = await fresh();
 		const shot = await screen.capture({ x: 1, y: 2, width: 320, height: 240 });
 		expect(shot!.width).toBe(320);
 		expect(shot!.height).toBe(240);
 	});
 
-	it('listMonitors 提示 runtime 未连接', async () => {
+	it('listMonitors reports that the runtime is disconnected', async () => {
 		const { screen } = await fresh();
 		await expect(screen.listMonitors()).resolves.toEqual([]);
-		expect(get(screen).monitorsError).toContain('runtime 未连接');
+		expect(get(screen).monitorsError).toContain('runtime 未连接'); // i18n-keep
 	});
 
-	it('clear 重置全部状态', async () => {
+	it('clear resets all state', async () => {
 		const { screen } = await fresh();
 		await screen.capture();
 		screen.clear();
@@ -55,14 +55,14 @@ describe('screen store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		});
 	});
 
-	it('loadDevData 直接填充预览截图', async () => {
+	it('loadDevData directly fills in a preview screenshot', async () => {
 		const { screen } = await fresh();
 		screen.loadDevData();
 		expect(get(screen).current).not.toBeNull();
 	});
 });
 
-describe('screen store（invoke 模式）', () => {
+describe('screen store (invoke mode)', () => {
 	let invokeMock: ReturnType<typeof vi.fn>;
 
 	beforeEach(async () => {
@@ -74,7 +74,7 @@ describe('screen store（invoke 模式）', () => {
 		delete (window as any)[INVOKE_KEY];
 	});
 
-	it('capture 调用 capture_screenshot 并保留显示器列表', async () => {
+	it('capture calls capture_screenshot and preserves the monitor list', async () => {
 		const { screen } = await fresh();
 		invokeMock.mockImplementation(async (cmd: string) => {
 			if (cmd === 'capture_screenshot') {
@@ -90,18 +90,18 @@ describe('screen store（invoke 模式）', () => {
 		expect(invokeMock).toHaveBeenCalledWith('capture_screenshot', { region: { x: 0, y: 0, width: 0, height: 0 }, displayId: 1 });
 		expect(shot!.width).toBe(100);
 		const state = get(screen);
-		expect(state.monitors).toHaveLength(1); // 截图后显示器列表不丢
+		expect(state.monitors).toHaveLength(1); // the monitor list survives a screenshot
 		expect(state.lastUpdated).toMatch(/\d{1,2}:\d{2}:\d{2}/);
 	});
 
-	it('capture displayId 缺省时传 null（主显示器兼容）', async () => {
+	it('capture passes null when displayId is absent (primary-display compatibility)', async () => {
 		const { screen } = await fresh();
 		invokeMock.mockResolvedValue({ image: '', width: 1, height: 1, timestamp: 0, region: { x: 0, y: 0, width: 1, height: 1 } });
 		await screen.capture({ x: 0, y: 0, width: 0, height: 0 });
 		expect(invokeMock).toHaveBeenCalledWith('capture_screenshot', { region: { x: 0, y: 0, width: 0, height: 0 }, displayId: null });
 	});
 
-	it('capture 失败：优先取 error.message，置 error 并返回 null', async () => {
+	it('capture failure: prefers error.message, sets error, and returns null', async () => {
 		const { screen } = await fresh();
 		invokeMock.mockRejectedValue(new Error('capture boom'));
 		await expect(screen.capture()).resolves.toBeNull();
@@ -112,7 +112,7 @@ describe('screen store（invoke 模式）', () => {
 		expect(get(screen).error).toBe('plain string error');
 	});
 
-	it('listMonitors 成功/失败分别处理', async () => {
+	it('listMonitors handles success and failure separately', async () => {
 		const { screen } = await fresh();
 		const monitors = [
 			{ id: 0, name: 'Main', isPrimary: true, bounds: { x: 0, y: 0, width: 1920, height: 1080 } },

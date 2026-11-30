@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
- * App 外壳（invoke 模式）：自动连接失败 → 指数退避重连 → 恢复后重载数据并自启脚本。
- * 与其他 invoke 模式文件一致：整体重置模块注册表后动态加载全部依赖。
+ * App shell (invoke mode): auto-connect failure → exponential backoff reconnect →
+ * reload data and autostart scripts after recovery.
+ * Consistent with the other invoke-mode files: reset the whole module registry, then load all dependencies dynamically.
  *
- * 重连延迟仅 1s/2s 真实时间，直接用真实定时器 + waitFor 断言，
- * 避免在 worker 内安装 fake timers 与 vite 模块加载/渲染管线相互干扰。
+ * Reconnect delays are only 1s/2s of real time, so use real timers + waitFor assertions directly,
+ * avoiding interference between fake timers installed in the worker and the vite module-loading/render pipeline.
  */
 
 type Rtl = typeof import('@testing-library/svelte');
@@ -17,7 +18,7 @@ async function fresh(handler: (cmd: string, args?: Record<string, unknown>) => u
 	vi.resetModules();
 	localStorage.removeItem('wingman-settings');
 	localStorage.removeItem('wingman.theme');
-	// 自启脚本依赖设置开关
+	// autostart scripts depend on this settings switch
 	localStorage.setItem('wingman-settings', JSON.stringify({ autoStart: true }));
 	(window as any).__TAURI_INVOKE__ = vi.fn(handler);
 	const [connectionMod, logsMod, scriptsMod, svelteStore, testingLib, appMod] = await Promise.all([
@@ -50,9 +51,9 @@ afterEach(() => {
 	delete (window as any).__TAURI_INVOKE__;
 });
 
-describe('App 外壳（invoke 模式）', () => {
-	// 真实定时器退避（1s+2s 重连）贴近默认 5s 超时，慢机上会误报，放宽到 30s
-	it('自动连接失败进入指数退避重连，恢复后重载数据并自启脚本', { timeout: 30_000 }, async () => {
+describe('App shell (invoke mode)', () => {
+	// real-timer backoff (1s+2s reconnect) is close to the default 5s timeout and false-fails on slow machines; widened to 30s
+	it('auto-connect failure enters exponential backoff reconnect; reloads data and autostarts scripts after recovery', { timeout: 30_000 }, async () => {
 		let connectCalls = 0;
 		const startCalls: string[] = [];
 		const { render, waitFor, cleanup, logs, connection, scripts, App } = await fresh((cmd, args) => {
@@ -67,7 +68,7 @@ describe('App 外壳（invoke 模式）', () => {
 					return { server: 'wingman', version: '1.0', uptime: 5, running_scripts: 1, paused: false };
 				case 'get_profiles':
 					return [{
-						id: 'p1', name: '自启配置', version: '1.0', description: '',
+						id: 'p1', name: 'autostart-profile', version: '1.0', description: '',
 						window: { title: '', className: '', processName: '', exactMatch: false, fullscreen: false },
 						colors: [], images: [], triggers: [],
 						scripts: [{ name: 'auto.lua', path: 'scripts/auto.lua', autoStart: true, restartOnCrash: false, priority: 0 }],
@@ -89,30 +90,30 @@ describe('App 外壳（invoke 模式）', () => {
 		try {
 			render(App);
 
-			// 初始连接失败 → 警告日志 + 调度重连（attempts=1，1s 后第一次重试）
+			// initial connect failure → warning log + reconnect scheduled (attempts=1, first retry after 1s)
 			await waitFor(() => {
-				expect(get(logs).some(e => e.type === 'warning' && e.message.includes('自动连接失败'))).toBe(true);
+				expect(get(logs).some(e => e.type === 'warning' && e.message.includes('自动连接失败'))).toBe(true); // i18n-keep
 			});
 			expect(get(connection).ipc.state).toBe('reconnecting');
 			expect(get(connection).ipc.attempts).toBe(1);
 
-			// 第 1 次重连（1s 后）失败 → attempts=2 并记录退避日志
+			// 1st reconnect (after 1s) fails → attempts=2 and backoff log recorded
 			await waitFor(() => {
 				expect(get(connection).ipc.attempts).toBe(2);
 			});
-			expect(get(logs).some(e => e.message.includes('自动重连失败（第 1 次）'))).toBe(true);
+			expect(get(logs).some(e => e.message.includes('自动重连失败（第 1 次）'))).toBe(true); // i18n-keep
 
-			// 第 2 次重连（2s 后）成功 → 数据重载 + 自启脚本
+			// 2nd reconnect (after 2s) succeeds → data reload + autostart scripts
 			await waitFor(() => {
 				expect(get(connection).ipc.state).toBe('connected');
 			}, { timeout: 5000 });
 			await waitFor(() => {
 				expect(startCalls).toEqual(['auto.lua']);
 			}, { timeout: 5000 });
-			expect(get(logs).some(e => e.type === 'success' && e.message === '已自动启动脚本: auto.lua')).toBe(true);
+			expect(get(logs).some(e => e.type === 'success' && e.message === '已自动启动脚本: auto.lua')).toBe(true); // i18n-keep
 			expect(get(scripts).some(s => s.name === 'auto.lua')).toBe(true);
-			// 初始失败与退避日志仍在
-			expect(get(logs).some(e => e.type === 'warning' && e.message.includes('自动连接失败'))).toBe(true);
+			// initial failure and backoff logs are still present
+			expect(get(logs).some(e => e.type === 'warning' && e.message.includes('自动连接失败'))).toBe(true); // i18n-keep
 		} finally {
 			cleanup();
 		}

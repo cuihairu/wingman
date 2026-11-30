@@ -13,11 +13,11 @@ import {
 	uninstallTolerantStyleAttrStub,
 } from './helpers/test-utils';
 
-/** 屏幕预览页第三组：画布建立的延迟路径与防御分支（主交互见 screen-page.test.ts） */
+/** Screen preview page, group 3: deferred canvas-creation path and defensive branches (main interactions in screen-page.test.ts) */
 
 const RECT_W = 128;
 const RECT_H = 72;
-const SURFACE_LABEL = '屏幕截图预览：拖拽框选区域，单击拾取坐标与颜色';
+const SURFACE_LABEL = '屏幕截图预览：拖拽框选区域，单击拾取坐标与颜色'; // i18n-keep
 
 beforeEach(async () => {
 	delete (window as any).__TAURI_INVOKE__;
@@ -37,9 +37,9 @@ afterEach(() => {
 
 async function waitImg(): Promise<HTMLImageElement> {
 	await waitFor(() => {
-		expect(screen.getByRole('img', { name: '屏幕截图' })).toBeInTheDocument();
+		expect(screen.getByRole('img', { name: '屏幕截图' })).toBeInTheDocument(); // i18n-keep
 	});
-	return screen.getByRole('img', { name: '屏幕截图' }) as HTMLImageElement;
+	return screen.getByRole('img', { name: '屏幕截图' }) as HTMLImageElement; // i18n-keep
 }
 
 async function readyPage() {
@@ -51,26 +51,26 @@ async function readyPage() {
 	return img;
 }
 
-describe('屏幕预览页：画布建立路径', () => {
-	it('图片未加载完成时 prepareCanvas 走 onload 延迟绘制', async () => {
+describe('screen preview page: canvas creation path', () => {
+	it('prepareCanvas defers drawing to onload when the image has not finished loading', async () => {
 		render(Page);
 		const img = await waitImg();
-		// complete=false：prepareCanvas 不立即绘制，转而挂 img.onload
+		// complete=false: prepareCanvas does not draw immediately but attaches img.onload
 		Object.defineProperty(img, 'naturalWidth', { value: 1280, configurable: true });
 		Object.defineProperty(img, 'naturalHeight', { value: 720, configurable: true });
 		Object.defineProperty(img, 'complete', { value: false, configurable: true });
 		stubRect(img, 0, 0, RECT_W, RECT_H);
 
 		await fireEvent.load(img);
-		// onload 已被 draw 接管
+		// onload has been taken over by draw
 		expect(img.onload).toBeTypeOf('function');
-		// load 前画布未建立，交互被 hasImage 拦截
+		// the canvas is not created before load, so interactions are intercepted by hasImage
 		const surface = screen.getByRole('img', { name: SURFACE_LABEL });
 		await fireEvent.pointerDown(surface, { clientX: 12.8, clientY: 7.2, pointerId: 1 });
 		await fireEvent.pointerUp(surface, { pointerId: 1 });
 		expect(screen.queryByText('128, 72')).not.toBeInTheDocument();
 
-		// 图片加载完成后 draw 建立 offscreen → 拾取生效
+		// after the image loads, draw creates the offscreen canvas so picking works
 		await fireEvent.load(img);
 		await new Promise(r => setTimeout(r, 0));
 		await fireEvent.pointerDown(surface, { clientX: 12.8, clientY: 7.2, pointerId: 1 });
@@ -81,60 +81,60 @@ describe('屏幕预览页：画布建立路径', () => {
 	});
 });
 
-describe('屏幕预览页：指针坐标换算防御', () => {
-	it('img 矩形为 0 时 pointerdown/move 均早退，拾取与悬停不变', async () => {
+describe('screen preview page: pointer coordinate conversion defenses', () => {
+	it('pointerdown/move early-return with a zero image rect, leaving picking and hover unchanged', async () => {
 		render(Page);
 		const img = await readyPage();
 		const surface = screen.getByRole('img', { name: SURFACE_LABEL });
 
-		// 先正常拾取一点
+		// first pick a point normally
 		await fireEvent.pointerDown(surface, { clientX: 12.8, clientY: 7.2, pointerId: 1 });
 		await fireEvent.pointerUp(surface, { pointerId: 1 });
 		await waitFor(() => {
 			expect(screen.getByText('128, 72')).toBeInTheDocument();
 		});
 
-		// 矩形归零：eventToImage 返回 null，pointerdown/move 双路径早退
+		// rect zeroed: eventToImage returns null and both pointerdown/move early-return
 		stubRect(img, 0, 0, 0, 0);
 		await fireEvent.pointerMove(surface, { clientX: 64, clientY: 36, pointerId: 1 });
 		await fireEvent.pointerDown(surface, { clientX: 64, clientY: 36, pointerId: 2 });
 		await fireEvent.pointerUp(surface, { pointerId: 2 });
 		await new Promise(r => setTimeout(r, 50));
 
-		// 已拾取坐标未被覆盖，悬停读数也不产生
+		// the picked coordinates are not overwritten and no hover readout is produced
 		expect(screen.getByText('128, 72')).toBeInTheDocument();
 		expect(screen.queryByText('640,360')).not.toBeInTheDocument();
 	});
 });
 
-describe('屏幕预览页：上下文获取失败防御', () => {
-	it('getContext 返回 null 时放大镜与匹配高亮早退不抛错', async () => {
+describe('screen preview page: context acquisition failure defenses', () => {
+	it('the magnifier and match highlight early-return without throwing when getContext returns null', async () => {
 		render(Page);
 		await readyPage();
 		const surface = screen.getByRole('img', { name: SURFACE_LABEL });
 
-		// 正常路径先建立匹配状态（stub 上下文全 0 像素 → 0 命中）
-		await fireEvent.click(screen.getByRole('checkbox', { name: '在画面中高亮匹配像素' }));
+		// first establish match state via the normal path (stub context all-zero pixels, so 0 hits)
+		await fireEvent.click(screen.getByRole('checkbox', { name: '在画面中高亮匹配像素' })); // i18n-keep
 		await waitFor(() => {
-			expect(screen.getByText('无匹配像素')).toBeInTheDocument();
+			expect(screen.getByText('无匹配像素')).toBeInTheDocument(); // i18n-keep
 		});
 
-		// 之后所有 getContext 均失败（readPixel/drawMagnifier/匹配 effect）
+		// then all getContext calls fail (readPixel/drawMagnifier/match effect)
 		const proto = (window as any).HTMLCanvasElement.prototype;
 		const saved = proto.getContext;
 		proto.getContext = vi.fn(() => null);
 		try {
-			// 悬停：readPixel 与 drawMagnifier 均拿到 null 上下文，坐标读数仍应更新
+			// hover: both readPixel and drawMagnifier get a null context, yet the coordinate readout should still update
 			await fireEvent.pointerMove(surface, { clientX: 64, clientY: 36, pointerId: 1 });
 			await waitFor(() => {
 				expect(screen.getByText('640,360')).toBeInTheDocument();
 			});
 
-			// 匹配 effect 重跑（容差变化）→ ctx null 早退，matchCount 保持 0
+			// the match effect re-runs (tolerance change) and early-returns on a null ctx, so matchCount stays 0
 			const range = document.querySelector('.color-picker input[type="range"]') as HTMLInputElement;
 			await fireEvent.input(range, { target: { value: '30' } });
 			await new Promise(r => setTimeout(r, 50));
-			expect(screen.getByText('无匹配像素')).toBeInTheDocument();
+			expect(screen.getByText('无匹配像素')).toBeInTheDocument(); // i18n-keep
 		} finally {
 			proto.getContext = saved;
 		}

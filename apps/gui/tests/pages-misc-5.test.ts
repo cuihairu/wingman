@@ -9,7 +9,7 @@ import { logs } from '$lib/stores/logs';
 import { profiles } from '$lib/stores/profiles';
 import { installCanvasStub, installTolerantStyleAttrStub, uninstallTolerantStyleAttrStub } from './helpers/test-utils';
 
-/** 杂项第五组：App 路由切换、心跳断线告警（invoke 模式假时钟）、仪表板状态字段回退、取色器非法色。 */
+/** Miscellaneous group 5: App route switching, heartbeat disconnect alert (invoke mode with fake timers), dashboard status field fallback, ColorPicker invalid color. */
 
 beforeEach(async () => {
 	delete (window as any).__TAURI_INVOKE__;
@@ -21,31 +21,31 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-	// 静态 RTL 实例的 render 必须显式清理：auto-cleanup 关闭时残留组件会
-	// 在后续测试期间响应 store 更新抛 unhandled error
+	// Renders from the static RTL instance must be cleaned up explicitly: with auto-cleanup disabled,
+	// leftover components react to store updates in later tests and throw unhandled errors
 	cleanup();
 	uninstallTolerantStyleAttrStub();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
 
-describe('App：路由切换', () => {
-	it('侧栏进入触发器页与屏幕页', async () => {
+describe('App: route switching', () => {
+	it('sidebar navigates to the triggers page and screen page', async () => {
 		const { container } = render(App);
 		expect(container.querySelector('.content-area')).toBeTruthy();
-		await fireEvent.click(screen.getByRole('button', { name: /触发器/ }));
+		await fireEvent.click(screen.getByRole('button', { name: /触发器/ })); // i18n-keep
 		await waitFor(() => {
-			expect(screen.getByRole('button', { name: '添加触发器' })).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: '添加触发器' })).toBeInTheDocument(); // i18n-keep
 		});
-		await fireEvent.click(screen.getByRole('button', { name: /屏幕预览|屏幕/ }));
+		await fireEvent.click(screen.getByRole('button', { name: /屏幕预览|屏幕/ })); // i18n-keep
 		await waitFor(() => {
-			expect(screen.getByRole('button', { name: '刷新截图' })).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: '刷新截图' })).toBeInTheDocument(); // i18n-keep
 		});
 	});
 });
 
-describe('App：心跳断线告警（invoke 模式）', () => {
-	it('心跳 refresh 失败写连接中断日志', async () => {
+describe('App: heartbeat disconnect alert (invoke mode)', () => {
+	it('heartbeat refresh failure writes a connection-lost log', async () => {
 		vi.resetModules();
 		localStorage.removeItem('wingman-settings');
 		localStorage.removeItem('wingman.theme');
@@ -59,8 +59,8 @@ describe('App：心跳断线告警（invoke 模式）', () => {
 				}
 				throw new Error('ipc lost');
 			}
-			// 前一测试导航后 hash 停在 #screen：重载后的 App 会渲染 screen 页，
-			// 截图/显示器命令须返回合法 shape，否则渲染期读取 region.x 抛 unhandled error
+			// The previous test leaves hash at #screen: the reloaded App renders the screen page,
+			// so screenshot/display commands must return valid shapes or reading region.x during render throws unhandled errors
 			if (cmd === 'capture_screenshot') {
 				return {
 					image: 'data:image/png;base64,', width: 800, height: 600, timestamp: 0,
@@ -70,7 +70,7 @@ describe('App：心跳断线告警（invoke 模式）', () => {
 			if (cmd === 'list_monitors') return [];
 			return {};
 		});
-		// 拦截 setInterval：捕获 App 心跳（5000ms）回调，其余 interval 不真正排期
+		// Intercept setInterval: capture the App heartbeat (5000ms) callback; do not actually schedule other intervals
 		let heartbeat: (() => Promise<void>) | null = null;
 		const origInterval = window.setInterval.bind(window);
 		const origClear = window.clearInterval.bind(window);
@@ -89,26 +89,26 @@ describe('App：心跳断线告警（invoke 模式）', () => {
 			const logsMod = await import('$lib/stores/logs');
 			const testingLib = await import('@testing-library/svelte');
 			testingLib.render(appMod.default as any);
-			// App 自动连接用掉第 1 次（成功）的 get_system_status
+			// App auto-connect consumes the first (successful) get_system_status call
 			await testingLib.waitFor(() => {
 				expect(get(connMod.connection).connected).toBe(true);
 				expect(heartbeat).toBeTruthy();
 			});
 			await heartbeat!();
 			const messages = get(logsMod.logs).map(e => e.message);
-			expect(messages.some(m => m.includes('与本地 runtime 的连接中断'))).toBe(true);
+			expect(messages.some(m => m.includes('与本地 runtime 的连接中断'))).toBe(true); // i18n-keep
 		} finally {
 			(window as any).setInterval = origInterval;
 			(window as any).clearInterval = origClear;
-			// 正常卸载组件（销毁 effect），粗暴清 DOM 会让残留 effect 在
-			// 后续测试期间响应 store 更新并抛错（unhandled error 噪音）
+			// Unmount normally (destroy effects) — brute-force DOM clearing leaves effects that react
+			// to store updates in later tests and throw errors (unhandled error noise)
 			(await import('@testing-library/svelte')).cleanup();
 		}
 	});
 });
 
-describe('仪表板：状态字段回退', () => {
-	it('refresh 返回空 server/version 时回退默认值', async () => {
+describe('Dashboard: status field fallback', () => {
+	it('falls back to defaults when refresh returns empty server/version', async () => {
 		vi.spyOn(connection, 'refresh').mockResolvedValue({
 			server: '',
 			version: '',
@@ -118,18 +118,18 @@ describe('仪表板：状态字段回退', () => {
 		} as any);
 		render(DashboardPage);
 		await waitFor(() => {
-			// server 为空串 → 回退 'wingman'
+			// empty server string falls back to 'wingman'
 			expect(screen.getByText('server wingman')).toBeInTheDocument();
 		});
 	});
 });
 
-describe('ColorPicker：非法色值', () => {
-	it('非法色值时预览块回退黑色', async () => {
+describe('ColorPicker: invalid color', () => {
+	it('falls back to black preview for an invalid color', async () => {
 		const { container } = render(ColorPicker, { value: 'not-a-color' });
 		const preview = container.querySelector('.color-preview') as HTMLElement;
 		expect(preview.getAttribute('style')).toContain('rgb(0, 0, 0)');
-		// 输入框标记 invalid
+		// input is marked invalid
 		expect(container.querySelector('.color-input')?.className).toContain('invalid');
 	});
 });

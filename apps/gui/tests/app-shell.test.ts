@@ -37,22 +37,22 @@ afterEach(() => {
 	screenStore.clear();
 });
 
-describe('App 外壳（dev 模式）', () => {
-	it('挂载加载开发数据并渲染侧边栏与仪表板', async () => {
+describe('App shell (dev mode)', () => {
+	it('mount loads dev data and renders sidebar and dashboard', async () => {
 		const { container } = render(App);
-		expect(screen.getAllByText('Wingman').length).toBeGreaterThan(0); // Sidebar 品牌
-		// 页面标题与侧边栏导航文本重复，限定内容区查询
+		expect(screen.getAllByText('Wingman').length).toBeGreaterThan(0); // Sidebar brand
+		// page title duplicates sidebar nav text, so query within the content area
 		const content = within(container.querySelector('.content-area')!);
-		expect(content.getByText('系统状态')).toBeInTheDocument(); // Dashboard 区块
+		expect(content.getByText('系统状态')).toBeInTheDocument(); // i18n-keep: Dashboard section
 
-		// dev 数据已加载
+		// dev data loaded
 		await waitFor(() => {
 			expect(get(profiles).some(p => p.id === 'game1')).toBe(true);
 		});
-		expect(get(logs).some(e => e.message === '开发模式已启动')).toBe(true);
+		expect(get(logs).some(e => e.message === '开发模式已启动')).toBe(true); // i18n-keep
 	});
 
-	it('暂停横幅出现并可恢复', async () => {
+	it('pause banner appears and can resume', async () => {
 		const { container } = render(App);
 		expect(container.querySelector('.pause-banner')).toBeNull();
 
@@ -62,61 +62,61 @@ describe('App 外壳（dev 模式）', () => {
 			expect(el).not.toBeNull();
 			return within(el);
 		});
-		expect(banner.getByText(/所有功能已暂停/)).toBeInTheDocument();
-		// TopBar 也有"恢复运行"按钮，限定横幅内点击
-		await fireEvent.click(banner.getByRole('button', { name: '恢复运行' }));
+		expect(banner.getByText(/所有功能已暂停/)).toBeInTheDocument(); // i18n-keep
+		// TopBar also has a "Resume" button; click within the banner only
+		await fireEvent.click(banner.getByRole('button', { name: '恢复运行' })); // i18n-keep
 		await waitFor(() => {
 			expect(container.querySelector('.pause-banner')).toBeNull();
 		});
 	});
 
-	it('路由切换渲染对应页面', async () => {
+	it('route switch renders the corresponding page', async () => {
 		const { container } = render(App);
 		const content = () => within(container.querySelector('.content-area')!);
 
 		router.navigate('logs');
 		await waitFor(() => {
-			expect(content().getByText('系统日志')).toBeInTheDocument();
+			expect(content().getByText('系统日志')).toBeInTheDocument(); // i18n-keep
 		});
 
 		router.navigate('settings');
 		await waitFor(() => {
-			expect(content().getByText('连接设置')).toBeInTheDocument();
+			expect(content().getByText('连接设置')).toBeInTheDocument(); // i18n-keep
 		});
 
 		router.navigate('triggers');
 		await waitFor(() => {
-			expect(content().getByText('管理和配置自动化触发器')).toBeInTheDocument();
+			expect(content().getByText('管理和配置自动化触发器')).toBeInTheDocument(); // i18n-keep
 		});
 
 		router.navigate('macros');
 		await waitFor(() => {
-			// dev 挂载已 connect，宏页可用
-			expect(content().getByText('准备就绪')).toBeInTheDocument();
+			// dev mount is connected, macros page usable
+			expect(content().getByText('准备就绪')).toBeInTheDocument(); // i18n-keep
 		});
 
 		router.navigate('screen');
 		await waitFor(() => {
-			expect(content().getByText(/截图预览、拖拽框选区域/)).toBeInTheDocument();
+			expect(content().getByText(/截图预览、拖拽框选区域/)).toBeInTheDocument(); // i18n-keep
 		});
 
 		router.navigate('scripts');
 		await waitFor(() => {
-			expect(content().getByText('脚本管理')).toBeInTheDocument();
+			expect(content().getByText('脚本管理')).toBeInTheDocument(); // i18n-keep
 		});
 
 		router.navigate('dashboard');
 		await waitFor(() => {
-			expect(content().getByText('系统状态')).toBeInTheDocument();
+			expect(content().getByText('系统状态')).toBeInTheDocument(); // i18n-keep
 		});
 
-		// 多轮跨页切换：覆盖 else-if 链上 triggers 之后的分支分发路径
+		// multiple cross-page switches: cover the branch dispatch paths after triggers in the else-if chain
 		for (const [route, marker] of [
-			['triggers', '管理和配置自动化触发器'],
-			['macros', '准备就绪'],
-			['updates', '检查 runtime 新版本，下载并校验升级制品'],
-			['triggers', '管理和配置自动化触发器'],
-			['dashboard', '系统状态'],
+			['triggers', '管理和配置自动化触发器'], // i18n-keep
+			['macros', '准备就绪'], // i18n-keep
+			['updates', '检查 runtime 新版本，下载并校验升级制品'], // i18n-keep
+			['triggers', '管理和配置自动化触发器'], // i18n-keep
+			['dashboard', '系统状态'], // i18n-keep
 		] as const) {
 			router.navigate(route);
 			await waitFor(() => {

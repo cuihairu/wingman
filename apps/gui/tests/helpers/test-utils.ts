@@ -1,14 +1,14 @@
 import { expect, vi } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/svelte';
 
-/// 让 jsdom 中的 <img> 表现为“已加载完成”，使组件的 prepareCanvas/draw 逻辑可被触发
+/// Make <img> in jsdom behave as "loaded", so component prepareCanvas/draw logic can be triggered
 export function makeImgLoaded(img: Element, width = 64, height = 64) {
 	Object.defineProperty(img, 'naturalWidth', { value: width, configurable: true });
 	Object.defineProperty(img, 'naturalHeight', { value: height, configurable: true });
 	Object.defineProperty(img, 'complete', { value: true, configurable: true });
 }
 
-/// jsdom 的 getBoundingClientRect 全 0，指针坐标换算需要手动指定矩形
+/// jsdom's getBoundingClientRect is all zeros; pointer coordinate math needs a manually specified rect
 export function stubRect(el: Element, left = 0, top = 0, width = 64, height = 64) {
 	(el as any).getBoundingClientRect = () => ({
 		left, top, width, height,
@@ -31,10 +31,10 @@ export interface FakeCanvasContext {
 }
 
 /**
- * 替换 HTMLCanvasElement.prototype.getContext，返回可控的 2D 上下文 stub。
- * 每次调用 getContext 都会新建上下文（组件可能在同一画布上反复获取），
- * 可通过 getImageData 为所有上下文指定统一的读像素实现（如返回特定颜色）。
- * 返回所有创建过的上下文，测试可读取/覆写。
+ * Replace HTMLCanvasElement.prototype.getContext with a controllable 2D context stub.
+ * Every getContext call creates a new context (components may fetch repeatedly on the same canvas);
+ * getImageData can assign a uniform pixel-reading implementation to all contexts (e.g. return a specific color).
+ * Returns all created contexts so tests can read/override them.
  */
 export function installCanvasStub(getImageData?: (x: number, y: number, w: number, h: number) => { data: Uint8ClampedArray; width: number; height: number }): FakeCanvasContext[] {
 	const contexts: FakeCanvasContext[] = [];
@@ -64,7 +64,7 @@ export function installCanvasStub(getImageData?: (x: number, y: number, w: numbe
 	return contexts;
 }
 
-/// jsdom 未实现 setPointerCapture/releasePointerCapture，拖拽拾取组件会调用它们
+/// jsdom does not implement setPointerCapture/releasePointerCapture; drag-pick components call them
 export function installPointerCaptureStub() {
 	(window as any).Element.prototype.setPointerCapture = vi.fn();
 	(window as any).Element.prototype.releasePointerCapture = vi.fn();
@@ -78,9 +78,9 @@ const CSS_TEXT_DESC = Object.getOwnPropertyDescriptor(
 const MODERN_CSS_RE = /\bmin\(|\bmax\(|\bclamp\(/;
 
 /**
- * jsdom 的 cssstyle 无法解析 min()/max()/clamp() 等现代 CSS 函数，
- * Svelte 5 经 style.cssText 设置内联样式时会抛 SyntaxError 中断渲染。
- * 这些内联样式仅为视觉定位，测试中直接跳过设置即可。
+ * jsdom's cssstyle cannot parse modern CSS functions like min()/max()/clamp();
+ * when Svelte 5 sets inline styles via style.cssText it throws a SyntaxError and aborts rendering.
+ * These inline styles are purely visual positioning, so skipping them in tests is fine.
  */
 export function installTolerantStyleAttrStub() {
 	(window as any).Element.prototype.setAttribute = function setAttribute(name: string, value: unknown) {
@@ -104,7 +104,7 @@ export function uninstallTolerantStyleAttrStub() {
 	Object.defineProperty((window as any).CSSStyleDeclaration.prototype, 'cssText', CSS_TEXT_DESC!);
 }
 
-/// 安装 navigator.clipboard stub（jsdom 未实现），返回已写入的文本
+/// Install a navigator.clipboard stub (jsdom does not implement it); returns the written text
 export function installClipboardStub() {
 	const written: string[] = [];
 	let nextRead = '';
@@ -125,7 +125,7 @@ export function installClipboardStub() {
 	};
 }
 
-/// 安装 URL.createObjectURL/revokeObjectURL stub（logs 导出下载用）
+/// Install URL.createObjectURL/revokeObjectURL stubs (used by the logs export download)
 export function installObjectURLStub() {
 	const create = vi.fn(() => `blob:mock-${create.mock.calls.length}`);
 	const revoke = vi.fn();
@@ -146,15 +146,15 @@ export function deleteInvokeMock() {
 }
 
 /**
- * 等待 ScreenPickerModal（或内嵌它的组件）截图渲染完成，把 <img> 置为已加载
- * 并触发 load 事件使组件 prepareCanvas 进入 ready 状态。
- * 默认按容器 128x72 显示 1280x720 截图（1px 容器 = 10px 图像坐标）。
+ * Wait for ScreenPickerModal (or a component embedding it) to finish rendering the screenshot: mark the <img> as loaded
+ * and fire the load event so the component's prepareCanvas enters the ready state.
+ * By default the container is 128x72 showing a 1280x720 screenshot (1px container = 10px image coordinates).
  */
 export async function readyPickerModal(rectWidth = 128, rectHeight = 72) {
 	await waitFor(() => {
-		expect(screen.getByRole('img', { name: '屏幕截图' })).toBeInTheDocument();
+		expect(screen.getByRole('img', { name: '屏幕截图' })).toBeInTheDocument(); // i18n-keep
 	});
-	const img = screen.getByRole('img', { name: '屏幕截图' }) as HTMLImageElement;
+	const img = screen.getByRole('img', { name: '屏幕截图' }) as HTMLImageElement; // i18n-keep
 	makeImgLoaded(img, 1280, 720);
 	img.decode = () => Promise.resolve();
 	stubRect(img, 0, 0, rectWidth, rectHeight);

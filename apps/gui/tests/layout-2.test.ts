@@ -7,7 +7,7 @@ import { router } from '$lib/router.svelte';
 import { connection } from '$lib/stores/connection';
 import { logs } from '$lib/stores/logs';
 
-/** 布局第二组：TopBar 急停/启停配置失败路径与已连接重试守卫、Sidebar macros 图标分支 */
+/** Layout group 2: TopBar emergency-stop/start-stop-profile failure paths and the connected retry guard, Sidebar macros icon branch */
 
 beforeEach(async () => {
 	delete (window as any).__TAURI_INVOKE__;
@@ -19,47 +19,47 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('TopBar：操作失败路径', () => {
-	it('急停/启动配置/停止配置失败分别记录错误日志', async () => {
+describe('TopBar: action failure paths', () => {
+	it('emergency stop / start profile / stop profile failures each log an error', async () => {
 		await connection.connect();
 		vi.spyOn(connection, 'stopAll').mockRejectedValue(new Error('stop dead'));
 		vi.spyOn(connection, 'startActiveProfile').mockRejectedValue(new Error('start dead'));
 		vi.spyOn(connection, 'stopActiveProfile').mockRejectedValue(new Error('halt dead'));
 		render(TopBar);
 
-		await fireEvent.click(screen.getByTitle('急停'));
+		await fireEvent.click(screen.getByTitle('急停')); // i18n-keep
 		await waitFor(() => {
-			expect(get(logs).some(e => e.type === 'error' && e.message === '急停失败: Error: stop dead')).toBe(true);
+			expect(get(logs).some(e => e.type === 'error' && e.message === '急停失败: Error: stop dead')).toBe(true); // i18n-keep
 		});
 
-		await fireEvent.click(screen.getByTitle('启动当前配置'));
+		await fireEvent.click(screen.getByTitle('启动当前配置')); // i18n-keep
 		await waitFor(() => {
-			expect(get(logs).some(e => e.type === 'error' && e.message === '启动当前配置失败: Error: start dead')).toBe(true);
+			expect(get(logs).some(e => e.type === 'error' && e.message === '启动当前配置失败: Error: start dead')).toBe(true); // i18n-keep
 		});
 
-		await fireEvent.click(screen.getByTitle('停止当前配置'));
+		await fireEvent.click(screen.getByTitle('停止当前配置')); // i18n-keep
 		await waitFor(() => {
-			expect(get(logs).some(e => e.type === 'error' && e.message === '停止当前配置失败: Error: halt dead')).toBe(true);
+			expect(get(logs).some(e => e.type === 'error' && e.message === '停止当前配置失败: Error: halt dead')).toBe(true); // i18n-keep
 		});
 	});
 
-	it('已连接时点击状态徽章不触发重试（canRetry 守卫）', async () => {
+	it('clicking the status badge while connected does not retry (canRetry guard)', async () => {
 		await connection.connect();
 		const retrySpy = vi.spyOn(connection, 'retryNow');
 		render(TopBar);
 
-		await fireEvent.click(screen.getByRole('button', { name: /已连接/ }));
+		await fireEvent.click(screen.getByRole('button', { name: /已连接/ })); // i18n-keep
 		expect(retrySpy).not.toHaveBeenCalled();
-		expect(get(logs).some(e => e.message.includes('已重新连接'))).toBe(false);
+		expect(get(logs).some(e => e.message.includes('已重新连接'))).toBe(false); // i18n-keep
 	});
 });
 
-describe('Sidebar：导航图标分支', () => {
-	it('macros 页激活时渲染宏图标（icon 分支兜底前的最后一个具名分支）', () => {
+describe('Sidebar: nav icon branches', () => {
+	it('renders the macro icon when the macros page is active (last named branch before the icon fallback)', () => {
 		router.navigate('macros');
 		const { container } = render(Sidebar);
 		const active = container.querySelector('.nav-item.active, [aria-current="page"]');
 		expect(active).toBeTruthy();
-		expect(active!.textContent).toContain('宏');
+		expect(active!.textContent).toContain('宏'); // i18n-keep
 	});
 });

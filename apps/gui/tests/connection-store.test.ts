@@ -6,7 +6,7 @@ type ConnectionState = ReturnType<typeof get<ConnectionStore>>;
 
 const INVOKE_KEY = '__TAURI_INVOKE__';
 
-/// 以可控的 invoke mock 重新加载 connection store（invoke 的第一个参数是命令名字符串）
+/// Reload the connection store with a controllable invoke mock (invoke's first argument is the command name string)
 async function freshStore(handler: (command: string, args?: Record<string, unknown>) => unknown): Promise<ConnectionStore> {
 	vi.resetModules();
 	(window as any)[INVOKE_KEY] = vi.fn(handler);
@@ -25,9 +25,9 @@ function statusPayload(extra: Record<string, unknown> = {}) {
 	};
 }
 
-describe('connection store 远程链路状态合并（IPC 连接状态改进）', () => {
+describe('connection store remote link state merge (IPC connection state improvements)', () => {
 
-	it('refresh() 合并 system.getStatus 的 remote_state，事件陈旧问题被心跳纠正', async () => {
+	it('refresh() merges system.getStatus remote_state; stale-event issue corrected by heartbeat', async () => {
 		let remoteState = 'connected';
 		const store = await freshStore((command) => {
 			if (command === 'connect_ipc') return {};
@@ -39,13 +39,13 @@ describe('connection store 远程链路状态合并（IPC 连接状态改进）'
 		await store.connect('wingman');
 		expect(get(store).remote?.state).toBe('connected');
 
-		// 远程链路在 runtime 侧断开：下一次心跳（refresh）即纠正徽标
+		// remote link dropped on the runtime side: the next heartbeat (refresh) corrects the badge
 		remoteState = 'disconnected';
 		await store.refresh();
 		expect(get(store).remote?.state).toBe('disconnected');
 	});
 
-	it('refresh() 记录 runtime 视角 ipc_client_connected；旧 runtime 缺字段时回退 null', async () => {
+	it('refresh() records the runtime-view ipc_client_connected; falls back to null when a legacy runtime omits the field', async () => {
 		let ipcClient: boolean | null = true;
 		const store = await freshStore((command) => {
 			if (command === 'get_system_status')
@@ -62,12 +62,12 @@ describe('connection store 远程链路状态合并（IPC 连接状态改进）'
 		await store.refresh();
 		expect(get(store).runtimeView.ipcClientConnected).toBe(false);
 
-		ipcClient = null; // 旧 runtime 不回报该字段
+		ipcClient = null; // legacy runtime does not report this field
 		await store.refresh();
 		expect(get(store).runtimeView.ipcClientConnected).toBeNull();
 	});
 
-	it('心跳失败清空 remote 状态并进入 error + 自动重连调度', async () => {
+	it('heartbeat failure clears remote state and enters error + auto reconnect scheduling', async () => {
 		let fail = false;
 		const store = await freshStore((command) => {
 			if (command === 'connect_ipc') return {};
@@ -86,14 +86,14 @@ describe('connection store 远程链路状态合并（IPC 连接状态改进）'
 		const result = await store.refresh();
 		expect(result).toBeNull();
 		const state: ConnectionState = get(store);
-		// error 为瞬时态：同 tick 内即被 scheduleReconnect 迁移为 reconnecting
+		// error is transient: migrated to reconnecting by scheduleReconnect within the same tick
 		expect(['error', 'reconnecting']).toContain(state.ipc.state);
 		expect(state.ipc.message).toContain('IPC read timeout');
-		expect(state.remote).toBeNull(); // 断线后远程状态未知，清空避免陈旧
-		expect(state.ipc.attempts).toBeGreaterThan(0); // 已调度重连
+		expect(state.remote).toBeNull(); // remote state unknown after disconnect; cleared to avoid staleness
+		expect(state.ipc.attempts).toBeGreaterThan(0); // reconnect scheduled
 	});
 
-	it('握手阶段（connect）即填充远程状态，GUI 重启后无需等待事件', async () => {
+	it('handshake (connect) fills remote state, so no need to wait for events after a GUI restart', async () => {
 		const store = await freshStore((command) => {
 			if (command === 'connect_ipc') return {};
 			if (command === 'get_ipc_state') return { connected: true, endpoint: 'unix:/tmp/w' };

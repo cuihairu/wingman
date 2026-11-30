@@ -14,12 +14,12 @@ async function fresh(): Promise<{ macros: MacrosStore; logs: LogsStore }> {
 	return { macros: macrosMod.macros, logs: logsMod.logs };
 }
 
-describe('macros store（dev 模式，无 __TAURI_INVOKE__）', () => {
+describe('macros store (dev mode, no __TAURI_INVOKE__)', () => {
 	beforeEach(() => {
 		delete (window as any)[INVOKE_KEY];
 	});
 
-	it('所有操作为 no-op 并返回安全默认值', async () => {
+	it('all operations are no-ops returning safe defaults', async () => {
 		const { macros } = await fresh();
 		await expect(macros.record()).resolves.toBeUndefined();
 		await expect(macros.stop()).resolves.toBe(0);
@@ -32,7 +32,7 @@ describe('macros store（dev 模式，无 __TAURI_INVOKE__）', () => {
 	});
 });
 
-describe('macros store（invoke 模式）', () => {
+describe('macros store (invoke mode)', () => {
 	let invokeMock: ReturnType<typeof vi.fn>;
 	let macros: MacrosStore;
 	let logs: LogsStore;
@@ -52,87 +52,87 @@ describe('macros store（invoke 模式）', () => {
 		delete (window as any)[INVOKE_KEY];
 	});
 
-	it('record 成功：recording 置位并记录日志', async () => {
+	it('record: sets recording and logs on success', async () => {
 		invokeMock.mockResolvedValue(null);
 		await macros.record();
 		expect(invokeMock).toHaveBeenCalledWith('macro_record');
 		expect(get(macros).recording).toBe(true);
-		expect(lastLog()).toBe('开始录制宏');
+		expect(lastLog()).toBe('开始录制宏'); // i18n-keep
 	});
 
-	it('record 失败：记录 error 日志且不置位', async () => {
+	it('record: logs an error and leaves recording unset on failure', async () => {
 		invokeMock.mockRejectedValue(new Error('hook busy'));
 		await macros.record();
 		expect(get(macros).recording).toBe(false);
-		expect(lastLog()).toContain('录制启动失败');
+		expect(lastLog()).toContain('录制启动失败'); // i18n-keep
 	});
 
-	it('stop 成功：返回事件数并更新 eventCount', async () => {
+	it('stop: returns the event count and updates eventCount on success', async () => {
 		invokeMock.mockResolvedValue({ eventCount: 42 });
 		await expect(macros.stop()).resolves.toBe(42);
 		expect(get(macros)).toMatchObject({ recording: false, eventCount: 42 });
-		expect(lastLog()).toBe('停止录制，捕获 42 个事件');
+		expect(lastLog()).toBe('停止录制，捕获 42 个事件'); // i18n-keep
 	});
 
-	it('stop 返回缺 eventCount 时按 0 处理', async () => {
+	it('stop treats a missing eventCount as 0', async () => {
 		invokeMock.mockResolvedValue({});
 		await expect(macros.stop()).resolves.toBe(0);
 		expect(get(macros).eventCount).toBe(0);
 	});
 
-	it('stop 失败：返回 0 并记录 error 日志', async () => {
+	it('stop: returns 0 and logs an error on failure', async () => {
 		invokeMock.mockRejectedValue('stop boom');
 		await expect(macros.stop()).resolves.toBe(0);
-		expect(lastLog()).toContain('停止录制失败');
+		expect(lastLog()).toContain('停止录制失败'); // i18n-keep
 	});
 
-	it('play 成功与失败分别记录日志', async () => {
+	it('play logs separately on success and failure', async () => {
 		invokeMock.mockResolvedValue(null);
 		await macros.play(50, 3);
 		expect(invokeMock).toHaveBeenCalledWith('macro_play', { speed: 50, repeat: 3 });
-		expect(lastLog()).toBe('宏回放完成');
+		expect(lastLog()).toBe('宏回放完成'); // i18n-keep
 
 		invokeMock.mockRejectedValue(new Error('replay error'));
 		await macros.play();
-		expect(lastLog()).toContain('宏回放失败');
+		expect(lastLog()).toContain('宏回放失败'); // i18n-keep
 	});
 
-	it('save 成功/失败返回布尔并记录日志', async () => {
+	it('save returns a boolean and logs on success/failure', async () => {
 		invokeMock.mockResolvedValue(null);
 		await expect(macros.save('D:/m1.json')).resolves.toBe(true);
-		expect(lastLog()).toBe('宏已保存: D:/m1.json');
+		expect(lastLog()).toBe('宏已保存: D:/m1.json'); // i18n-keep
 
 		invokeMock.mockRejectedValue('disk full');
 		await expect(macros.save('D:/m1.json')).resolves.toBe(false);
-		expect(lastLog()).toContain('保存宏失败');
+		expect(lastLog()).toContain('保存宏失败'); // i18n-keep
 	});
 
-	it('load 成功更新 eventCount，失败返回 false', async () => {
+	it('load updates eventCount on success and returns false on failure', async () => {
 		invokeMock.mockResolvedValue({ eventCount: 7 });
 		await expect(macros.load('D:/m1.json')).resolves.toBe(true);
 		expect(get(macros).eventCount).toBe(7);
-		expect(lastLog()).toBe('宏已载入: D:/m1.json');
+		expect(lastLog()).toBe('宏已载入: D:/m1.json'); // i18n-keep
 
 		invokeMock.mockRejectedValue('bad file');
 		await expect(macros.load('D:/m1.json')).resolves.toBe(false);
-		expect(lastLog()).toContain('载入宏失败');
+		expect(lastLog()).toContain('载入宏失败'); // i18n-keep
 	});
 
-	it('clear 成功清零 eventCount，失败记录日志', async () => {
+	it('clear resets eventCount on success and logs on failure', async () => {
 		invokeMock.mockImplementation(async (cmd: string) => {
 			if (cmd === 'macro_clear') return null;
 			throw new Error('x');
 		});
 		await macros.clear();
 		expect(get(macros).eventCount).toBe(0);
-		expect(lastLog()).toBe('已清空录制');
+		expect(lastLog()).toBe('已清空录制'); // i18n-keep
 
 		invokeMock.mockRejectedValue('clear failed');
 		await macros.clear();
-		expect(lastLog()).toContain('清空失败');
+		expect(lastLog()).toContain('清空失败'); // i18n-keep
 	});
 
-	it('refresh 成功同步状态；status 为 null 时保持现状；失败静默', async () => {
+	it('refresh syncs status on success, keeps state on null status, and fails silently', async () => {
 		invokeMock.mockResolvedValue({ recording: true, paused: false, eventCount: 12 });
 		await macros.refresh();
 		expect(get(macros)).toEqual({ recording: true, paused: false, eventCount: 12 });

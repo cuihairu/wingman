@@ -13,11 +13,11 @@ import {
 	uninstallTolerantStyleAttrStub,
 } from './helpers/test-utils';
 
-/** 屏幕预览页第五组：零尺寸截图的 overlay 隐藏、readPixel 二次取上下文失败、坐标清空与以坐标为中心。 */
+/** Screen preview page, group 5: zero-size screenshot overlay hiding, readPixel second context-acquisition failure, coordinate clearing, and Center on Coordinates. */
 
 const RECT_W = 128;
 const RECT_H = 72;
-const SURFACE_LABEL = '屏幕截图预览：拖拽框选区域，单击拾取坐标与颜色';
+const SURFACE_LABEL = '屏幕截图预览：拖拽框选区域，单击拾取坐标与颜色'; // i18n-keep
 
 beforeEach(async () => {
 	delete (window as any).__TAURI_INVOKE__;
@@ -37,13 +37,13 @@ afterEach(() => {
 
 async function waitImg(): Promise<HTMLImageElement> {
 	await waitFor(() => {
-		expect(screen.getByRole('img', { name: '屏幕截图' })).toBeInTheDocument();
+		expect(screen.getByRole('img', { name: '屏幕截图' })).toBeInTheDocument(); // i18n-keep
 	});
-	return screen.getByRole('img', { name: '屏幕截图' }) as HTMLImageElement;
+	return screen.getByRole('img', { name: '屏幕截图' }) as HTMLImageElement; // i18n-keep
 }
 
-describe('屏幕预览页：零尺寸截图（invoke 模式）', () => {
-	it('截图宽高为 0 时选框 overlay 隐藏', async () => {
+describe('screen preview page: zero-size screenshot (invoke mode)', () => {
+	it('hides the region overlay when the screenshot width and height are 0', async () => {
 		vi.resetModules();
 		localStorage.removeItem('wingman-settings');
 		localStorage.removeItem('wingman.theme');
@@ -68,14 +68,14 @@ describe('屏幕预览页：零尺寸截图（invoke 模式）', () => {
 			expect(overlay).toBeTruthy();
 			expect(overlay.getAttribute('style')).toContain('display: none');
 		});
-		// fresh 模块的 cleanup 未接入全局 afterEach，手动清理避免污染后续测试
+		// the fresh module render is not covered by the global afterEach cleanup, so clean manually to avoid polluting later tests
 		document.body.innerHTML = '';
 	});
 });
 
-describe('屏幕预览页：readPixel 上下文获取失败', () => {
-	it('离屏画布建立后再次取上下文返回 null 时取色为 null', async () => {
-		// 第一次 getContext（建画布）成功，之后（readPixel）返回 null
+describe('screen preview page: readPixel context acquisition failure', () => {
+	it('color picking yields null when the second context acquisition returns null after the offscreen canvas is created', async () => {
+		// the first getContext (creating the canvas) succeeds; later calls (readPixel) return null
 		const proto = (window as any).HTMLCanvasElement.prototype;
 		const real = proto.getContext;
 		let calls = 0;
@@ -94,12 +94,12 @@ describe('屏幕预览页：readPixel 上下文获取失败', () => {
 		const surface = screen.getByRole('img', { name: SURFACE_LABEL });
 		await fireEvent.pointerMove(surface, { clientX: 64, clientY: 36, pointerId: 1 });
 		await new Promise(r => setTimeout(r, 50));
-		// readPixel 返回 null：悬停读数不出现色块
+		// readPixel returns null, so the hover readout shows no swatch
 		expect(document.querySelector('.hover-readout .swatch')).toBeNull();
 	});
 
-	it('点击拾取时颜色为 null：坐标卡片显示但拾色结果区隐藏', async () => {
-		// 建画布成功，之后 readPixel 的 getContext 返回 null → pointer.color = null
+	it('when the picked color is null the coordinate card shows but the picked-color area stays hidden', async () => {
+		// the canvas is created successfully, then readPixel gets a null context, so pointer.color = null
 		const proto = (window as any).HTMLCanvasElement.prototype;
 		const real = proto.getContext;
 		let calls = 0;
@@ -121,14 +121,14 @@ describe('屏幕预览页：readPixel 上下文获取失败', () => {
 		await waitFor(() => {
 			expect(screen.getByText('128, 72')).toBeInTheDocument();
 		});
-		// pointer 存在但 color 为 null：不渲染拾色结果（.picked-color 隐藏）
+		// pointer exists but color is null: the picked-color result is not rendered (.picked-color hidden)
 		expect(document.querySelector('.coordinate-card')).toBeTruthy();
 		expect(document.querySelector('.picked-color')).toBeNull();
 	});
 });
 
-describe('屏幕预览页：坐标输入与以坐标为中心', () => {
-	it('区域宽高清零后以坐标为中心回退默认宽高', async () => {
+describe('screen preview page: coordinate inputs and Center on Coordinates', () => {
+	it('Center on Coordinates falls back to default dimensions after the region width/height are cleared', async () => {
 		render(Page);
 		const img = await waitImg();
 		makeImgLoaded(img, 1280, 720);
@@ -136,7 +136,7 @@ describe('屏幕预览页：坐标输入与以坐标为中心', () => {
 		await fireEvent.load(img);
 		await new Promise(r => setTimeout(r, 50));
 
-		// 单击拾取坐标（pointer 存在后「以坐标为中心」才可用）
+		// pick coordinates with a click (Center on Coordinates only works once a pointer exists)
 		const surface = screen.getByRole('img', { name: SURFACE_LABEL });
 		await fireEvent.pointerDown(surface, { clientX: 12.8, clientY: 7.2, pointerId: 1 });
 		await fireEvent.pointerUp(surface, { pointerId: 1 });
@@ -144,12 +144,12 @@ describe('屏幕预览页：坐标输入与以坐标为中心', () => {
 			expect(screen.getByText('128, 72')).toBeInTheDocument();
 		});
 
-		// W/H 清零 → region.width||240 / height||160 回退默认尺寸
+		// clearing W/H makes region.width||240 / height||160 fall back to the default sizes
 		const wInput = screen.getByLabelText('W') as HTMLInputElement;
 		await fireEvent.input(wInput, { target: { value: '' } });
 		const hInput = screen.getByLabelText('H') as HTMLInputElement;
 		await fireEvent.input(hInput, { target: { value: '' } });
-		await fireEvent.click(screen.getByRole('button', { name: '以坐标为中心' }));
+		await fireEvent.click(screen.getByRole('button', { name: '以坐标为中心' })); // i18n-keep
 		await new Promise(r => setTimeout(r, 50));
 
 		expect((screen.getByLabelText('W') as HTMLInputElement).value).toBe('240');

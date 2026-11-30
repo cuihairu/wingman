@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
 
 /**
- * 宏 store invoke 链路：record/stop/play/save/load/clear 的成功与失败路径、
- * 无 invoke 时的守卫早退、refresh 的空响应与异常吞掉、stop 的 ?? 0 回退。
+ * Macro store invoke path: success and failure paths for record/stop/play/save/load/clear,
+ * guard early-return without invoke, refresh empty response and swallowed errors, stop ?? 0 fallback.
  */
 
 async function fresh(handler: (cmd: string, args?: Record<string, unknown>) => unknown) {
@@ -34,18 +34,18 @@ afterEach(() => {
 	delete (window as any).__TAURI_INVOKE__;
 });
 
-describe('宏 store：invoke 成功路径', () => {
-	it('record 成功置 recording 并写日志', async () => {
+describe('macro store: invoke success paths', () => {
+	it('record sets recording and writes a log on success', async () => {
 		const { macros, logs } = await fresh((cmd) => {
 			if (cmd === 'macro_record') return {};
 			return {};
 		});
 		await macros.record();
 		expect(get(macros).recording).toBe(true);
-		expect(get(logs).some(e => e.message === '开始录制宏' && e.type === 'info')).toBe(true);
+		expect(get(logs).some(e => e.message === '开始录制宏' && e.type === 'info')).toBe(true); // i18n-keep
 	});
 
-	it('stop 返回事件数并写 success 日志', async () => {
+	it('stop returns the event count and writes a success log', async () => {
 		const { macros, logs } = await fresh((cmd) => {
 			if (cmd === 'macro_stop') return { eventCount: 7 };
 			return {};
@@ -53,10 +53,10 @@ describe('宏 store：invoke 成功路径', () => {
 		const count = await macros.stop();
 		expect(count).toBe(7);
 		expect(get(macros)).toMatchObject({ recording: false, eventCount: 7 });
-		expect(get(logs).some(e => e.message === '停止录制，捕获 7 个事件' && e.type === 'success')).toBe(true);
+		expect(get(logs).some(e => e.message === '停止录制，捕获 7 个事件' && e.type === 'success')).toBe(true); // i18n-keep
 	});
 
-	it('stop 响应缺 eventCount 时回退 0', async () => {
+	it('stop falls back to 0 when the response lacks eventCount', async () => {
 		const { macros } = await fresh((cmd) => {
 			if (cmd === 'macro_stop') return {};
 			return {};
@@ -66,7 +66,7 @@ describe('宏 store：invoke 成功路径', () => {
 		expect(get(macros).eventCount).toBe(0);
 	});
 
-	it('play 成功写回放完成日志', async () => {
+	it('play writes a playback-complete log on success', async () => {
 		const calls: Array<[string, Record<string, unknown> | undefined]> = [];
 		const { macros, logs } = await fresh((cmd, args) => {
 			calls.push([cmd, args]);
@@ -74,33 +74,33 @@ describe('宏 store：invoke 成功路径', () => {
 		});
 		await macros.play(50, 3);
 		expect(calls).toContainEqual(['macro_play', { speed: 50, repeat: 3 }]);
-		expect(get(logs).some(e => e.message === '宏回放完成' && e.type === 'success')).toBe(true);
+		expect(get(logs).some(e => e.message === '宏回放完成' && e.type === 'success')).toBe(true); // i18n-keep
 	});
 
-	it('save 成功返回 true 并写日志', async () => {
+	it('save returns true and writes a log on success', async () => {
 		const { macros, logs } = await fresh(() => ({}));
 		await expect(macros.save('m.json')).resolves.toBe(true);
-		expect(get(logs).some(e => e.message === '宏已保存: m.json' && e.type === 'success')).toBe(true);
+		expect(get(logs).some(e => e.message === '宏已保存: m.json' && e.type === 'success')).toBe(true); // i18n-keep
 	});
 
-	it('load 成功写入 eventCount 并返回 true', async () => {
+	it('load sets eventCount and returns true on success', async () => {
 		const { macros, logs } = await fresh((cmd) => {
 			if (cmd === 'macro_load') return { eventCount: 4 };
 			return {};
 		});
 		await expect(macros.load('m.json')).resolves.toBe(true);
 		expect(get(macros).eventCount).toBe(4);
-		expect(get(logs).some(e => e.message === '宏已载入: m.json' && e.type === 'success')).toBe(true);
+		expect(get(logs).some(e => e.message === '宏已载入: m.json' && e.type === 'success')).toBe(true); // i18n-keep
 	});
 
-	it('clear 成功清零事件数', async () => {
+	it('clear resets the event count on success', async () => {
 		const { macros, logs } = await fresh(() => ({}));
 		await macros.clear();
 		expect(get(macros).eventCount).toBe(0);
-		expect(get(logs).some(e => e.message === '已清空录制' && e.type === 'info')).toBe(true);
+		expect(get(logs).some(e => e.message === '已清空录制' && e.type === 'info')).toBe(true); // i18n-keep
 	});
 
-	it('refresh 用返回状态更新 store', async () => {
+	it('refresh updates the store with the returned status', async () => {
 		const { macros } = await fresh((cmd) => {
 			if (cmd === 'macro_status') return { recording: true, paused: false, eventCount: 9 };
 			return {};
@@ -109,7 +109,7 @@ describe('宏 store：invoke 成功路径', () => {
 		expect(get(macros)).toEqual({ recording: true, paused: false, eventCount: 9 });
 	});
 
-	it('refresh 收到空响应时保持原状态', async () => {
+	it('refresh keeps the current state on an empty response', async () => {
 		const { macros } = await fresh((cmd) => {
 			if (cmd === 'macro_status') return null;
 			return {};
@@ -119,52 +119,52 @@ describe('宏 store：invoke 成功路径', () => {
 	});
 });
 
-describe('宏 store：invoke 失败路径', () => {
-	it('record 失败写 error 日志', async () => {
+describe('macro store: invoke failure paths', () => {
+	it('record writes an error log on failure', async () => {
 		const { macros, logs } = await fresh(() => { throw new Error('hook busy'); });
 		await macros.record();
 		expect(get(macros).recording).toBe(false);
 		expect(get(logs).some(e => e.type === 'error' && e.message.includes('hook busy'))).toBe(true);
 	});
 
-	it('stop 失败返回 0 并写 error 日志', async () => {
+	it('stop returns 0 and writes an error log on failure', async () => {
 		const { macros, logs } = await fresh(() => { throw new Error('not recording'); });
 		await expect(macros.stop()).resolves.toBe(0);
 		expect(get(logs).some(e => e.type === 'error' && e.message.includes('not recording'))).toBe(true);
 	});
 
-	it('play 失败写 error 日志', async () => {
+	it('play writes an error log on failure', async () => {
 		const { logs } = await fresh(() => { throw new Error('no events'); });
 		const { macros } = { macros: await import('$lib/stores/macros').then(m => m.macros) };
 		await macros.play();
 		expect(get(logs).some(e => e.type === 'error' && e.message.includes('no events'))).toBe(true);
 	});
 
-	it('save 失败返回 false', async () => {
+	it('save returns false on failure', async () => {
 		const { macros, logs } = await fresh(() => { throw new Error('disk full'); });
 		await expect(macros.save('m.json')).resolves.toBe(false);
 		expect(get(logs).some(e => e.type === 'error' && e.message.includes('disk full'))).toBe(true);
 	});
 
-	it('load 失败返回 false', async () => {
+	it('load returns false on failure', async () => {
 		const { macros } = await fresh(() => { throw new Error('bad json'); });
 		await expect(macros.load('m.json')).resolves.toBe(false);
 	});
 
-	it('clear 失败写 error 日志', async () => {
+	it('clear writes an error log on failure', async () => {
 		const { macros, logs } = await fresh(() => { throw new Error('denied'); });
 		await macros.clear();
 		expect(get(logs).some(e => e.type === 'error' && e.message.includes('denied'))).toBe(true);
 	});
 
-	it('refresh 异常被吞掉不抛出', async () => {
+	it('refresh swallows exceptions without throwing', async () => {
 		const { macros } = await fresh(() => { throw new Error('ipc down'); });
 		await expect(macros.refresh()).resolves.toBeUndefined();
 	});
 });
 
-describe('宏 store：无 invoke 的 dev 守卫', () => {
-	it('dev 模式各操作均为 no-op', async () => {
+describe('macro store: dev guard without invoke', () => {
+	it('all operations are no-ops in dev mode', async () => {
 		const macros = await devMode();
 		await expect(macros.record()).resolves.toBeUndefined();
 		await expect(macros.stop()).resolves.toBe(0);

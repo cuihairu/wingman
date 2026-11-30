@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
- * App 外壳第二组（invoke 模式）：首次直连成功日志、autoStart 关闭守卫、
- * 自启脚本失败路径、5s 心跳的静默与断线日志。
- * 退避重连主链路见 app-invoke.test.ts。
+ * App shell group 2 (invoke mode): first direct-connect success log, autoStart-off guard,
+ * autostart script failure path, 5s heartbeat silence and disconnect log.
+ * See app-invoke.test.ts for the backoff-reconnect main path.
  */
 
 type Rtl = typeof import('@testing-library/svelte');
@@ -51,7 +51,7 @@ afterEach(() => {
 });
 
 const PROFILE_WITH_AUTOSTART = [{
-	id: 'p1', name: '自启配置', version: '1.0', description: '',
+	id: 'p1', name: 'autostart-profile', version: '1.0', description: '',
 	window: { title: '', className: '', processName: '', exactMatch: false, fullscreen: false },
 	colors: [], images: [], triggers: [],
 	scripts: [{ name: 'auto.lua', path: 'scripts/auto.lua', autoStart: true, restartOnCrash: false, priority: 0 }],
@@ -59,8 +59,8 @@ const PROFILE_WITH_AUTOSTART = [{
 	settings: {},
 }];
 
-describe('App 外壳（invoke 模式）第二组', () => {
-	it('首次直连成功：记录成功日志，autoStart 关闭时不自启脚本', { timeout: 20_000 }, async () => {
+describe('App shell (invoke mode) group 2', () => {
+	it('first direct connect succeeds: success log, no autostart when autoStart is off', { timeout: 20_000 }, async () => {
 		const startCalls: string[] = [];
 		const { render, waitFor, cleanup, logs, connection, App } = await fresh((cmd, args) => {
 			switch (cmd) {
@@ -81,19 +81,19 @@ describe('App 外壳（invoke 模式）第二组', () => {
 		try {
 			render(App);
 			await waitFor(() => {
-				expect(get(logs).some(e => e.type === 'success' && e.message === '已自动连接到本地 runtime IPC')).toBe(true);
+				expect(get(logs).some(e => e.type === 'success' && e.message === '已自动连接到本地 runtime IPC')).toBe(true); // i18n-keep
 			});
 			expect(get(connection).ipc.state).toBe('connected');
-			// autoStart=false → autoStartProfileScripts 直接 return，不发起 start_script
+			// autoStart=false → autoStartProfileScripts returns early, no start_script issued
 			await new Promise(r => setTimeout(r, 300));
 			expect(startCalls).toEqual([]);
-			expect(get(logs).some(e => e.message.includes('已自动启动脚本'))).toBe(false);
+			expect(get(logs).some(e => e.message.includes('已自动启动脚本'))).toBe(false); // i18n-keep
 		} finally {
 			cleanup();
 		}
 	});
 
-	it('自启脚本 start 失败记录错误日志', { timeout: 20_000 }, async () => {
+	it('autostart script start failure logs an error', { timeout: 20_000 }, async () => {
 		const { render, waitFor, cleanup, logs, App } = await fresh((cmd) => {
 			switch (cmd) {
 				case 'connect_ipc': return {};
@@ -111,14 +111,14 @@ describe('App 外壳（invoke 模式）第二组', () => {
 		try {
 			render(App);
 			await waitFor(() => {
-				expect(get(logs).some(e => e.type === 'error' && e.message.includes('自动启动脚本失败 auto.lua'))).toBe(true);
+				expect(get(logs).some(e => e.type === 'error' && e.message.includes('自动启动脚本失败 auto.lua'))).toBe(true); // i18n-keep
 			});
 		} finally {
 			cleanup();
 		}
 	});
 
-	it('心跳：未连接的 tick 静默返回', { timeout: 20_000 }, async () => {
+	it('heartbeat: tick while disconnected returns silently', { timeout: 20_000 }, async () => {
 		const { render, waitFor, cleanup, logs, App } = await fresh(() => {
 			throw new Error('ipc nowhere');
 		});
@@ -126,17 +126,17 @@ describe('App 外壳（invoke 模式）第二组', () => {
 		try {
 			render(App);
 			await waitFor(() => {
-				expect(get(logs).some(e => e.message.includes('自动连接失败'))).toBe(true);
+				expect(get(logs).some(e => e.message.includes('自动连接失败'))).toBe(true); // i18n-keep
 			});
-			// 5s 心跳 tick 时未连接 → 静默（不写「连接中断」日志）
+			// still disconnected at the 5s heartbeat tick → silent (no "connection lost" log)
 			await new Promise(r => setTimeout(r, 5400));
-			expect(get(logs).some(e => e.message.includes('与本地 runtime 的连接中断'))).toBe(false);
+			expect(get(logs).some(e => e.message.includes('与本地 runtime 的连接中断'))).toBe(false); // i18n-keep
 		} finally {
 			cleanup();
 		}
 	});
 
-	it('心跳：连接中 refresh 成功静默（不写断线日志）', { timeout: 20_000 }, async () => {
+	it('heartbeat: refresh success while connected stays silent (no disconnect log)', { timeout: 20_000 }, async () => {
 		const { render, waitFor, cleanup, logs, connection, App } = await fresh((cmd) => {
 			switch (cmd) {
 				case 'connect_ipc': return {};
@@ -155,15 +155,15 @@ describe('App 外壳（invoke 模式）第二组', () => {
 			await waitFor(() => {
 				expect(get(connection).ipc.state).toBe('connected');
 			});
-			// 心跳 tick 时 refresh 成功返回 status → !status 走 else 侧，不写断线日志
+			// heartbeat tick refresh succeeds with status → !status takes the else side, no disconnect log
 			await new Promise(r => setTimeout(r, 5400));
-			expect(get(logs).some(e => e.message.includes('与本地 runtime 的连接中断'))).toBe(false);
+			expect(get(logs).some(e => e.message.includes('与本地 runtime 的连接中断'))).toBe(false); // i18n-keep
 		} finally {
 			cleanup();
 		}
 	});
 
-	it('心跳：连接中 refresh 失败写断线日志', { timeout: 20_000 }, async () => {
+	it('heartbeat: refresh failure while connected writes disconnect log', { timeout: 20_000 }, async () => {
 		let statusOk = true;
 		const { render, waitFor, cleanup, logs, connection, App } = await fresh((cmd) => {
 			switch (cmd) {
@@ -185,11 +185,11 @@ describe('App 外壳（invoke 模式）第二组', () => {
 			await waitFor(() => {
 				expect(get(connection).ipc.state).toBe('connected');
 			});
-			// 等 dashboard 的 3s 自动刷新跑完一轮，让 5s 心跳 tick 成为首个失败的 refresh
+			// let the dashboard's 3s auto refresh finish one round so the 5s heartbeat tick is the first failing refresh
 			await new Promise(r => setTimeout(r, 3600));
 			statusOk = false;
 			await waitFor(() => {
-				expect(get(logs).some(e => e.message.includes('与本地 runtime 的连接中断'))).toBe(true);
+				expect(get(logs).some(e => e.message.includes('与本地 runtime 的连接中断'))).toBe(true); // i18n-keep
 			}, { timeout: 8000 });
 		} finally {
 			cleanup();

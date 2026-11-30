@@ -10,13 +10,13 @@ import {
 } from './helpers/test-utils';
 
 /**
- * ScreenPickerModal 补充路径：region 模式未按下的纯悬停移动、
- * color 模式就绪后画布 ctx 失效（readPixel/drawMagnifier 早退、读数无色值）、
- * 无关按键（非 Esc/Enter）不触发确认与关闭。
+ * ScreenPickerModal supplementary paths: pure hover movement without pressing in region mode,
+ * canvas context invalidation after color mode becomes ready (readPixel/drawMagnifier early-return, no color in readout),
+ * unrelated keys (not Esc/Enter) do not trigger confirm or close.
  */
 
-const CONTAINER_LABEL_REGION = '屏幕截图，拖拽选择区域';
-const CONTAINER_LABEL_COLOR = '屏幕截图，点击拾取颜色';
+const CONTAINER_LABEL_REGION = '屏幕截图，拖拽选择区域'; // i18n-keep
+const CONTAINER_LABEL_COLOR = '屏幕截图，点击拾取颜色'; // i18n-keep
 
 beforeEach(() => {
 	delete (window as any).__TAURI_INVOKE__;
@@ -30,41 +30,41 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('ScreenPickerModal 补充路径', () => {
-	it('region 模式未按下时悬停移动不进入拖拽', async () => {
+describe('ScreenPickerModal supplementary paths', () => {
+	it('hover movement without pressing does not start a drag in region mode', async () => {
 		const onconfirm = vi.fn();
 		const onclose = vi.fn();
 		render(ScreenPickerModal, { props: { mode: 'region', onconfirm, onclose } });
 		await readyPickerModal();
 		const container = screen.getByRole('img', { name: CONTAINER_LABEL_REGION });
-		// 无 pointerdown 直接 move：else if (dragStart) 的空侧
+		// move without pointerdown: exercises the empty else-if (dragStart) side
 		await fireEvent.pointerMove(container, { clientX: 30, clientY: 20, pointerId: 1 });
 		await new Promise(r => setTimeout(r, 20));
 		expect(document.querySelector('.sel-rect.dragging')).not.toBeInTheDocument();
-		expect(screen.getByRole('button', { name: '确定' })).toBeDisabled();
+		expect(screen.getByRole('button', { name: '确定' })).toBeDisabled(); // i18n-keep
 	});
 
-	it('color 模式就绪后 ctx 全部失效：readPixel/drawMagnifier 早退且读数无色值', async () => {
+	it('all contexts invalid after color mode is ready: readPixel/drawMagnifier early-return with no color in readout', async () => {
 		const onconfirm = vi.fn();
 		const onclose = vi.fn();
 		render(ScreenPickerModal, { props: { mode: 'color', onconfirm, onclose } });
 		await readyPickerModal();
-		// ready 后所有 getContext 返回 null：readPixel 与 drawMagnifier 均走 ctx 守卫早退
+		// after ready, all getContext calls return null: both readPixel and drawMagnifier take the ctx guard early-return
 		(window as any).HTMLCanvasElement.prototype.getContext = vi.fn(() => null);
 		const container = screen.getByRole('img', { name: CONTAINER_LABEL_COLOR });
-		// 第一次 move 建立 hoverPos（渲染放大镜与读数 DOM）
+		// first move establishes hoverPos (renders magnifier and readout DOM)
 		await fireEvent.pointerMove(container, { clientX: 30, clientY: 20, pointerId: 1 });
 		await new Promise(r => setTimeout(r, 20));
-		// 第二次 move：magnifierEl 已绑定，drawMagnifier 进入 ctx null 早退
+		// second move: magnifierEl is bound, drawMagnifier takes the ctx-null early-return
 		await fireEvent.pointerMove(container, { clientX: 32, clientY: 22, pointerId: 1 });
 		await new Promise(r => setTimeout(r, 20));
-		// hoverColor 为 null：读数区只有坐标，没有色块与色值
+		// hoverColor is null: readout has coordinates only, no swatch or hex value
 		expect(document.querySelector('.readout-swatch')).not.toBeInTheDocument();
 		expect(document.querySelector('.readout-hex')).not.toBeInTheDocument();
 		expect(screen.getByRole('dialog')).toBeInTheDocument();
 	});
 
-	it('无关按键（非 Esc/Enter）不触发确认与关闭', async () => {
+	it('unrelated keys (not Esc/Enter) do not trigger confirm or close', async () => {
 		const onconfirm = vi.fn();
 		const onclose = vi.fn();
 		render(ScreenPickerModal, { props: { mode: 'region', onconfirm, onclose } });

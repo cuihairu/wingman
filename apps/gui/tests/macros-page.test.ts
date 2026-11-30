@@ -12,45 +12,45 @@ beforeEach(async () => {
 	await connection.disconnect();
 });
 
-describe('宏录制页面（dev 模式）', () => {
-	it('未连接显示不可用提示', () => {
+describe('macro recording page (dev mode)', () => {
+	it('shows an unavailable notice when disconnected', () => {
 		render(Page);
-		expect(screen.getByText('宏功能当前不可用')).toBeInTheDocument();
-		expect(screen.getByText('runtime IPC 未连接')).toBeInTheDocument();
-		expect(screen.queryByRole('button', { name: '开始录制' })).not.toBeInTheDocument();
+		expect(screen.getByText('宏功能当前不可用')).toBeInTheDocument(); // i18n-keep
+		expect(screen.getByText('runtime IPC 未连接')).toBeInTheDocument(); // i18n-keep
+		expect(screen.queryByRole('button', { name: '开始录制' })).not.toBeInTheDocument(); // i18n-keep
 	});
 
-	it('连接后渲染指标卡与空闲状态', async () => {
+	it('renders metric cards and idle state after connecting', async () => {
 		await connection.connect();
 		render(Page);
-		expect(screen.getByText('准备就绪')).toBeInTheDocument();
-		expect(screen.getByText('录制控制')).toBeInTheDocument();
-		expect(screen.getByText('回放参数')).toBeInTheDocument();
-		expect(screen.getByText('保存与载入')).toBeInTheDocument();
-		// 指标：已捕获 0、速度 100%、重复 1、状态 空闲
+		expect(screen.getByText('准备就绪')).toBeInTheDocument(); // i18n-keep
+		expect(screen.getByText('录制控制')).toBeInTheDocument(); // i18n-keep
+		expect(screen.getByText('回放参数')).toBeInTheDocument(); // i18n-keep
+		expect(screen.getByText('保存与载入')).toBeInTheDocument(); // i18n-keep
+		// metrics: 0 captured, 100% speed, 1 repeat, idle status
 		expect(screen.getByText('0')).toBeInTheDocument();
 		expect(screen.getByText('100%')).toBeInTheDocument();
-		expect(screen.getByText('空闲')).toBeInTheDocument();
+		expect(screen.getByText('空闲')).toBeInTheDocument(); // i18n-keep
 	});
 
-	it('dev 模式录制为 no-op，保存/载入路径为空时提示', async () => {
+	it('recording is a no-op in dev mode, with prompts for empty save/load paths', async () => {
 		await connection.connect();
 		render(Page);
 
-		await fireEvent.click(screen.getByRole('button', { name: '开始录制' }));
-		expect(screen.getByText('当前未录制')).toBeInTheDocument(); // no-op 后状态不变
+		await fireEvent.click(screen.getByRole('button', { name: '开始录制' })); // i18n-keep
+		expect(screen.getByText('当前未录制')).toBeInTheDocument(); // no-op leaves the state unchanged // i18n-keep
 
-		await fireEvent.click(screen.getByRole('button', { name: '保存为 JSON' }));
-		await fireEvent.click(screen.getByRole('button', { name: '载入宏文件' }));
+		await fireEvent.click(screen.getByRole('button', { name: '保存为 JSON' })); // i18n-keep
+		await fireEvent.click(screen.getByRole('button', { name: '载入宏文件' })); // i18n-keep
 		const messages = get(logs).map(e => e.message);
-		expect(messages).toContain('请输入保存路径');
-		expect(messages).toContain('请输入载入路径');
+		expect(messages).toContain('请输入保存路径'); // i18n-keep
+		expect(messages).toContain('请输入载入路径'); // i18n-keep
 		expect(messages.every((m, i) => get(logs)[i].type === 'warning')).toBe(true);
 	});
 
-	it('dev 模式清空会话按钮在无事件时禁用', async () => {
+	it('disables the clear-session button when no events exist in dev mode', async () => {
 		await connection.connect();
 		render(Page);
-		expect(screen.getByRole('button', { name: '清空会话' })).toBeDisabled();
+		expect(screen.getByRole('button', { name: '清空会话' })).toBeDisabled(); // i18n-keep
 	});
 });

@@ -13,11 +13,11 @@ import {
 	uninstallTolerantStyleAttrStub,
 } from './helpers/test-utils';
 
-/** 屏幕预览页第四组：画布建立的空图/空上下文路径、矩形零防御、零宽区域 overlay 隐藏。 */
+/** Screen preview page, group 4: empty-image/empty-context canvas creation paths, zero-rect defense, zero-width region overlay hiding. */
 
 const RECT_W = 128;
 const RECT_H = 72;
-const SURFACE_LABEL = '屏幕截图预览：拖拽框选区域，单击拾取坐标与颜色';
+const SURFACE_LABEL = '屏幕截图预览：拖拽框选区域，单击拾取坐标与颜色'; // i18n-keep
 
 beforeEach(async () => {
 	delete (window as any).__TAURI_INVOKE__;
@@ -37,16 +37,16 @@ afterEach(() => {
 
 async function waitImg(): Promise<HTMLImageElement> {
 	await waitFor(() => {
-		expect(screen.getByRole('img', { name: '屏幕截图' })).toBeInTheDocument();
+		expect(screen.getByRole('img', { name: '屏幕截图' })).toBeInTheDocument(); // i18n-keep
 	});
-	return screen.getByRole('img', { name: '屏幕截图' }) as HTMLImageElement;
+	return screen.getByRole('img', { name: '屏幕截图' }) as HTMLImageElement; // i18n-keep
 }
 
-describe('屏幕预览页：画布建立空值路径', () => {
-	it('图片 naturalWidth 为 0 时不建立画布', async () => {
+describe('screen preview page: empty-value canvas creation paths', () => {
+	it('does not create a canvas when the image naturalWidth is 0', async () => {
 		render(Page);
 		const img = await waitImg();
-		// complete=true 但 naturalWidth=0：if 判定失败转 onload，draw 里再次早退
+		// complete=true but naturalWidth=0: the if check fails and falls to onload, where draw early-returns again
 		makeImgLoaded(img, 0, 0);
 		stubRect(img, 0, 0, RECT_W, RECT_H);
 		await fireEvent.load(img);
@@ -56,12 +56,12 @@ describe('屏幕预览页：画布建立空值路径', () => {
 		const surface = screen.getByRole('img', { name: SURFACE_LABEL });
 		await fireEvent.pointerDown(surface, { clientX: 12.8, clientY: 7.2, pointerId: 1 });
 		await fireEvent.pointerUp(surface, { pointerId: 1 });
-		// hasImage=false：无坐标记录
+		// hasImage=false, so no coordinates are recorded
 		expect(screen.queryByText('128, 72')).not.toBeInTheDocument();
 	});
 
-	it('离屏画布上下文获取失败时不建立画布', async () => {
-		// 重建 stub 后立刻改为返回 null：draw 内 getContext 返回 null → 早退
+	it('does not create a canvas when the offscreen context cannot be acquired', async () => {
+		// after reinstalling the stub, make it return null immediately: draw sees a null getContext and early-returns
 		const proto = (window as any).HTMLCanvasElement.prototype;
 		proto.getContext = vi.fn(() => null);
 		render(Page);
@@ -74,23 +74,23 @@ describe('屏幕预览页：画布建立空值路径', () => {
 	});
 });
 
-describe('屏幕预览页：未就绪时的指针移动', () => {
-	it('画布未建立时 pointermove 被 hasImage 守卫拦截', async () => {
+describe('screen preview page: pointer movement before readiness', () => {
+	it('pointermove is intercepted by the hasImage guard before the canvas exists', async () => {
 		render(Page);
 		const img = await waitImg();
 		makeImgLoaded(img, 1280, 720);
 		stubRect(img, 0, 0, RECT_W, RECT_H);
-		// 不触发 load → offscreen 未建立
+		// no load event fired, so the offscreen canvas is not created
 		const surface = screen.getByRole('img', { name: SURFACE_LABEL });
 		await fireEvent.pointerMove(surface, { clientX: 64, clientY: 36, pointerId: 1 });
 		await new Promise(r => setTimeout(r, 50));
-		// 悬停读数不出现
+		// no hover readout appears
 		expect(screen.queryByText('640,360')).not.toBeInTheDocument();
 	});
 });
 
-describe('屏幕预览页：零宽区域', () => {
-	it('区域宽高清零后选框隐藏且复制区域按钮禁用', async () => {
+describe('screen preview page: zero-width region', () => {
+	it('clearing the region width hides the overlay and disables the Copy Region button', async () => {
 		render(Page);
 		const img = await waitImg();
 		makeImgLoaded(img, 1280, 720);
@@ -98,7 +98,7 @@ describe('屏幕预览页：零宽区域', () => {
 		await fireEvent.load(img);
 		await new Promise(r => setTimeout(r, 0));
 
-		// 默认 region 为全图（overlay 可见）；W 清零后 overlay 隐藏
+		// by default the region is the full image (overlay visible); clearing W hides the overlay
 		const overlay = document.querySelector('.region-overlay') as HTMLElement;
 		expect(overlay.getAttribute('style')).not.toContain('display: none');
 
@@ -106,8 +106,8 @@ describe('屏幕预览页：零宽区域', () => {
 		await fireEvent.input(wInput, { target: { value: '' } });
 		await new Promise(r => setTimeout(r, 0));
 		expect(overlay.getAttribute('style')).toContain('display: none');
-		// 复制区域按钮禁用；以坐标为中心（无 pointer）也禁用
-		expect(screen.getByRole('button', { name: '复制区域' })).toBeDisabled();
-		expect(screen.getByRole('button', { name: '以坐标为中心' })).toBeDisabled();
+		// Copy Region is disabled; Center on Coordinates is also disabled without a pointer
+		expect(screen.getByRole('button', { name: '复制区域' })).toBeDisabled(); // i18n-keep
+		expect(screen.getByRole('button', { name: '以坐标为中心' })).toBeDisabled(); // i18n-keep
 	});
 });

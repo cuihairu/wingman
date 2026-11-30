@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
- * 宏页面 invoke 模式：录制中状态全链路（状态徽标/横幅/时间轴/停止按钮）、
- * 停止后事件数回填、保存与载入携带路径调用（非空路径走 else 侧）。
- * dev 模式（no-op 守卫）与空路径提示见 macros-page。
- * 与其他 invoke 模式文件一致：整体重置模块注册表后动态加载全部依赖
- * （含 @testing-library/svelte，避免双 svelte runtime 实例导致 effect_orphan）。
+ * Macros page invoke mode: full recording-state flow (status badge/banner/timeline/stop button),
+ * event count backfill after stop, save/load calls carrying a path (non-empty path takes the else side).
+ * Dev mode (no-op guard) and empty-path prompts are covered in macros-page.
+ * Consistent with other invoke-mode files: reset the module registry wholesale then dynamically load all
+ * dependencies (including @testing-library/svelte, avoiding a duplicate svelte runtime causing effect_orphan).
  */
 
 type Handler = (cmd: string, args?: Record<string, unknown>) => unknown;
@@ -55,8 +55,8 @@ afterEach(() => {
 	delete (window as any).__TAURI_INVOKE__;
 });
 
-describe('宏页面（invoke 模式）', () => {
-	it('录制中：徽标/横幅/时间轴切换并出现停止按钮，停止后回填事件数', async () => {
+describe('macros page (invoke mode)', () => {
+	it('while recording: badge/banner/timeline switch and stop button appears; event count backfills after stop', async () => {
 		const { Page, connection } = await setup((cmd) => {
 			if (cmd === 'macro_record') return {};
 			if (cmd === 'macro_stop') return { eventCount: 5 };
@@ -65,26 +65,26 @@ describe('宏页面（invoke 模式）', () => {
 		});
 		try {
 			rtl.render(Page);
-			await rtl.fireEvent.click(rtl.screen.getByRole('button', { name: '开始录制' }));
+			await rtl.fireEvent.click(rtl.screen.getByRole('button', { name: '开始录制' })); // i18n-keep
 			await rtl.waitFor(() => {
-				expect(rtl.screen.getByText('录制进行中')).toBeInTheDocument();
+				expect(rtl.screen.getByText('录制进行中')).toBeInTheDocument(); // i18n-keep
 			});
-			expect(rtl.screen.getByText('正在捕获全局输入')).toBeInTheDocument();
-			expect(rtl.screen.getByText('录制中')).toBeInTheDocument();
-			expect(rtl.screen.getByRole('button', { name: '停止录制' })).toBeInTheDocument();
-			expect(rtl.screen.queryByRole('button', { name: '开始录制' })).not.toBeInTheDocument();
+			expect(rtl.screen.getByText('正在捕获全局输入')).toBeInTheDocument(); // i18n-keep
+			expect(rtl.screen.getByText('录制中')).toBeInTheDocument(); // i18n-keep
+			expect(rtl.screen.getByRole('button', { name: '停止录制' })).toBeInTheDocument(); // i18n-keep
+			expect(rtl.screen.queryByRole('button', { name: '开始录制' })).not.toBeInTheDocument(); // i18n-keep
 
-			await rtl.fireEvent.click(rtl.screen.getByRole('button', { name: '停止录制' }));
+			await rtl.fireEvent.click(rtl.screen.getByRole('button', { name: '停止录制' })); // i18n-keep
 			await rtl.waitFor(() => {
-				expect(rtl.screen.getByText('准备就绪')).toBeInTheDocument();
+				expect(rtl.screen.getByText('准备就绪')).toBeInTheDocument(); // i18n-keep
 			});
-			expect(rtl.screen.getByText('当前未录制')).toBeInTheDocument();
+			expect(rtl.screen.getByText('当前未录制')).toBeInTheDocument(); // i18n-keep
 		} finally {
 			await connection.disconnect();
 		}
 	});
 
-	it('保存：非空路径调用 macro_save 成功写日志', async () => {
+	it('save: non-empty path calls macro_save and writes a log on success', async () => {
 		const { Page, connection, logs } = await setup((cmd) => {
 			if (cmd === 'macro_status') return { recording: false, paused: false, eventCount: 3 };
 			return {};
@@ -95,9 +95,9 @@ describe('宏页面（invoke 模式）', () => {
 				expect(rtl.screen.getByText('3 events')).toBeInTheDocument();
 			});
 			await rtl.fireEvent.input(rtl.screen.getAllByPlaceholderText('D:/macros/m1.json')[0], { target: { value: 'm1.json' } });
-			await rtl.fireEvent.click(rtl.screen.getByRole('button', { name: '保存为 JSON' }));
+			await rtl.fireEvent.click(rtl.screen.getByRole('button', { name: '保存为 JSON' })); // i18n-keep
 			await rtl.waitFor(() => {
-				expect(get(logs).some(e => e.message === '宏已保存: m1.json' && e.type === 'success')).toBe(true);
+				expect(get(logs).some(e => e.message === '宏已保存: m1.json' && e.type === 'success')).toBe(true); // i18n-keep
 			});
 			const saveCall = invokeLog().find(c => c.cmd === 'macro_save');
 			expect(saveCall?.args).toEqual({ path: 'm1.json' });
@@ -106,7 +106,7 @@ describe('宏页面（invoke 模式）', () => {
 		}
 	});
 
-	it('载入：非空路径调用 macro_load 并更新事件计数', async () => {
+	it('load: non-empty path calls macro_load and updates the event count', async () => {
 		const { Page, connection } = await setup((cmd) => {
 			if (cmd === 'macro_load') return { eventCount: 9 };
 			if (cmd === 'macro_status') return { recording: false, paused: false, eventCount: 0 };
@@ -115,9 +115,9 @@ describe('宏页面（invoke 模式）', () => {
 		try {
 			rtl.render(Page);
 			const inputs = rtl.screen.getAllByPlaceholderText('D:/macros/m1.json');
-			// 第二个同 placeholder 输入框为载入路径
+			// the second input with the same placeholder is the load path
 			await rtl.fireEvent.input(inputs[inputs.length - 1], { target: { value: 'm2.json' } });
-			await rtl.fireEvent.click(rtl.screen.getByRole('button', { name: '载入宏文件' }));
+			await rtl.fireEvent.click(rtl.screen.getByRole('button', { name: '载入宏文件' })); // i18n-keep
 			await rtl.waitFor(() => {
 				expect(rtl.screen.getByText('9 events')).toBeInTheDocument();
 			});

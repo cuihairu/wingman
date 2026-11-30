@@ -10,27 +10,27 @@ beforeEach(() => {
 	logs.clear();
 });
 
-/// 读取四张计数卡的数字
+/// Read the numbers on the four metric cards
 function cardValues(container: HTMLElement): string[] {
 	return [...container.querySelectorAll('.metric-card strong')].map(el => el.textContent ?? '');
 }
 
-describe('日志页面', () => {
-	it('空态渲染与禁用的导出/清空按钮', () => {
+describe('Logs page', () => {
+	it('empty state renders with disabled export/clear buttons', () => {
 		const { container } = render(Page);
-		expect(screen.getByText('系统日志')).toBeInTheDocument();
-		expect(screen.getByText('还没有日志')).toBeInTheDocument();
-		expect(screen.getByRole('button', { name: '导出' })).toBeDisabled();
-		expect(screen.getByRole('button', { name: '清空' })).toBeDisabled();
+		expect(screen.getByText('系统日志')).toBeInTheDocument(); // i18n-keep
+		expect(screen.getByText('还没有日志')).toBeInTheDocument(); // i18n-keep
+		expect(screen.getByRole('button', { name: '导出' })).toBeDisabled(); // i18n-keep
+		expect(screen.getByRole('button', { name: '清空' })).toBeDisabled(); // i18n-keep
 		expect(cardValues(container)).toEqual(['0', '0', '0', '0']);
 	});
 
-	it('条目渲染时间、级别徽章与来源缩写', () => {
-		logs.add('GUI 操作', 'info');
-		logs.addRuntime('runtime 上报', 'warning');
+	it('entries render time, level badge and source abbreviation', () => {
+		logs.add('GUI action', 'info');
+		logs.addRuntime('runtime report', 'warning');
 		const { container } = render(Page);
-		expect(screen.getByText('GUI 操作')).toBeInTheDocument();
-		expect(screen.getByText('runtime 上报')).toBeInTheDocument();
+		expect(screen.getByText('GUI action')).toBeInTheDocument();
+		expect(screen.getByText('runtime report')).toBeInTheDocument();
 		expect(container.querySelector('.log-level.log-info')!.textContent).toBe('INFO');
 		expect(container.querySelector('.log-level.log-warning')!.textContent).toBe('WARNING');
 		expect(container.querySelector('.src-gui')).toBeInTheDocument();
@@ -38,7 +38,7 @@ describe('日志页面', () => {
 		expect(screen.getByText('2 lines')).toBeInTheDocument();
 	});
 
-	it('计数卡统计总量/来源/警告/错误', () => {
+	it('metric cards count total/source/warnings/errors', () => {
 		logs.add('a', 'info');
 		logs.add('b', 'error');
 		logs.add('c', 'error');
@@ -48,73 +48,73 @@ describe('日志页面', () => {
 		expect(cardValues(container)).toEqual(['5', '1', '1', '2']);
 	});
 
-	it('级别筛选与来源筛选组合', async () => {
-		logs.add('info 行', 'info');
-		logs.add('error 行', 'error');
-		logs.addRuntime('runtime 行', 'info');
+	it('level filter combined with source filter', async () => {
+		logs.add('info line', 'info');
+		logs.add('error line', 'error');
+		logs.addRuntime('runtime line', 'info');
 		const { container } = render(Page);
 
-		// 级别组：错误
-		await fireEvent.click(screen.getByRole('button', { name: '错误' }));
-		expect(screen.getByText('error 行')).toBeInTheDocument();
-		expect(screen.queryByText('info 行')).not.toBeInTheDocument();
+		// level group: errors
+		await fireEvent.click(screen.getByRole('button', { name: '错误' })); // i18n-keep
+		expect(screen.getByText('error line')).toBeInTheDocument();
+		expect(screen.queryByText('info line')).not.toBeInTheDocument();
 		expect(screen.getByText('1 lines')).toBeInTheDocument();
 
-		// 叠加来源组：GUI → error 行仍是 gui 来源，保留
-		const sourceGroup = container.querySelectorAll('[aria-label="日志来源筛选"] button');
+		// stack the source group: GUI → "error line" still has gui source, kept
+		const sourceGroup = container.querySelectorAll('[aria-label="日志来源筛选"] button'); // i18n-keep
 		await fireEvent.click(sourceGroup[1]); // GUI
-		expect(screen.getByText('error 行')).toBeInTheDocument();
+		expect(screen.getByText('error line')).toBeInTheDocument();
 
-		// 复位级别组的全部
-		const levelGroup = container.querySelectorAll('[aria-label="日志等级筛选"] button');
-		await fireEvent.click(levelGroup[0]); // 全部
-		expect(screen.getByText('2 lines')).toBeInTheDocument(); // error 行 + runtime 行（GUI 筛选排除 gui 的 info 行）
+		// reset the level group to all
+		const levelGroup = container.querySelectorAll('[aria-label="日志等级筛选"] button'); // i18n-keep
+		await fireEvent.click(levelGroup[0]); // All
+		expect(screen.getByText('2 lines')).toBeInTheDocument(); // error line + runtime line (the GUI filter excludes gui's info line)
 	});
 
-	it('搜索关键字匹配消息，无匹配显示空态与清除筛选', async () => {
-		logs.add('alpha 启动完成', 'info');
-		logs.add('beta 失败', 'error');
+	it('search matches message text; no match shows the empty state and clear filters', async () => {
+		logs.add('alpha started', 'info');
+		logs.add('beta failed', 'error');
 		render(Page);
-		const search = screen.getByPlaceholderText('搜索日志内容或时间');
+		const search = screen.getByPlaceholderText('搜索日志内容或时间'); // i18n-keep
 
 		await fireEvent.input(search, { target: { value: 'beta' } });
-		expect(screen.getByText('beta 失败')).toBeInTheDocument();
-		expect(screen.queryByText('alpha 启动完成')).not.toBeInTheDocument();
+		expect(screen.getByText('beta failed')).toBeInTheDocument();
+		expect(screen.queryByText('alpha started')).not.toBeInTheDocument();
 		expect(screen.getByText('1 lines')).toBeInTheDocument();
 
-		await fireEvent.input(search, { target: { value: 'zzz-不存在' } });
-		expect(screen.getByText('没有匹配项')).toBeInTheDocument();
+		await fireEvent.input(search, { target: { value: 'zzz-none' } });
+		expect(screen.getByText('没有匹配项')).toBeInTheDocument(); // i18n-keep
 
-		await fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+		await fireEvent.click(screen.getByRole('button', { name: '清除筛选' })); // i18n-keep
 		expect(screen.getByText('2 lines')).toBeInTheDocument();
 		expect((search as HTMLInputElement).value).toBe('');
 	});
 
-	it('dropped 横幅显示累计丢弃数', async () => {
+	it('dropped banner shows the cumulative dropped count', async () => {
 		render(Page);
-		expect(screen.queryByText(/事件缓冲溢出/)).not.toBeInTheDocument();
+		expect(screen.queryByText(/事件缓冲溢出/)).not.toBeInTheDocument(); // i18n-keep
 
 		logs.notifyDropped(7);
 		await waitFor(() => {
-			expect(screen.getByText(/累计丢弃 7 条事件/)).toBeInTheDocument();
+			expect(screen.getByText(/累计丢弃 7 条事件/)).toBeInTheDocument(); // i18n-keep
 		});
 	});
 
-	it('清空按钮重置日志', async () => {
+	it('clear button resets logs', async () => {
 		logs.add('some log', 'info');
 		render(Page);
-		await fireEvent.click(screen.getByRole('button', { name: '清空' }));
+		await fireEvent.click(screen.getByRole('button', { name: '清空' })); // i18n-keep
 		expect(get(logs)).toHaveLength(0);
-		expect(screen.getByText('还没有日志')).toBeInTheDocument();
+		expect(screen.getByText('还没有日志')).toBeInTheDocument(); // i18n-keep
 	});
 
-	it('导出生成下载链接', async () => {
-		logs.add('导出我', 'info');
+	it('export creates a download link', async () => {
+		logs.add('export-me', 'info');
 		const { create, revoke } = installObjectURLStub();
 		const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 		render(Page);
 
-		await fireEvent.click(screen.getByRole('button', { name: '导出' }));
+		await fireEvent.click(screen.getByRole('button', { name: '导出' })); // i18n-keep
 		expect(create).toHaveBeenCalledTimes(1);
 		expect(clickSpy).toHaveBeenCalledTimes(1);
 		expect(revoke).toHaveBeenCalledTimes(1);
@@ -123,41 +123,41 @@ describe('日志页面', () => {
 		clickSpy.mockRestore();
 	});
 
-	it('点击日志条目复制到剪贴板，剪贴板不可用时静默', async () => {
+	it('clicking a log entry copies it to the clipboard; silent when the clipboard is unavailable', async () => {
 		const clip = installClipboardStub();
-		logs.add('复制这行', 'warning');
+		logs.add('copy this line', 'warning');
 		render(Page);
-		await fireEvent.click(screen.getByText('复制这行'));
+		await fireEvent.click(screen.getByText('copy this line'));
 		await waitFor(() => {
 			expect(clip.written).toHaveLength(1);
 		});
-		expect(clip.written[0]).toContain('[WARNING] [gui] 复制这行');
+		expect(clip.written[0]).toContain('[WARNING] [gui] copy this line');
 
-		// 移除剪贴板：copyEntry 的 catch 静默
+		// remove the clipboard: copyEntry's catch stays silent
 		delete (navigator as any).clipboard;
-		await fireEvent.click(screen.getByText('复制这行'));
+		await fireEvent.click(screen.getByText('copy this line'));
 		expect(clip.written).toHaveLength(1);
 	});
 
-	it('滚动离开底部后新日志显示跳转按钮', async () => {
+	it('jump button appears for new logs after scrolling away from the bottom', async () => {
 		for (let i = 0; i < 5; i++) logs.add(`line-${i}`, 'info');
 		const { container } = render(Page);
 		const logBox = container.querySelector('.log-container') as HTMLElement;
 
-		// stub 滚动几何：滚离底部
+		// stub scroll geometry: scrolled away from the bottom
 		Object.defineProperty(logBox, 'scrollHeight', { value: 1000, configurable: true });
 		Object.defineProperty(logBox, 'clientHeight', { value: 200, configurable: true });
 		logBox.scrollTop = 100;
 		await fireEvent.scroll(logBox);
 
-		logs.add('新日志 1', 'info');
-		logs.add('新日志 2', 'info');
+		logs.add('new log 1', 'info');
+		logs.add('new log 2', 'info');
 		await waitFor(() => {
-			expect(screen.getByText(/2 条新日志/)).toBeInTheDocument();
+			expect(screen.getByText(/2 条新日志/)).toBeInTheDocument(); // i18n-keep
 		});
 
-		// 点击回到底部，按钮消失
-		await fireEvent.click(screen.getByText(/2 条新日志/));
-		expect(screen.queryByText(/条新日志/)).not.toBeInTheDocument();
+		// clicking returns to the bottom, button disappears
+		await fireEvent.click(screen.getByText(/2 条新日志/)); // i18n-keep
+		expect(screen.queryByText(/条新日志/)).not.toBeInTheDocument(); // i18n-keep
 	});
 });

@@ -9,7 +9,7 @@ describe('logs store', () => {
 		settings.update({ logLevel: 'info' });
 	});
 
-	it('add 默认 info 级别，来源为 GUI，时间为 [hh:mm:ss] 格式', () => {
+	it('add defaults to info level, gui source, [hh:mm:ss] time format', () => {
 		logs.add('hello');
 		const entries = get(logs);
 		expect(entries).toHaveLength(1);
@@ -17,12 +17,12 @@ describe('logs store', () => {
 		expect(entries[0].time).toMatch(/^\[\d{2}:\d{2}:\d{2}\]$/);
 	});
 
-	it('add 可指定级别', () => {
+	it('add can specify a level', () => {
 		logs.add('boom', 'error');
 		expect(get(logs)[0].type).toBe('error');
 	});
 
-	it('addRuntime 受 settings.logLevel 过滤：info 级别下 debug 在入口被丢弃', () => {
+	it('addRuntime is filtered by settings.logLevel: debug is dropped at the entry under the info level', () => {
 		logs.addRuntime('debug line', 'debug');
 		expect(get(logs)).toHaveLength(0);
 
@@ -31,7 +31,7 @@ describe('logs store', () => {
 		expect(get(logs)[0]).toMatchObject({ message: 'warn line', type: 'warning', source: 'runtime' });
 	});
 
-	it('settings.logLevel=debug 时所有级别放行', () => {
+	it('settings.logLevel=debug lets all levels through', () => {
 		settings.update({ logLevel: 'debug' });
 		logs.addRuntime('d', 'debug');
 		logs.addRuntime('i', 'info');
@@ -39,7 +39,7 @@ describe('logs store', () => {
 		expect(get(logs)).toHaveLength(3);
 	});
 
-	it('settings.logLevel=error 时仅 error 放行', () => {
+	it('settings.logLevel=error lets only error through', () => {
 		settings.update({ logLevel: 'error' });
 		logs.addRuntime('w', 'warning');
 		expect(get(logs)).toHaveLength(0);
@@ -47,7 +47,7 @@ describe('logs store', () => {
 		expect(get(logs)).toHaveLength(1);
 	});
 
-	it('addRuntime 优先使用事件时间戳，缺失或非法时回退当前时间', () => {
+	it('addRuntime prefers the event timestamp; falls back to now when missing or invalid', () => {
 		const ts = new Date('2024-01-01T10:20:30').getTime();
 		logs.addRuntime('with ts', 'info', ts);
 		logs.addRuntime('bad ts', 'info', Number.NaN);
@@ -59,7 +59,7 @@ describe('logs store', () => {
 		expect(entries[2].time).toMatch(/^\[\d{2}:\d{2}:\d{2}\]$/);
 	});
 
-	it('notifyDropped 只增不减，非数字忽略', () => {
+	it('notifyDropped only increases, non-numbers ignored', () => {
 		logs.notifyDropped(5);
 		expect(get(logs.dropped)).toBe(5);
 		logs.notifyDropped(3);
@@ -70,7 +70,7 @@ describe('logs store', () => {
 		expect(get(logs.dropped)).toBe(9);
 	});
 
-	it('超过 1000 条时裁剪最旧日志', () => {
+	it('trims the oldest logs beyond 1000 entries', () => {
 		settings.update({ logLevel: 'debug' });
 		for (let i = 0; i < 1002; i++) logs.addRuntime(`m${i}`, 'info');
 		const entries = get(logs);
@@ -79,7 +79,7 @@ describe('logs store', () => {
 		expect(entries[999].message).toBe('m1001');
 	});
 
-	it('clear 同时清空列表与 dropped 计数', () => {
+	it('clear empties both the list and the dropped count', () => {
 		logs.notifyDropped(4);
 		logs.add('x');
 		logs.clear();

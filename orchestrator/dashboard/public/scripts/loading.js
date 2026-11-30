@@ -191,10 +191,10 @@
           </div>
         </div>
         <div class="loading-title">
-          正在加载资源
+          正在加载资源<!-- i18n-keep: user-visible loading-screen text (Chinese kept) -->
         </div>
         <div class="loading-sub-title">
-          初次加载资源可能需要较多时间 请耐心等待
+          初次加载资源可能需要较多时间 请耐心等待<!-- i18n-keep: user-visible loading-screen text (Chinese kept) -->
         </div>
       </div>
     `;

@@ -15,13 +15,13 @@ describe('hash router', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('初始无 hash 时落在 dashboard', async () => {
+	it('defaults to dashboard when there is no initial hash', async () => {
 		const { router } = await fresh();
 		expect(get(router.current)).toBe('dashboard');
 		expect(get(router)).toEqual({ current: 'dashboard' });
 	});
 
-	it('navigate 更新 hash 与状态', async () => {
+	it('navigate updates the hash and state', async () => {
 		const { router } = await fresh();
 		router.navigate('scripts');
 		expect(window.location.hash).toBe('#scripts');
@@ -29,7 +29,7 @@ describe('hash router', () => {
 		expect(get(router)).toEqual({ current: 'scripts' });
 	});
 
-	it('init 后监听 hashchange（浏览器前进/后退）', async () => {
+	it('listens for hashchange after init (browser back/forward)', async () => {
 		const { router } = await fresh();
 		router.init();
 		window.location.hash = '#logs';
@@ -37,7 +37,7 @@ describe('hash router', () => {
 		expect(get(router.current)).toBe('logs');
 	});
 
-	it('hash 变为空（#）时回退 dashboard', async () => {
+	it('falls back to dashboard when the hash becomes empty (#)', async () => {
 		const { router } = await fresh();
 		router.navigate('settings');
 		router.init();

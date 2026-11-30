@@ -19,7 +19,7 @@ function statusPayload(extra: Record<string, unknown> = {}) {
 
 async function fresh(handler: ((cmd: string, args?: Record<string, unknown>) => unknown) | null) {
 	vi.resetModules();
-	/// 同文件先前的用例会把设置持久化到 localStorage，必须清理后再加载 store
+	/// Earlier cases in this file persist settings to localStorage; it must be cleared before loading the store
 	localStorage.removeItem('wingman-settings');
 	localStorage.removeItem('wingman.theme');
 	if (handler) {
@@ -48,8 +48,8 @@ afterEach(() => {
 	delete (window as any)[INVOKE_KEY];
 });
 
-describe('connection store（dev 模式，无 __TAURI_INVOKE__）', () => {
-	it('connect 模拟已连接并写入 dev 版本号', async () => {
+describe('connection store (dev mode, no __TAURI_INVOKE__)', () => {
+	it('connect simulates connected and writes the dev version', async () => {
 		const { connection } = await fresh(null);
 		await connection.connect();
 		const state = get(connection);
@@ -58,10 +58,10 @@ describe('connection store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		expect(state.ipc.lastConnectedAt).not.toBeNull();
 
 		await connection.connect();
-		expect(get(connection).version).toBe('wingman 0.1.0 (dev)'); // 非首次不再覆盖
+		expect(get(connection).version).toBe('wingman 0.1.0 (dev)'); // not overwritten again after the first time
 	});
 
-	it('togglePause 本地切换 paused', async () => {
+	it('togglePause toggles paused locally', async () => {
 		const { connection } = await fresh(null);
 		await connection.togglePause();
 		expect(get(connection).paused).toBe(true);
@@ -69,14 +69,14 @@ describe('connection store（dev 模式，无 __TAURI_INVOKE__）', () => {
 		expect(get(connection).paused).toBe(false);
 	});
 
-	it('dev 下 stopAll/startActiveProfile/stopActiveProfile 返回 0', async () => {
+	it('stopAll/startActiveProfile/stopActiveProfile return 0 in dev', async () => {
 		const { connection } = await fresh(null);
 		await expect(connection.stopAll()).resolves.toBe(0);
 		await expect(connection.startActiveProfile()).resolves.toBe(0);
 		await expect(connection.stopActiveProfile()).resolves.toBe(0);
 	});
 
-	it('dev refresh 返回本地状态快照（paused 透传）', async () => {
+	it('dev refresh returns a local status snapshot (paused passthrough)', async () => {
 		const { connection } = await fresh(null);
 		await connection.togglePause();
 		const status = await connection.refresh();
@@ -88,8 +88,8 @@ describe('connection store（dev 模式，无 __TAURI_INVOKE__）', () => {
 	});
 });
 
-describe('connection store（invoke 模式）', () => {
-	it('connect 成功：状态/版本/端点/远程/runtime 视角填充，重连钩子触发', async () => {
+describe('connection store (invoke mode)', () => {
+	it('connect success: state/version/endpoint/remote/runtime view filled, reconnect hook fired', async () => {
 		let hookCalls = 0;
 		const { connection } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
@@ -109,7 +109,7 @@ describe('connection store（invoke 模式）', () => {
 		expect(hookCalls).toBe(1);
 	});
 
-	it('重连钩子抛错：记录 warning，不影响连接成功', async () => {
+	it('reconnect hook throwing logs a warning without affecting connect success', async () => {
 		const { connection, logs } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
 			if (cmd === 'get_ipc_state') return { connected: true, endpoint: 'e' };
@@ -119,10 +119,10 @@ describe('connection store（invoke 模式）', () => {
 		connection.onReconnected(async () => { throw new Error('reload boom'); });
 		await connection.connect();
 		expect(get(connection).ipc.state).toBe('connected');
-		expect(get(logs).some(e => e.message.includes('连接后数据加载失败: reload boom') && e.type === 'warning')).toBe(true);
+		expect(get(logs).some(e => e.message.includes('连接后数据加载失败: reload boom') && e.type === 'warning')).toBe(true); // i18n-keep
 	});
 
-	it('connect 失败：抛出错误、进入 error 并记录消息', async () => {
+	it('connect failure: throws, enters error and records the message', async () => {
 		const { connection } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') throw new Error('connect refused');
 			return {};
@@ -134,7 +134,7 @@ describe('connection store（invoke 模式）', () => {
 		expect(state.ipc.lastErrorAt).not.toBeNull();
 	});
 
-	it('并发 connect 共享同一 promise（connect_ipc 只调用一次）', async () => {
+	it('concurrent connects share one promise (connect_ipc called once)', async () => {
 		const { connection, invokeMock } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
 			if (cmd === 'get_ipc_state') return { connected: true, endpoint: 'e' };
@@ -146,7 +146,7 @@ describe('connection store（invoke 模式）', () => {
 		expect(calls).toHaveLength(1);
 	});
 
-	it('connect 无 endpoint 时使用 settings.ipcEndpoint', async () => {
+	it('connect without endpoint uses settings.ipcEndpoint', async () => {
 		const { connection, settings, invokeMock } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
 			if (cmd === 'get_ipc_state') return { connected: false, endpoint: '' };
@@ -156,11 +156,11 @@ describe('connection store（invoke 模式）', () => {
 		settings.update({ ipcEndpoint: 'from-settings' });
 		await connection.connect();
 		expect(invokeMock).toHaveBeenCalledWith('connect_ipc', { endpoint: 'from-settings' });
-		// get_ipc_state 报告未连接时不覆盖用户端点
+		// do not overwrite the user endpoint when get_ipc_state reports disconnected
 		expect(get(connection).ipcEndpoint).toBe('from-settings');
 	});
 
-	it('refreshEndpoint 失败仅忽略，连接不受影响', async () => {
+	it('refreshEndpoint failure is only ignored; connection unaffected', async () => {
 		const { connection } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
 			if (cmd === 'get_ipc_state') throw new Error('diag boom');
@@ -170,10 +170,10 @@ describe('connection store（invoke 模式）', () => {
 		await connection.connect();
 		const state = get(connection);
 		expect(state.ipc.state).toBe('connected');
-		expect(state.version).toBe('-'); // status.version 为空串时保留旧值
+		expect(state.version).toBe('-'); // keep the old value when status.version is an empty string
 	});
 
-	it('refresh 缺 remote_state 时保留旧 remote', async () => {
+	it('refresh without remote_state keeps the previous remote', async () => {
 		let withRemote = true;
 		const { connection } = await fresh((cmd) => {
 			if (cmd === 'get_system_status') {
@@ -186,10 +186,10 @@ describe('connection store（invoke 模式）', () => {
 
 		withRemote = false;
 		await connection.refresh();
-		expect(get(connection).remote?.state).toBe('connected'); // 事件陈旧时不清空，等待心跳纠正
+		expect(get(connection).remote?.state).toBe('connected'); // not cleared while the event is stale; wait for the heartbeat to correct it
 	});
 
-	it('refresh 失败：返回 null、清空 remote、进入自动重连（1s 退避）', async () => {
+	it('refresh failure: returns null, clears remote, enters auto reconnect (1s backoff)', async () => {
 		let fail = false;
 		const { connection, logs } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
@@ -210,14 +210,14 @@ describe('connection store（invoke 模式）', () => {
 		expect(state.ipc.attempts).toBe(1);
 		expect(state.remote).toBeNull();
 
-		// 第一次自动重连（1s 后），仍失败：记录 warning 并继续调度
+		// first auto reconnect (after 1s), still failing: log a warning and keep scheduling
 		await vi.advanceTimersByTimeAsync(1000);
 		expect(get(connection).ipc.attempts).toBe(2);
 		const warnings = get(logs).filter(e => e.type === 'warning').map(e => e.message);
-		expect(warnings).toEqual(['自动重连失败（第 1 次）: IPC read timeout']);
+		expect(warnings).toEqual(['自动重连失败（第 1 次）: IPC read timeout']); // i18n-keep
 	});
 
-	it('重连失败日志在第 1 次与第 5 次记录（避免刷屏）', async () => {
+	it('reconnect failure logged on the 1st and 5th attempts (avoid spam)', async () => {
 		const { connection, logs } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') throw new Error('still down');
 			if (cmd === 'get_ipc_state') return { connected: true, endpoint: 'e' };
@@ -225,20 +225,20 @@ describe('connection store（invoke 模式）', () => {
 			return {};
 		});
 
-		// 初始连接失败 → error（不自动调度，scheduleReconnect 由 App 调用）
+		// initial connect failure → error (no auto scheduling; scheduleReconnect is called by App)
 		await expect(connection.connect()).rejects.toThrow('still down');
 		connection.scheduleReconnect();
 
-		// 退避 1s + 2s + 4s + 8s + 16s = 第 1~5 次尝试
+		// backoff 1s + 2s + 4s + 8s + 16s = attempts 1~5
 		await vi.advanceTimersByTimeAsync(31_000);
 		const warnings = get(logs).filter(e => e.type === 'warning').map(e => e.message);
 		expect(warnings).toEqual([
-			'自动重连失败（第 1 次）: still down',
-			'自动重连失败（第 5 次）: still down',
+			'自动重连失败（第 1 次）: still down', // i18n-keep
+			'自动重连失败（第 5 次）: still down', // i18n-keep
 		]);
 	});
 
-	it('settings.autoReconnect=false 时心跳失败后不调度重连', async () => {
+	it('settings.autoReconnect=false does not schedule a reconnect after heartbeat failure', async () => {
 		let fail = false;
 		const { connection, settings } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
@@ -261,7 +261,7 @@ describe('connection store（invoke 模式）', () => {
 		expect(get(connection).ipc.state).toBe('error');
 	});
 
-	it('scheduleReconnect 幂等：已调度时跳过', async () => {
+	it('scheduleReconnect is idempotent: skips when already scheduled', async () => {
 		let fail = false;
 		const { connection } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
@@ -277,11 +277,11 @@ describe('connection store（invoke 模式）', () => {
 		await connection.refresh();
 		expect(get(connection).ipc.attempts).toBe(1);
 
-		connection.scheduleReconnect(); // 已有 timer，跳过
+		connection.scheduleReconnect(); // timer already pending, skip
 		expect(get(connection).ipc.attempts).toBe(1);
 	});
 
-	it('手动断开后心跳失败不再自动重连', async () => {
+	it('after manual disconnect, heartbeat failure does not auto-reconnect', async () => {
 		let fail = false;
 		const { connection, invokeMock } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
@@ -305,7 +305,7 @@ describe('connection store（invoke 模式）', () => {
 		expect(get(connection).ipc.attempts).toBe(0);
 	});
 
-	it('disconnect_ipc 抛错时仍完成状态复位', async () => {
+	it('state reset completes even when disconnect_ipc throws', async () => {
 		const { connection } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
 			if (cmd === 'disconnect_ipc') throw new Error('ipc channel gone');
@@ -318,7 +318,7 @@ describe('connection store（invoke 模式）', () => {
 		expect(get(connection).ipc.state).toBe('disconnected');
 	});
 
-	it('retryNow 清除退避并立即重连成功', async () => {
+	it('retryNow clears backoff and reconnects immediately', async () => {
 		let fail = false;
 		const { connection } = await fresh((cmd) => {
 			if (cmd === 'connect_ipc') return {};
@@ -341,13 +341,13 @@ describe('connection store（invoke 模式）', () => {
 		expect(state.ipc.attempts).toBe(0);
 	});
 
-	it('setRemoteState 直接更新远程链路状态', async () => {
+	it('setRemoteState updates the remote link state directly', async () => {
 		const { connection } = await fresh(null);
 		connection.setRemoteState('reconnecting', 'heartbeat lost');
 		expect(get(connection).remote).toEqual({ state: 'reconnecting', message: 'heartbeat lost' });
 	});
 
-	it('togglePause 走后端并同步 paused', async () => {
+	it('togglePause goes through the backend and syncs paused', async () => {
 		let backendPaused = false;
 		const { connection } = await fresh((cmd) => {
 			if (cmd === 'toggle_pause') { backendPaused = !backendPaused; return backendPaused; }
@@ -359,7 +359,7 @@ describe('connection store（invoke 模式）', () => {
 		expect(get(connection).paused).toBe(false);
 	});
 
-	it('stopAll/startActiveProfile/stopActiveProfile 走后端并复位 paused', async () => {
+	it('stopAll/startActiveProfile/stopActiveProfile go through the backend and reset paused', async () => {
 		const { connection } = await fresh((cmd) => {
 			if (cmd === 'stop_all') return 5;
 			if (cmd === 'start_active_profile_scripts') return ['a', 'b'];
@@ -372,7 +372,7 @@ describe('connection store（invoke 模式）', () => {
 		expect(get(connection).paused).toBe(false);
 	});
 
-	it('startActiveProfile 后端返回非数组时按 0 处理；stopAll 空返回按 0', async () => {
+	it('startActiveProfile treats a non-array backend return as 0; stopAll empty return as 0', async () => {
 		const { connection } = await fresh((cmd) => {
 			if (cmd === 'stop_all') return null;
 			if (cmd === 'start_active_profile_scripts') return 'not-an-array';
@@ -382,7 +382,7 @@ describe('connection store（invoke 模式）', () => {
 		await expect(connection.startActiveProfile()).resolves.toBe(0);
 	});
 
-	it('refresh 成功：更新版本/paused/远程/runtime 视角', async () => {
+	it('refresh success: updates version/paused/remote/runtime view', async () => {
 		const { connection } = await fresh((cmd) => {
 			if (cmd === 'get_system_status') return statusPayload({ paused: true, remote_state: 'reconnecting', ipc_client_connected: false });
 			return {};

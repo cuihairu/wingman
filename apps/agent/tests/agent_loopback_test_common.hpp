@@ -1,41 +1,54 @@
 #pragma once
-// Agent 主类（agent.cpp）覆盖率缺口收口。
-// 覆盖率基线：agent.cpp 297 行 0%——runtime 的编排核心（initialize 能力分支 /
-// start 装配 / applyRemoteConfig 热重建 / handleRemoteCommand 全命令面）此前只被
-// 间接编译、无任何测试驱动。本文件三块补齐：
-//   * AgentLifecycleTest（全平台）：纯 API——能力派生组件矩阵、配置文件首跑写
-//     默认值、applyRemoteConfig 全错误串矩阵（含运行中重建的两条失败腿）、
-//     start/stop/shutdown 生命周期
-//   * AgentLoopbackTest（POSIX）：Agent::start() 真实装配下的本地 IPC 回环
-//     （XDG_RUNTIME_DIR 重定向到用例私有目录，system.*/config.* 全链）与
-//     agentcore 协议回环（TcpServer 注册握手 + 远程命令往返 + EventBuffer
-//     远程转发过滤）
-// 缺陷回归钉（两处，均由本文件用例暴露后根治）：
-//   1) Agent::shutdown 原实现不摘除 EventBuffer 远程 sink（lambda 捕获
-//      this），Agent 析构后进程级单例仍持有悬空回调，后续 push 即 UB——
-//      已在 shutdown 中补 setRemoteSink(nullptr)，
-//      ShutdownClearsRemoteEventSink 钉定。
-//   2) system.shutdown 远程命令原实现同步 stop()，而命令回调内联运行在
-//      RemoteClient 消息处理线程上 → 自我互等（EDEADLK），ack 永远发不出
-//      ——已改为先回 ack、stop 移交独立线程，SystemShutdownCommandStopsAgent
-//      钉定。
+// Agent main class (agent.cpp) coverage-gap closure.
+// Coverage baseline: agent.cpp at 297 lines, 0% — the runtime's orchestration
+// core (initialize capability branches / start assembly / applyRemoteConfig hot
+// rebuild / handleRemoteCommand full command surface) was only compiled
+// indirectly with no test driving it. This file fills three areas:
+//   * AgentLifecycleTest (all platforms): pure API — capability-derived
+//     component matrix, first-run config-file default writes,
+//     applyRemoteConfig full error-string matrix (including the two failure legs
+//     of a mid-run rebuild), start/stop/shutdown lifecycle
+//   * AgentLoopbackTest (POSIX): local IPC loopback under Agent::start() real
+//     wiring (XDG_RUNTIME_DIR redirected to a per-case private directory,
+//     system.*/config.* full chain) and agentcore protocol loopback (TcpServer
+//     registration handshake + remote command round-trip + EventBuffer remote
+//     forwarding filter)
+// Defect regression pins (two, both root-caused after being exposed by cases in
+// this file):
+//   1) Agent::shutdown originally did not detach the EventBuffer remote sink
+//      (lambda captures `this`); after the Agent was destroyed the
+//      process-level singleton still held a dangling callback, and any later
+//      push was UB — setRemoteSink(nullptr) has since been added in shutdown,
+//      pinned by ShutdownClearsRemoteEventSink.
+//   2) system.shutdown's remote command originally ran stop() synchronously
+//      inline on the command callback thread — self-deadlock against the
+//      RemoteClient message-handling thread (EDEADLK), so the ack could never be
+//      sent — now acks first and hands stop off to a dedicated thread, pinned by
+//      SystemShutdownCommandStopsAgent.
 //
-// 平台/环境注记（假设）：
-//   1) 回环组仅编入 Unix：XDG_RUNTIME_DIR 端点重定向与 UnixSocket 通道为 POSIX
-//      原语；Windows NamedPipe 默认端点（"wingman" 全局名）语义无法在 Linux
-//      验证，_WIN32 下不编译该组。纯 API 组全平台运行。
-//   2) stop_script 成功腿（agent.cpp stopScript==true 分支）要求脚本处于
-//      running/paused/starting 态且依赖引擎协作停止——与 rpc_ipc_test 的
-//      pause/resume 同属真机观察范畴（todo.md 既有条目），此处只覆盖
-//      missing 参数 / 未知 id / StandaloneMode 缺失三条确定性错误腿。
-//   3) screenshot.capture 的 dispatcher 空指针防御分支经公共 API 不可达
-//      （initRemoteClient 必建 dispatcher，applyRemoteConfig 为整体替换），
-//      with-dispatcher 腿由 trigger.* 等价驱动（同一 dispatchViaRpcDispatcher）；
-//      dispatchViaRpcDispatcher 的 catch 分支同理由不可达（RpcDispatcher::
-//      dispatch 内部捕获 handler 异常，正常路径只返回错误信封）——余量按
-//      不可归因/防御分支登记。
-//   4) scriptStateToString 的 running/paused/stopped 分支需长驻运行脚本配合
-//      协作停止（同注记 2）不造假用例；loaded/error 由确定性用例覆盖。
+// Platform/environment notes (assumptions):
+//   1) The loopback group only compiles on Unix: the XDG_RUNTIME_DIR endpoint
+//      redirection and UnixSocket channel are POSIX primitives; the Windows
+//      NamedPipe default endpoint ("wingman" global name) semantics cannot be
+//      verified on Linux, so this group is not compiled under _WIN32. The pure
+//      API group runs on all platforms.
+//   2) The stop_script success leg (agent.cpp stopScript==true branch) requires
+//      the script to be in running/paused/starting state and depends on the
+//      engine's cooperative stop — same as rpc_ipc_test's pause/resume, this
+//      falls under real-machine observation (existing todo.md entry); here we
+//      only cover the three deterministic error legs: missing parameter /
+//      unknown id / StandaloneMode missing.
+//   3) screenshot.capture's dispatcher-nullptr defensive branch is unreachable
+//      via the public API (initRemoteClient always builds a dispatcher, and
+//      applyRemoteConfig is wholesale replacement); the with-dispatcher leg is
+//      driven by trigger.* equivalently (same dispatchViaRpcDispatcher);
+//      dispatchViaRpcDispatcher's catch branch is likewise unreachable
+//      (RpcDispatcher::dispatch internally catches handler exceptions, the
+//      normal path only returns an error envelope) — the margin is logged as
+//      an unattributable/defensive branch.
+//   4) scriptStateToString's running/paused/stopped branches need a long-lived
+//      running script and cooperative stop (same as note 2), so no fabricated
+//      cases; loaded/error are covered by deterministic cases.
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <asio.hpp>
@@ -85,9 +98,12 @@ using namespace std::chrono_literals;
 
 namespace fs = std::filesystem;
 
-// ctest -j 下每用例独立进程并发：进程内 static 序号跨进程重合，确定性目录名
-// 会撞车——先收尾进程的 remove_all 连树拔掉在用目录，后者 bind socket 报
-// ENOENT。掺 pid 保证并发进程的临时目录互不相撞。
+// Under ctest -j each case runs as an independent concurrent process: in-process
+// static sequence numbers can collide across processes, so deterministic
+// directory names clash — a finishing process's remove_all tears down the whole
+// tree including a directory still in use, and the other process's socket bind
+// fails with ENOENT. Mixing in the pid keeps concurrent processes' temp
+// directories apart.
 inline int processId() {
 #if defined(_WIN32)
     return _getpid();
@@ -96,7 +112,8 @@ inline int processId() {
 #endif
 }
 
-// 进程内唯一临时路径（配置文件/脚本/XDG 私有目录共用；pid 掺名 + 进程内序号递增）
+// Process-unique temp path (shared by config files / scripts / XDG private
+// directory; pid mixed into the name + in-process sequence increments)
 inline std::string tempPath(const std::string& tag) {
     static std::atomic<int> seq{0};
     static const auto base = fs::temp_directory_path();
@@ -106,8 +123,9 @@ inline std::string tempPath(const std::string& tag) {
         .string();
 }
 
-// 选择一个空闲端口（占住后立即释放）；对「不可达」用例而言 RST 远快于
-// 未路由等待，与 libs/agentcore 测试的 findFreePort 同一模式
+// Pick a free port (bound then released immediately); for "unreachable" cases an
+// RST arrives far sooner than an unrouted wait — same pattern as the agentcore
+// tests' findFreePort
 inline int findFreePort() {
     asio::io_context io;
     asio::ip::tcp::acceptor acceptor(io);
@@ -126,8 +144,10 @@ inline std::string writeScriptFile(const std::string& name, const std::string& b
     return path.string();
 }
 
-// 纯 API 套件共用的能力配置：一律显式关闭 LocalIpc——默认端点会绑定真实
-// XDG/TMP 路径下的 wingman.sock，与被测机器上可能运行的生产 runtime 冲突
+// Capability config shared by the pure-API suite: LocalIpc is always explicitly
+// disabled — the default endpoint would bind wingman.sock under the real
+// XDG/TMP paths, colliding with a production runtime possibly running on the
+// machine under test.
 inline AgentConfig makeApiConfig(bool remote, bool standalone) {
     AgentConfig config;
     config.enableRemote = remote;
