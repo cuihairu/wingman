@@ -1,17 +1,18 @@
-﻿import type { RequestOptions } from '@@/plugin-request/request';
+import type { RequestOptions } from '@@/plugin-request/request';
 import type { RequestConfig } from '@umijs/max';
 import { history } from '@umijs/max';
 // Use App.useApp() instances (see app.tsx) to avoid AntD static message warnings
 import { getMessage, getNotification } from './utils/antdApp';
 import { formatRateLimitMessage } from './utils/rateLimit';
 
-// 全局 errorHandler 已 toast 过的错误打上标记：调用方（如登录页 catch）据此
-// 不再叠第二个 toast，避免同一失败弹两条文案
+// Mark errors already toasted by the global errorHandler: callers (e.g. the
+// login page catch block) can check this to avoid a second toast for the
+// same failure.
 function markErrorShown(error: unknown) {
   try {
     (error as any).__wmErrorShown = true;
   } catch {
-    /* 不可写对象忽略 */
+    /* Ignore non-writable objects */
   }
 }
 
@@ -44,7 +45,7 @@ type RestErrorPayload = {
   error?: string;
   message?: string;
   details?: Record<string, any>;
-  // 登录限流 429 附带剩余封禁秒数（server RateLimitMiddleware）
+  // Login rate limiting (429) includes the remaining ban seconds (server RateLimitMiddleware)
   retry_after_seconds?: number;
 };
 
@@ -54,48 +55,49 @@ function resolveRestMessage(payload: RestErrorPayload | undefined, status?: numb
     .toLowerCase();
   const rawMessage = String(payload?.message || '').trim();
   const zh: Record<string, string> = {
-    unauthorized: '未授权',
-    forbidden: '无权限',
-    bad_request: '请求参数无效',
-    validation_failed: '请求参数无效',
-    internal_error: '服务器内部错误',
-    not_found: '资源不存在',
-    unavailable: '服务不可用',
-    conflict: '资源冲突',
-    rate_limited: '请求过于频繁',
-    method_not_allowed: '方法不被允许',
-    not_implemented: '未实现',
-    bad_gateway: '上游服务错误',
-    request_too_large: '请求体过大',
+    unauthorized: '未授权', // i18n-keep
+    forbidden: '无权限', // i18n-keep
+    bad_request: '请求参数无效', // i18n-keep
+    validation_failed: '请求参数无效', // i18n-keep
+    internal_error: '服务器内部错误', // i18n-keep
+    not_found: '资源不存在', // i18n-keep
+    unavailable: '服务不可用', // i18n-keep
+    conflict: '资源冲突', // i18n-keep
+    rate_limited: '请求过于频繁', // i18n-keep
+    method_not_allowed: '方法不被允许', // i18n-keep
+    not_implemented: '未实现', // i18n-keep
+    bad_gateway: '上游服务错误', // i18n-keep
+    request_too_large: '请求体过大', // i18n-keep
   };
   const fallbackByStatus: Record<number, string> = {
-    400: '请求参数无效',
-    401: '未授权',
-    403: '无权限',
-    404: '资源不存在',
-    409: '资源冲突',
-    422: '请求语义无效',
-    500: '服务器内部错误',
+    400: '请求参数无效', // i18n-keep
+    401: '未授权', // i18n-keep
+    403: '无权限', // i18n-keep
+    404: '资源不存在', // i18n-keep
+    409: '资源冲突', // i18n-keep
+    422: '请求语义无效', // i18n-keep
+    500: '服务器内部错误', // i18n-keep
   };
-  // 429 优先于 payload 文案：用服务端剩余封禁秒数给出「请 N 分钟后再试」
+  // 429 takes precedence over the payload text: use the server's remaining
+  // ban seconds to tell the user when to retry.
   if (status === 429) {
     return formatRateLimitMessage(payload?.retry_after_seconds);
   }
   if (rawMessage) return rawMessage;
   if (code && zh[code]) return zh[code];
   if (status && fallbackByStatus[status]) return fallbackByStatus[status];
-  return '请求失败';
+  return '请求失败'; // i18n-keep
 }
 
 /**
- * @name 错误处理
- * pro 自带的错误处理， 可以在这里做自己的改动
- * @doc https://umijs.org/docs/max/request#配置
+ * @name Error handling
+ * Built-in error handling from pro; custom changes can be made here
+ * @doc https://umijs.org/docs/max/request#配置 // i18n-keep (URL anchor)
  */
 export const errorConfig: RequestConfig = {
-  // 错误处理： umi@3 的错误处理方案。
+  // Error handling: the umi@3 error handling scheme.
   errorConfig: {
-    // 错误接收及处理
+    // Receive and handle errors
     errorHandler: (error: any, opts: any) => {
       if (opts?.skipErrorHandler) throw error;
       const rawUrl: string | undefined = error?.response?.config?.url || error?.request?.url;
@@ -114,20 +116,21 @@ export const errorConfig: RequestConfig = {
       }
       // Silence expected 401s during boot/login for profile + messages endpoints
       if (status === 401 && url) {
-        // 登录请求本身的 401（用户名或密码错误）由登录页 catch 提示，
-        // 全局不再叠「未授权」toast
+        // A 401 from the login request itself (bad username or password) is
+        // reported by the login page catch block; no global "unauthorized"
+        // toast on top of it.
         if (url.includes('/auth/login')) {
           return;
         }
         if (url.includes('/api/v1/profile') || url.includes('/api/messages')) {
-          // 清除无效 token，静默跳转（不显示警告消息）
+          // Clear the invalid token and redirect silently (no warning message)
           try {
             localStorage.removeItem('token');
           } catch {}
           history.push('/user/login');
           return;
         }
-        // token 失效：跳转登录
+        // Expired token: redirect to login
         try {
           localStorage.removeItem('token');
         } catch {}
@@ -152,10 +155,10 @@ export const errorConfig: RequestConfig = {
         msgError(message);
         return;
       }
-      // 兼容极少数遗留 success/errorCode/errorMessage 格式，后续可移除
+      // Compatibility with a few legacy success/errorCode/errorMessage shapes; can be removed later
       const legacyInfo = error?.info;
       if (error.name === 'BizError' && legacyInfo) {
-        const legacyMessage = String(legacyInfo.errorMessage || '请求失败');
+        const legacyMessage = String(legacyInfo.errorMessage || '请求失败'); // i18n-keep
         if (legacyInfo.showType === 3) {
           notiOpen(String(legacyInfo.errorCode || ''), legacyMessage);
           return;
@@ -164,22 +167,23 @@ export const errorConfig: RequestConfig = {
         return;
       }
       if (error.response) {
-        // Axios 的错误
-        // 请求成功发出且服务器也响应了状态码，但状态代码超出了 2xx 的范围
+        // Axios error
+        // The request was sent and the server responded with a status code,
+        // but the status code was outside the 2xx range
         msgError(resolveRestMessage(undefined, error.response.status));
       } else if (error.request) {
-        // 请求已经成功发起，但没有收到响应
-        // \`error.request\` 在浏览器中是 XMLHttpRequest 的实例，
-        // 而在node.js中是 http.ClientRequest 的实例
-        msgError('无响应，请稍后重试');
+        // The request was sent but no response was received
+        // `error.request` is an XMLHttpRequest instance in the browser,
+        // and an http.ClientRequest instance in node.js
+        msgError('无响应，请稍后重试'); // i18n-keep
       } else {
-        // 发送请求时出了点问题
-        msgError('请求异常，请稍后重试');
+        // Something went wrong while sending the request
+        msgError('请求异常，请稍后重试'); // i18n-keep
       }
     },
   },
 
-  // 请求拦截器
+  // Request interceptors
   requestInterceptors: [
     (config: RequestOptions) => {
       const headers = {
@@ -193,8 +197,9 @@ export const errorConfig: RequestConfig = {
       // HTTP header values must be ASCII per XHR spec; skip if contains non-ASCII to avoid runtime error
       if (isASCII(gid)) headers['X-Game-ID'] = gid as string;
       if (isASCII(env)) headers['X-Env'] = env as string;
-      // URL 不做改写：各 service 显式声明与 server 路由一致的前缀
-      // （/api/* 走 wingman 兼容组，/api/v1/* 走版本化组，见 server/main.go）。
+      // URLs are left untouched: each service explicitly declares prefixes
+      // matching the server routes (/api/* uses the wingman compatibility
+      // group, /api/v1/* the versioned group; see server/main.go).
       return { ...config, headers };
     },
   ],

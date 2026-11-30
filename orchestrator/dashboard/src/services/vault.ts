@@ -1,27 +1,30 @@
 /**
- * 密钥保险箱服务（远程凭据加密存储 + 连接快捷调用）。
- * @description 后端见 orchestrator/server internal/handlers/vault.go：
- *              主口令 PBKDF2 派生 KEK 包裹 per-user DEK，解锁期 DEK 驻留
- *              服务端内存（空闲 30 分钟自动锁回）；列表/导出永不出明文。
+ * Secret vault service (encrypted remote credential storage + quick use
+ * when connecting).
+ * @description Backend: orchestrator/server internal/handlers/vault.go. The
+ *              master password derives a KEK via PBKDF2 that wraps the
+ *              per-user DEK; while unlocked the DEK stays in server memory
+ *              (auto re-locks after 30 minutes idle); list/export never
+ *              release plaintext.
  */
 
 import { request } from '@umijs/max';
 import type { RemoteProtocol } from '@/components/RemoteDesktop/types';
 import type { ApiResponse } from './wingman';
 
-/** 保险箱状态（弹窗打开时探测「已存凭据」与解锁态） */
+/** Vault status (probes saved credentials and unlock state when the modal opens) */
 export interface VaultStatus {
-  /** 是否已设置主口令（false = 首次使用须先 setup） */
+  /** Whether a master password has been set (false = first use requires setup) */
   configured: boolean;
-  /** 当前是否解锁（未解锁时保存/取用均不可用） */
+  /** Whether currently unlocked (save/fetch are unavailable while locked) */
   unlocked: boolean;
-  /** 解锁到期时刻（RFC3339；未解锁为空） */
+  /** Unlock expiry time (RFC3339; empty while locked) */
   unlockedUntil?: string;
-  /** 空闲自动锁定秒数 */
+  /** Idle auto-lock timeout in seconds */
   autoLockAfterS: number;
 }
 
-/** 一条已存凭据的元数据（无密文——明文/密文都不出服务端） */
+/** Metadata of one saved credential (no ciphertext — neither plaintext nor ciphertext leaves the server) */
 export interface VaultEntryMeta {
   id: number;
   agentId: string;
@@ -35,11 +38,11 @@ export interface VaultEntryMeta {
   updatedAt: string;
 }
 
-/** 保存入参（agentId + protocol 必填；秘密字段留空 = 保留旧值） */
+/** Save input (agentId + protocol required; empty secret fields = keep the old value) */
 export interface VaultSaveInput {
   agentId: string;
   protocol: RemoteProtocol;
-  /** 0/缺省 = 协议默认端口（服务端归一） */
+  /** 0/absent = protocol default port (normalized server-side) */
   port?: number;
   label?: string;
   username?: string;
@@ -56,19 +59,19 @@ async function vaultRequest<T>(
 ): Promise<T> {
   const res = await request<ApiResponse<T>>(url, options);
   if (!res?.success) {
-    throw new Error(res?.error || '保险箱请求失败');
+    throw new Error(res?.error || '保险箱请求失败'); // i18n-keep: user-visible error message
   }
-  // data 缺失仅在「成功但无载荷」端点出现（lock/changePassword），调用方
-  // 均以 Promise<void> 消化 undefined
+  // Missing data only occurs on "success but no payload" endpoints (lock/
+  // changePassword); callers consume the undefined as Promise<void>
   return res.data as T;
 }
 
-/** 保险箱状态 */
+/** Vault status */
 export function getVaultStatus(): Promise<VaultStatus> {
   return vaultRequest<VaultStatus>('/api/remote/vault/status');
 }
 
-/** 首次设置主口令（设置即解锁）；已设置返回 409 */
+/** First-time master password setup (setting unlocks immediately); returns 409 if already set */
 export function setupVault(masterPassword: string): Promise<{ unlockedUntil: string }> {
   return vaultRequest<{ unlockedUntil: string }>('/api/remote/vault/setup', {
     method: 'POST',
@@ -76,7 +79,7 @@ export function setupVault(masterPassword: string): Promise<{ unlockedUntil: str
   });
 }
 
-/** 修改主口令（DEK 重包裹，已存凭据不受影响） */
+/** Change the master password (DEK re-wrapped; saved credentials unaffected) */
 export function changeVaultPassword(currentPassword: string, newPassword: string): Promise<void> {
   return vaultRequest<void>('/api/remote/vault/change-password', {
     method: 'POST',
@@ -84,7 +87,7 @@ export function changeVaultPassword(currentPassword: string, newPassword: string
   });
 }
 
-/** 解锁（主口令校验；错误返回 401） */
+/** Unlock (master password check; wrong password returns 401) */
 export function unlockVault(masterPassword: string): Promise<{ unlockedUntil: string }> {
   return vaultRequest<{ unlockedUntil: string }>('/api/remote/vault/unlock', {
     method: 'POST',
@@ -92,17 +95,17 @@ export function unlockVault(masterPassword: string): Promise<{ unlockedUntil: st
   });
 }
 
-/** 锁定（幂等）：立即丢弃服务端内存中的 DEK */
+/** Lock (idempotent): immediately discards the DEK held in server memory */
 export function lockVault(): Promise<void> {
   return vaultRequest<void>('/api/remote/vault/lock', { method: 'POST' });
 }
 
-/** 凭据列表（元数据） */
+/** Credential list (metadata) */
 export function listVaultCredentials(): Promise<VaultEntryMeta[]> {
   return vaultRequest<VaultEntryMeta[]>('/api/remote/vault/credentials').then((data) => data || []);
 }
 
-/** 保存/更新一条凭据（须解锁；同目标重复保存视为更新） */
+/** Save/update one credential (requires unlock; saving the same target again updates it) */
 export function saveVaultCredential(entry: VaultSaveInput): Promise<VaultEntryMeta> {
   return vaultRequest<VaultEntryMeta>('/api/remote/vault/credentials', {
     method: 'PUT',
@@ -110,14 +113,16 @@ export function saveVaultCredential(entry: VaultSaveInput): Promise<VaultEntryMe
   });
 }
 
-/** 删除一条凭据（须解锁） */
+/** Delete one credential (requires unlock) */
 export function deleteVaultCredential(id: number): Promise<void> {
   return vaultRequest<void>(`/api/remote/vault/credentials/${id}`, { method: 'DELETE' });
 }
 
 /**
- * 导出保险箱密文束（须解锁 + 显式确认）。内容为主口令加密的密文，
- * 不含任何明文凭据——隐私默认：凭据不出本机，导出须明示确认。
+ * Export the vault ciphertext bundle (requires unlock + explicit
+ * confirmation). The contents are ciphertext encrypted under the master
+ * password and contain no plaintext credentials — privacy by default:
+ * credentials never leave this machine; export demands explicit consent.
  */
 export function exportVaultBundle(): Promise<Record<string, unknown>> {
   return vaultRequest<Record<string, unknown>>('/api/remote/vault/export', {

@@ -1,7 +1,7 @@
 import { fetchJSON } from '@/services/core/http';
 
 /**
- * Messages API 服务
+ * Messages API service
  */
 
 export interface MessageItem {

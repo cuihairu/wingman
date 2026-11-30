@@ -1,9 +1,9 @@
 /**
- * 游戏监控页面
- * 集成实时截图、Agent 资源状态、触发器事件流和宏命令入口。
- * 触发器列表经 /api/agents/:id/triggers 读取真实 runtime 数据，
- * trigger_fired 事件实时叠加命中计数；
- * 支持新增/编辑/删除（trigger.add/update/remove 透传，需 agents:manage）。
+ * Game monitoring page
+ * Integrates live screenshots, agent resource status, the trigger event stream, and macro command entry.
+ * The trigger list reads real runtime data via /api/agents/:id/triggers,
+ * and trigger_fired events add hit counts in real time;
+ * supports create/edit/delete (trigger.add/update/remove passthrough, requires agents:manage).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PageContainer } from '@ant-design/pro-components';
@@ -101,8 +101,8 @@ function formatUptime(ms: number): string {
   return `${hours}h ${minutes}m`;
 }
 
-// 相对时间文案模块级生成不了（拿不到 intl），由调用方传入翻译函数
-// （同 extractErrorMessage 的 fallback 模式）
+// Relative-time text cannot be generated at module scope (no access to intl), so callers pass in a translate function
+// (same fallback pattern as extractErrorMessage).
 function formatLastSeen(
   lastSeen: number,
   translate: (id: string, values?: Record<string, string | number>) => string,
@@ -117,8 +117,8 @@ function formatLastSeen(
   return translate('pages.monitor.lastSeenHoursAgo', { hours: Math.floor(delta / 3_600_000) });
 }
 
-// extractErrorMessage 从 umi request 抛出的错误中提取可读文本；
-// 模块级纯函数拿不到 intl，兜底文案由调用方传入
+// extractErrorMessage extracts readable text from errors thrown by umi request;
+// module-level pure functions cannot access intl, so callers supply the fallback text.
 function extractErrorMessage(error: unknown, fallback: string): string {
   const candidate = error as
     | { data?: { error?: string; message?: string }; message?: string }
@@ -180,8 +180,8 @@ const Monitor: React.FC = () => {
   const translate = (id: string, values?: Record<string, string | number>) =>
     intl.formatMessage({ id }, values);
   const requestFailed = formatMessage('pages.monitor.requestFailed');
-  // 「运行中/已暂停」控制本页事件记录（时间线 + 触发器列表）是否写入，
-  // WebSocket 连接本身保持（与 Agents 页共享单例，不受影响）。
+  // "Running/Paused" controls whether this page records events (timeline + trigger list);
+  // the WebSocket connection itself stays up (shared singleton with the Agents page, unaffected).
   const [isRunning, setIsRunning] = useState(true);
   const isRunningRef = useRef(true);
   const [wsConnected, setWsConnected] = useState(false);
@@ -306,14 +306,14 @@ const Monitor: React.FC = () => {
     unsubscribes.push(
       wsService.onTriggerFired((data) => {
         if (!isRunningRef.current) return;
-        // 事件载荷（runtime TriggerInstance）：{id, name, triggered, lastTriggerTime, agentId}
+        // Event payload (runtime TriggerInstance): {id, name, triggered, lastTriggerTime, agentId}
         const triggerId = String(data.id ?? data.triggerId ?? '');
         const triggerName =
           String(data.name || data.triggerName || triggerId || '') ||
           formatMessage('pages.monitor.unknownTrigger');
         const eventAgentId = String(data.agentId || '');
         const selected = selectedAgentRef.current;
-        // 只统计当前展示 agent 的命中，避免多 agent 命中污染列表
+        // Only count hits for the currently displayed agent to avoid pollution from multiple agents
         if (selected && eventAgentId && eventAgentId !== selected.agentId) return;
         const firedAt = new Date().toLocaleTimeString();
         setTriggers((previous) => {
@@ -321,7 +321,7 @@ const Monitor: React.FC = () => {
             (trigger) => trigger.id === triggerId || trigger.name === triggerName,
           );
           if (index < 0) {
-            // 列表尚未同步到的新触发器：以事件信息占位，待下次刷新补全配置
+            // Trigger not yet synced to the list: use event info as a placeholder until the next refresh fills in its config
             return [
               {
                 id: triggerId || triggerName,
@@ -391,7 +391,7 @@ const Monitor: React.FC = () => {
 
   useEffect(() => {
     if (agents.length > 0) return;
-    // 无 agent 在线时显示明确空态，不再用 Math.random() 伪造指标
+    // Show an explicit empty state when no agent is online, instead of faking metrics with Math.random()
     setSystemStatus((previous) => ({
       ...previous,
       cpu: 0,
@@ -406,7 +406,7 @@ const Monitor: React.FC = () => {
     return () => {};
   }, [agents.length, isRunning]);
 
-  // ===== 触发器真实列表：随选中 agent 变化拉取 /api/agents/:id/triggers =====
+  // ===== Real trigger list: fetched from /api/agents/:id/triggers as the selected agent changes =====
   const loadTriggers = useCallback(
     async (agent: AgentInfo | undefined, opts?: { silent?: boolean }) => {
       if (!agent) {
@@ -459,7 +459,7 @@ const Monitor: React.FC = () => {
     loadTriggers(selectedAgent);
   }, [selectedAgent?.agentId, selectedAgent?.status]);
 
-  // agent 断开时主动清理触发器状态（错误提示由 loadTriggers 写入）
+  // Clear trigger state when the agent disconnects (error message is written by loadTriggers)
   useEffect(() => {
     if (selectedAgent && !agentConnected(selectedAgent)) {
       setTriggers((previous) => (previous.length > 0 ? [] : previous));
@@ -513,7 +513,7 @@ const Monitor: React.FC = () => {
     setIsRunning(next);
   };
 
-  // ===== 触发器 CRUD：经 Go server 透传 runtime trigger.add/update/remove =====
+  // ===== Trigger CRUD: passthrough to runtime trigger.add/update/remove via the Go server =====
   const [triggerModalOpen, setTriggerModalOpen] = useState(false);
   const [editingTrigger, setEditingTrigger] = useState<MonitorTrigger | null>(null);
 
@@ -733,7 +733,7 @@ const Monitor: React.FC = () => {
                 </Space>
               }
             >
-              {/* Runtime 连接状态：agent↔orchestrator 链路可用性决定触发器数据源 */}
+              {/* Runtime connection status: the agent↔orchestrator link determines the trigger data source */}
               <Space direction="vertical" size={2} style={{ width: '100%', marginBottom: 12 }}>
                 <Space size={8} wrap>
                   <Text type="secondary">{formatMessage('pages.monitor.dataSourceLabel')}:</Text>

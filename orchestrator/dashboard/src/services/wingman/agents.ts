@@ -11,9 +11,9 @@ import {
   stringList,
 } from './types';
 
-// ========== API 接口 ==========
+// ========== API endpoints ==========
 
-// Agent 管理
+// Agent management
 export async function getAgents() {
   return request<ApiResponse<AgentInfo[]>>('/api/agents', {
     method: 'GET',
@@ -26,7 +26,7 @@ export async function shutdownAgent(agentId: string) {
   });
 }
 
-// setAgentTags 设置 agent 标签（分组），需 admin
+// setAgentTags sets agent tags (grouping); requires admin
 export async function setAgentTags(agentId: string, tags: string[]) {
   return request<ApiResponse<void>>(`/api/agents/${agentId}/tags`, {
     method: 'PUT',
@@ -34,9 +34,9 @@ export async function setAgentTags(agentId: string, tags: string[]) {
   });
 }
 
-// ========== 执行记录（ADR: Execution as the Platform Core Object） ==========
+// ========== Executions (ADR: Execution as the Platform Core Object) ==========
 
-// ExecutionStatus 状态机：pending→queued→running→终态五分支
+// ExecutionStatus state machine: pending→queued→running→five terminal branches
 export type ExecutionStatus =
   | 'pending'
   | 'queued'
@@ -47,11 +47,11 @@ export type ExecutionStatus =
   | 'timeout'
   | 'lost';
 
-// ExecutionView 服务端 Execution 视图（/api/executions 输出，Result/Artifacts 已展开）
+// ExecutionView server-side Execution view (/api/executions output; Result/Artifacts already expanded)
 export interface ExecutionView {
   id: number;
   executionId: string;
-  /** 0 = 直接下发（run_script/batch），非 workflow 步骤 */
+  /** 0 = dispatched directly (run_script/batch), not a workflow step */
   workflowId: number;
   stepId: string;
   agentId: string;
@@ -65,7 +65,7 @@ export interface ExecutionView {
   createdAt: string;
 }
 
-// ExecutionListQuery 列表查询参数（分页 + 过滤）
+// ExecutionListQuery list query params (pagination + filters)
 export interface ExecutionListQuery {
   page?: number;
   pageSize?: number;
@@ -73,7 +73,7 @@ export interface ExecutionListQuery {
   agentId?: string;
 }
 
-// ExecutionListResult 分页结果
+// ExecutionListResult paginated result
 export interface ExecutionListResult {
   data: ExecutionView[];
   total: number;
@@ -81,7 +81,7 @@ export interface ExecutionListResult {
   pageSize: number;
 }
 
-// listExecutions 执行记录列表（登录即可）
+// listExecutions execution record list (any logged-in user)
 export async function listExecutions(params: ExecutionListQuery) {
   const search = new URLSearchParams();
   if (params.page) search.set('page', String(params.page));
@@ -97,14 +97,14 @@ export async function listExecutions(params: ExecutionListQuery) {
   );
 }
 
-// getExecution 执行记录详情
+// getExecution execution record detail
 export async function getExecution(id: number) {
   return request<ApiResponse<ExecutionView>>(`/api/executions/${id}`, {
     method: 'GET',
   });
 }
 
-// getExecutionStatusColor 状态语义色（与 Agent/Workflow 状态色约定一致）
+// getExecutionStatusColor status semantic color (consistent with the Agent/Workflow status color conventions)
 export function getExecutionStatusColor(status: ExecutionStatus): string {
   switch (status) {
     case 'succeeded':
@@ -124,15 +124,16 @@ export function getExecutionStatusColor(status: ExecutionStatus): string {
   }
 }
 
-// normalizeAgentTrigger 归一化 runtime trigger.list 条目：
-// 字段缺失/类型不符时回退安全默认值，避免渲染层抛错。
+// normalizeAgentTrigger normalizes runtime trigger.list entries:
+// missing fields/type mismatches fall back to safe defaults so the
+// rendering layer never throws.
 export function normalizeAgentTrigger(value: unknown): AgentTrigger {
   const item = asRecord(value);
   const condition = asRecord(item.condition);
   const region = asRecord(condition.region);
   return {
     id: String(item.id ?? ''),
-    name: String(item.name ?? item.id ?? '未命名触发器'),
+    name: String(item.name ?? item.id ?? '未命名触发器'), // i18n-keep: asserted in tests/wingman.test.ts, user-visible fallback name
     enabled: item.enabled === true,
     type: String(item.type ?? condition.type ?? ''),
     condition: {
@@ -164,7 +165,7 @@ export function normalizeAgentTrigger(value: unknown): AgentTrigger {
   };
 }
 
-// getAgentTriggers 获取指定 agent 的触发器列表（经 Go server 透传 runtime trigger.list）
+// getAgentTriggers lists the triggers of one agent (relayed via the Go server to runtime trigger.list)
 export async function getAgentTriggers(agentId: string) {
   const response = await request<ApiResponse<unknown[]>>(`/api/agents/${agentId}/triggers`, {
     method: 'GET',
@@ -172,7 +173,7 @@ export async function getAgentTriggers(agentId: string) {
   return normalizeApiResponse(response, (data) => asArray(data).map(normalizeAgentTrigger));
 }
 
-// toggleAgentTrigger 切换触发器启用状态（需 agents:manage）
+// toggleAgentTrigger toggles a trigger's enabled state (requires agents:manage)
 export async function toggleAgentTrigger(agentId: string, triggerId: string) {
   return request<ApiResponse<{ id: string; enabled: boolean }>>(
     `/api/agents/${agentId}/triggers/toggle`,
@@ -183,7 +184,7 @@ export async function toggleAgentTrigger(agentId: string, triggerId: string) {
   );
 }
 
-// AgentTriggerConfigInput 触发器配置输入（runtime TriggerConfig 的可编辑子集）
+// AgentTriggerConfigInput trigger config input (editable subset of runtime TriggerConfig)
 export interface AgentTriggerConfigInput {
   name: string;
   enabled?: boolean;
@@ -206,7 +207,7 @@ export interface AgentTriggerConfigInput {
   }>;
 }
 
-// createAgentTrigger 在指定 agent 上新增触发器（需 agents:manage）
+// createAgentTrigger creates a trigger on the given agent (requires agents:manage)
 export async function createAgentTrigger(agentId: string, config: AgentTriggerConfigInput) {
   return request<ApiResponse<{ id: string; name: string }>>(`/api/agents/${agentId}/triggers`, {
     method: 'POST',
@@ -214,7 +215,7 @@ export async function createAgentTrigger(agentId: string, config: AgentTriggerCo
   });
 }
 
-// updateAgentTrigger 更新触发器配置（部分字段，需 agents:manage）
+// updateAgentTrigger updates trigger config (partial fields; requires agents:manage)
 export async function updateAgentTrigger(
   agentId: string,
   triggerId: string,
@@ -226,7 +227,7 @@ export async function updateAgentTrigger(
   });
 }
 
-// removeAgentTrigger 删除触发器（需 agents:manage）
+// removeAgentTrigger deletes a trigger (requires agents:manage)
 export async function removeAgentTrigger(agentId: string, triggerId: string) {
   return request<ApiResponse<{ id: string }>>(`/api/agents/${agentId}/triggers/${triggerId}`, {
     method: 'DELETE',

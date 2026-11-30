@@ -102,7 +102,7 @@ export default function RemoteDesktopToolbar({
           text={
             <Text type="secondary" style={{ fontSize: 12 }}>
               {readOnly ? <EyeOutlined /> : <DesktopOutlined />}{' '}
-              {readOnly ? '监看模式：键鼠输入不注入远端' : '接管模式：本机键鼠即远端键鼠'}
+              {readOnly ? '监看模式：键鼠输入不注入远端' : '接管模式：本机键鼠即远端键鼠'}{/* i18n-keep */}
               {/* i18n-keep */}
             </Text>
           }
@@ -166,7 +166,7 @@ export default function RemoteDesktopToolbar({
       {caps.fileTransfer && (
         <Space>
           <Button size="small" icon={<UploadOutlined />} disabled={readOnly} onClick={pickFiles}>
-            上传文件{readOnly ? '（监看模式不可用）' : ''}
+            上传文件{readOnly ? '（监看模式不可用）' : ''}{/* i18n-keep */}
             {/* i18n-keep */}
           </Button>
           <Text type="secondary" style={{ fontSize: 12 }}>

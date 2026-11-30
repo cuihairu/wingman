@@ -1,8 +1,9 @@
 import { fetchJSON } from '@/services/core/http';
 
 /**
- * Permissions 目录 API
- * 后端权限目录使用 code 字段（resource:action），这里规范化为 Profile 页申请列表需要的结构。
+ * Permissions catalog API
+ * The backend catalog uses a code field (resource:action); this normalizes it
+ * into the structure required by the Profile page request list.
  */
 
 export interface PermissionRecord {

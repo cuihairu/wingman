@@ -83,11 +83,11 @@ const Workflows: React.FC = () => {
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
-  const [workflows, setWorkflows] = useState<Workflow[]>([]); // 本地状态用于实时更新
+  const [workflows, setWorkflows] = useState<Workflow[]>([]); // local state for real-time updates
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
 
-  // 获取工作流列表。service 返回完整信封，由 umi useRequest 默认
-  // formatResult（r => r?.data）解包，理由同 Agents 页
+  // Fetch the workflow list. The service returns the full envelope, which umi useRequest
+  // unwraps via its default formatResult (r => r?.data), same as on the Agents page.
   const {
     data: workflowsData,
     loading,
@@ -96,16 +96,16 @@ const Workflows: React.FC = () => {
     onSuccess: (data) => {
       setWorkflows(Array.isArray(data) ? (data as Workflow[]) : []);
     },
-    pollingInterval: 10000, // 降低轮询频率
+    pollingInterval: 10000, // reduce polling frequency
   });
 
-  // WebSocket 连接状态
+  // WebSocket connection state
   useEffect(() => {
     const unsubscribe = wsService.onConnectionState((connected) => {
       setWsConnected(connected);
     });
 
-    // 连接 WebSocket
+    // Connect WebSocket
     wsService.connect();
 
     return () => {
@@ -113,11 +113,11 @@ const Workflows: React.FC = () => {
     };
   }, []);
 
-  // 监听工作流事件
+  // Listen for workflow events
   useEffect(() => {
     const unsubscribes: (() => void)[] = [];
 
-    // 工作流提交
+    // Workflow submitted
     unsubscribes.push(
       wsService.onWorkflowSubmitted((data) => {
         const nextWorkflow = normalizeWorkflow(data);
@@ -136,7 +136,7 @@ const Workflows: React.FC = () => {
       }),
     );
 
-    // 工作流状态变化
+    // Workflow status changed
     unsubscribes.push(
       wsService.onWorkflowStatusChanged((data) => {
         const workflowId = String(data.id ?? data.workflowId ?? '');
@@ -152,7 +152,7 @@ const Workflows: React.FC = () => {
           ),
         );
 
-        // 更新详情面板中当前选中的工作流
+        // Update the currently selected workflow in the detail panel
         if (selectedWorkflow && selectedWorkflow.id === workflowId) {
           setSelectedWorkflow((prev) =>
             prev
@@ -167,11 +167,11 @@ const Workflows: React.FC = () => {
       }),
     );
 
-    // 工作流进度更新
+    // Workflow progress update
     unsubscribes.push(
       wsService.onWorkflowProgress((data) => {
         const workflowId = String(data.workflowId ?? data.id ?? '');
-        // 更新详情面板
+        // Update the detail panel
         if (selectedWorkflow && selectedWorkflow.id === workflowId) {
           setSelectedWorkflow((prev) => {
             if (!prev) return null;
@@ -190,8 +190,8 @@ const Workflows: React.FC = () => {
     };
   }, [selectedWorkflow]);
 
-  // 获取工作流详情。service 返回完整信封，由 umi useRequest 默认
-  // formatResult（r => r?.data）解包，理由同 Agents 页
+  // Fetch workflow details. The service returns the full envelope, which umi useRequest
+  // unwraps via its default formatResult (r => r?.data), same as on the Agents page.
   const { run: fetchDetail } = useRequest(async (workflowId: string) => getWorkflow(workflowId), {
     manual: true,
     onSuccess: (data) => {
@@ -200,14 +200,14 @@ const Workflows: React.FC = () => {
     },
   });
 
-  // 加载内置模板目录
+  // Load the built-in template catalog
   useEffect(() => {
     getWorkflowTemplates()
       .then((items) => setTemplates(Array.isArray(items) ? items : []))
       .catch(() => {});
   }, []);
 
-  // 从模板填充创建表单（workers/dependsOn 数组转逗号串以匹配表单字段）
+  // Fill the create form from a template (join workers/dependsOn arrays into comma strings to match form fields)
   const applyTemplate = (templateId: string) => {
     const tpl = templates.find((t) => t.id === templateId);
     if (!tpl) return;
@@ -228,7 +228,7 @@ const Workflows: React.FC = () => {
     );
   };
 
-  // 提交工作流
+  // Submit a workflow
   const handleSubmit = async (values: any) => {
     try {
       const workflow = {
@@ -254,7 +254,7 @@ const Workflows: React.FC = () => {
     }
   };
 
-  // 取消工作流
+  // Cancel a workflow
   const handleCancel = async (workflowId: string) => {
     try {
       await cancelWorkflow(workflowId);
@@ -353,7 +353,7 @@ const Workflows: React.FC = () => {
     },
   ];
 
-  // 渲染步骤状态
+  // Render step status
   const renderStepStatus = (step: TaskStep, workflow: WorkflowInstance) => {
     const status = workflow.stepStatus?.[step.id];
     const isCompleted = status === StepStatus.Completed;
@@ -422,7 +422,7 @@ const Workflows: React.FC = () => {
       }}
     >
       <Row gutter={[16, 16]}>
-        {/* 统计卡片 */}
+        {/* Statistics cards */}
         <Col xs={24} sm={6}>
           <Card>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -510,7 +510,7 @@ const Workflows: React.FC = () => {
         />
       </ProCard>
 
-      {/* 创建工作流弹窗 */}
+      {/* Create workflow modal */}
       <ModalForm
         title={formatMessage('pages.workflows.create')}
         formRef={createFormRef as any}
@@ -572,7 +572,7 @@ const Workflows: React.FC = () => {
             name="name"
             label={formatMessage('pages.workflows.stepName')}
             rules={[{ required: true }]}
-            placeholder="数据采集"
+            placeholder="数据采集" // i18n-keep
           />
           <ProFormText
             name="script"
@@ -599,7 +599,7 @@ const Workflows: React.FC = () => {
         </ProFormList>
       </ModalForm>
 
-      {/* 工作流详情抽屉 */}
+      {/* Workflow detail drawer */}
       <Drawer
         title={formatMessage('pages.workflows.detailTitle')}
         width={720}
@@ -608,7 +608,7 @@ const Workflows: React.FC = () => {
       >
         {selectedWorkflow && (
           <Space direction="vertical" style={{ width: '100%' }} size="large">
-            {/* 基本信息 */}
+            {/* Basic information */}
             <ProCard title={formatMessage('pages.workflows.basicInfo')} headerBordered>
               <Descriptions column={2} size="small">
                 <Descriptions.Item label={formatMessage('pages.workflows.id')}>
@@ -641,7 +641,7 @@ const Workflows: React.FC = () => {
               </Descriptions>
             </ProCard>
 
-            {/* 执行进度 */}
+            {/* Execution progress */}
             <ProCard title={formatMessage('pages.workflows.progress')} headerBordered>
               <Steps
                 current={selectedWorkflow.steps.findIndex(
@@ -675,14 +675,14 @@ const Workflows: React.FC = () => {
               </Steps>
             </ProCard>
 
-            {/* 步骤详情 */}
+            {/* Step details */}
             <ProCard title={formatMessage('pages.workflows.stepDetails')} headerBordered>
               <Space direction="vertical" style={{ width: '100%' }} size="middle">
                 {selectedWorkflow.steps.map((step) => renderStepStatus(step, selectedWorkflow))}
               </Space>
             </ProCard>
 
-            {/* 当前状态 */}
+            {/* Current status */}
             {selectedWorkflow.status === WorkflowStatus.Running && (
               <Alert
                 message={formatMessage('pages.workflows.runningNow')}

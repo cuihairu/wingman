@@ -1,6 +1,6 @@
 import { fetchJSON } from '@/services/core/http';
 
-// ========== Agent 注册 Token 管理（A3-P2，默认仅 admin）==========
+// ========== Agent Registration Token Management (A3-P2, admin only by default) ==========
 
 export interface AgentToken {
   ID: number;
@@ -14,7 +14,7 @@ export interface AgentToken {
 }
 
 export interface CreateAgentTokenResult {
-  /** 明文 token，只在签发响应出现这一次 */
+  /** Plain-text token; only returned once in the issuance response */
   token: string;
   record: AgentToken;
 }

@@ -1,9 +1,11 @@
 /**
- * @name Wingman API 服务
- * @description 连接到 Wingman 后端服务器
+ * @name Wingman API Service
+ * @description Connects to the Wingman backend server
  *
- * 按域拆分的实现位于 ./wingman/（types/agents/batch/teams/workflows/scripts/format），
- * 本文件是兼容门面：具名导出与默认导出的聚合保持原有 import 路径不变。
+ * The per-domain implementations live in ./wingman/
+ * (types/agents/batch/teams/workflows/scripts/format); this file is a
+ * compatibility facade whose named and default export aggregations keep the
+ * existing import paths unchanged.
  */
 
 import { getAgents, shutdownAgent } from './wingman/agents';

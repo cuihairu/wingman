@@ -5,8 +5,8 @@ import { CopyOutlined } from '@ant-design/icons';
 import { createFeedback } from '@/services/api/support';
 import type { PermissionApplyItem } from './shared';
 
-// 权限申请弹窗：生成申请文案（复制兜底）+ 经反馈渠道提交；表单/提交态
-// 组件内部持有，父级只持开关与目标权限项。
+// Permission application modal: builds the request text (copy fallback) + submits via the feedback channel;
+// the form and submit state are owned internally, while the parent only owns the open flag and target permission item.
 const PermissionApplyModal: React.FC<{
   open: boolean;
   target: PermissionApplyItem | null;
@@ -19,7 +19,7 @@ const PermissionApplyModal: React.FC<{
   const [form] = Form.useForm();
   const [submitting, setSubmitting] = useState(false);
 
-  // 打开即重置（拆分前由 handleOpenApplyPermission 在父级 resetFields）
+  // Reset on open (before the split, the parent called resetFields in handleOpenApplyPermission)
   useEffect(() => {
     if (open) {
       form.resetFields();
@@ -58,7 +58,7 @@ const PermissionApplyModal: React.FC<{
       message.success(formatMessage('profile.permissions.apply.submit.success'));
       onClose();
     } catch (error) {
-      // 部分环境可能未开放反馈写入，降级为复制文案+人工提交流程
+      // Some environments may not allow feedback writes; fall back to copying the text for manual submission
       await navigator.clipboard.writeText(content);
       message.warning(formatMessage('profile.permissions.apply.submit.fallback'));
     } finally {

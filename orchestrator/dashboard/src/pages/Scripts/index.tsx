@@ -54,8 +54,8 @@ const Scripts: React.FC = () => {
   const [runningExecutions, setRunningExecutions] = useState<Record<string, string>>({});
   const [createModalVisible, setCreateModalVisible] = useState(false);
 
-  // 获取脚本列表。service 返回完整信封，由 umi useRequest 默认
-  // formatResult（r => r?.data）解包，理由同 Agents 页
+  // Fetch the script list. The service returns the full envelope, which umi useRequest
+  // unwraps via its default formatResult (r => r?.data), same as on the Agents page.
   const {
     data: scriptsData,
     loading,
@@ -92,21 +92,21 @@ const Scripts: React.FC = () => {
     [runningExecutions, selectedScript],
   );
 
-  // 加载脚本内容
+  // Load script content
   const loadScriptContent = useCallback(async (script: ScriptInfo) => {
     try {
       const response = await getScriptContent(script.path);
       setScriptContent(response.data || '');
     } catch (error) {
       message.error(formatMessage('pages.scripts.loadFailed'));
-      // 设置默认内容
+      // Set default content
       setScriptContent(
         `-- ${script.name}\n-- ${script.description || ''}\n\nfunction main()\n    print("Hello, Wingman!")\nend\n\nmain()\n`,
       );
     }
   }, []);
 
-  // 保存脚本
+  // Save a script
   const handleSaveScript = async () => {
     if (!selectedScript) return;
 
@@ -119,7 +119,7 @@ const Scripts: React.FC = () => {
     }
   };
 
-  // 运行脚本
+  // Run a script
   const handleRunScript = async (script: ScriptInfo) => {
     try {
       const response = await runScript(script.path);
@@ -135,7 +135,7 @@ const Scripts: React.FC = () => {
     }
   };
 
-  // 停止脚本
+  // Stop a script
   const handleStopScript = async (script: ScriptInfo) => {
     try {
       const executionId = runningExecutions[script.path] || executionIdFor(script);
@@ -155,7 +155,7 @@ const Scripts: React.FC = () => {
     }
   };
 
-  // 删除脚本
+  // Delete a script
   const handleDeleteScript = async (script: ScriptInfo) => {
     Modal.confirm({
       title: formatMessage('pages.scripts.deleteConfirmTitle'),
@@ -175,7 +175,7 @@ const Scripts: React.FC = () => {
     });
   };
 
-  // 打开编辑器
+  // Open the editor
   const handleEditScript = async (script: ScriptInfo) => {
     setSelectedScript(script);
     await loadScriptContent(script);
@@ -191,7 +191,7 @@ const Scripts: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [editorVisible, refreshLogs, selectedScript]);
 
-  // 表格列定义
+  // Table column definitions
   const columns: ProColumns<ScriptInfo>[] = [
     {
       title: formatMessage('pages.scripts.name'),
@@ -291,7 +291,7 @@ const Scripts: React.FC = () => {
       ]}
     >
       <Row gutter={[16, 16]}>
-        {/* 脚本列表 */}
+        {/* Script list */}
         <Col xs={24} lg={editorVisible ? 8 : 24}>
           <ProCard
             title={formatMessage('pages.scripts.list')}
@@ -327,7 +327,7 @@ const Scripts: React.FC = () => {
         {editorVisible && (
           <Col xs={24} lg={16}>
             <Space direction="vertical" size={16} style={{ width: '100%' }}>
-              {/* 脚本编辑器 */}
+              {/* Script editor */}
               <ProCard
                 title={
                   <Space>
@@ -368,7 +368,7 @@ const Scripts: React.FC = () => {
                 />
               </ProCard>
 
-              {/* 执行日志 */}
+              {/* Execution logs */}
               <ProCard
                 title={
                   <Space>
@@ -412,7 +412,7 @@ const Scripts: React.FC = () => {
         )}
       </Row>
 
-      {/* 创建脚本对话框 */}
+      {/* Create script dialog */}
       <ModalForm
         title={formatMessage('pages.scripts.create')}
         open={createModalVisible}

@@ -10,9 +10,9 @@ import {
   stringList,
 } from './types';
 
-// ========== 脚本管理 ==========
+// ========== Script management ==========
 
-// 脚本信息
+// Script info
 export interface ScriptInfo {
   id: string;
   name: string;
@@ -24,7 +24,7 @@ export interface ScriptInfo {
   executionId?: string;
 }
 
-// 脚本执行日志
+// Script execution logs
 export interface ScriptLog {
   timestamp: number;
   level: 'info' | 'warn' | 'error' | 'debug';
@@ -64,7 +64,7 @@ function normalizeScriptLog(value: unknown): ScriptLog {
   };
 }
 
-// 获取脚本列表
+// List scripts
 export async function getScripts() {
   const response = await request<ApiResponse<unknown[]>>('/api/scripts', {
     method: 'GET',
@@ -72,7 +72,7 @@ export async function getScripts() {
   return normalizeApiResponse(response, (data) => asArray(data).map(normalizeScript));
 }
 
-// 获取脚本内容
+// Get script content
 export async function getScriptContent(path: string) {
   return request<ApiResponse<string>>(`/api/scripts/content`, {
     method: 'POST',
@@ -80,7 +80,7 @@ export async function getScriptContent(path: string) {
   });
 }
 
-// 保存脚本内容
+// Save script content
 export async function saveScriptContent(path: string, content: string) {
   return request<ApiResponse<void>>(`/api/scripts/save`, {
     method: 'POST',
@@ -88,7 +88,7 @@ export async function saveScriptContent(path: string, content: string) {
   });
 }
 
-// 创建新脚本
+// Create a new script
 export async function createScript(name: string, description?: string) {
   const response = await request<ApiResponse<unknown>>('/api/scripts', {
     method: 'POST',
@@ -97,7 +97,7 @@ export async function createScript(name: string, description?: string) {
   return normalizeApiResponse(response, (data) => normalizeScript(data));
 }
 
-// 删除脚本
+// Delete a script
 export async function deleteScript(path: string) {
   return request<ApiResponse<void>>(`/api/scripts/delete`, {
     method: 'POST',
@@ -105,7 +105,7 @@ export async function deleteScript(path: string) {
   });
 }
 
-// 运行脚本
+// Run a script
 export async function runScript(path: string, args?: string[]) {
   const response = await request<ApiResponse<RawRecord>>('/api/scripts/run', {
     method: 'POST',
@@ -116,7 +116,7 @@ export async function runScript(path: string, args?: string[]) {
   }));
 }
 
-// 停止脚本
+// Stop a script
 export async function stopScript(executionId: string) {
   return request<ApiResponse<void>>(`/api/scripts/stop`, {
     method: 'POST',
@@ -124,7 +124,7 @@ export async function stopScript(executionId: string) {
   });
 }
 
-// 获取脚本执行日志
+// Get script execution logs
 export async function getScriptLogs(executionId: string, offset = 0, limit = 100) {
   const response = await request<ApiResponse<unknown[]>>(`/api/scripts/logs`, {
     method: 'POST',

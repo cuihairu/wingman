@@ -1,20 +1,22 @@
 import type { AgentInfo } from '@/services/wingman';
 
 /**
- * 设备视图（Dashboard 设备视图：分组 / 批量下发 / 状态大盘）的纯函数口径。
- * 从 pages/Agents 抽出的分组与平台统计逻辑集中在此，保证视图层可单测。
+ * Pure functions for the device view (Dashboard: grouping / batch dispatch / status dashboard).
+ * Grouping and platform statistics logic extracted from pages/Agents is centralized
+ * here so the view layer can be unit tested.
  */
 
-/** 标签分组视图的单个分组；tag 为 null 表示「未分组」（无任何标签的 agent） */
+/** A single group in the tag-grouped view; tag=null means "ungrouped" (agents with no tags) */
 export interface AgentTagGroup {
   tag: string | null;
   agents: AgentInfo[];
 }
 
 /**
- * 按标签分组：一个 agent 可同属多个标签组（多标签不互斥）；
- * 无标签的 agent 归入 tag=null 的「未分组」组，始终排在末尾。
- * 组名升序（localeCompare），组内保持入参顺序（列表已按接口返回序）。
+ * Group by tag: an agent can belong to multiple tag groups (tags are not mutually exclusive).
+ * Untagged agents go into the tag=null "ungrouped" group, always placed last.
+ * Group names are sorted ascending (localeCompare); within a group the input order is
+ * preserved (the list is already in API return order).
  */
 export function groupAgentsByTag(agents: AgentInfo[]): AgentTagGroup[] {
   const groups = new Map<string, AgentInfo[]>();
@@ -43,16 +45,18 @@ export function groupAgentsByTag(agents: AgentInfo[]): AgentTagGroup[] {
   return grouped;
 }
 
-/** 平台维度统计条目（desktop / android / ios） */
+/** Platform-dimension statistics entry (desktop / android / ios) */
 export interface AgentPlatformCount {
   platform: string;
   count: number;
 }
 
 /**
- * 状态大盘的平台维度：按平台计数，platform 缺失归入 desktop
- * （与页面 PlatformTag 同口径：旧 agent 未上报 platform 时按桌面处理）。
- * 降序按数量排列（数量相同按平台名升序），便于大盘展示主要机型。
+ * Platform dimension of the status dashboard: count by platform, with a missing
+ * platform falling back to desktop (same convention as the page's PlatformTag:
+ * legacy agents that did not report a platform are treated as desktop).
+ * Sorted by count descending (ties broken by platform name ascending) so the
+ * dashboard highlights the main device types.
  */
 export function countByPlatform(agents: AgentInfo[]): AgentPlatformCount[] {
   const counts = new Map<string, number>();

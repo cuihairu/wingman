@@ -4,8 +4,8 @@ import type { AgentInfo } from '@/services/wingman';
 
 const { Text } = Typography;
 
-// PlatformTag 平台标识：desktop（含缺省，兼容未上报的旧 agent）→ 桌面、
-// android → 安卓、ios → Apple、其余 → 移动设备（docs/android-agent-design.md §3.3）
+// PlatformTag platform identifier: desktop (including the default, for legacy agents that did not report one) -> desktop,
+// android -> Android, ios -> Apple, everything else -> mobile device (docs/android-agent-design.md §3.3)
 export const PlatformTag: React.FC<{ platform?: string; count?: number }> = ({
   platform,
   count,
@@ -30,9 +30,9 @@ export const PlatformTag: React.FC<{ platform?: string; count?: number }> = ({
   );
 };
 
-// CapabilityTags 能力词汇标签（ADR: Capability System）：agent.register 上报的
-// 能力集逐项展示；词汇表外项（server 侧 unknownCapabilities，标 unverified）
-// 以警示色区分，不做客户端过滤。
+// CapabilityTags capability vocabulary tags (ADR: Capability System): display each capability
+// reported by agent.register; items outside the vocabulary (server-side unknownCapabilities, marked unverified)
+// are shown in a warning color and are not filtered on the client.
 export const CapabilityTags: React.FC<{ record: AgentInfo }> = ({ record }) => {
   const caps = record.capabilities || [];
   if (caps.length === 0) {
@@ -50,8 +50,8 @@ export const CapabilityTags: React.FC<{ record: AgentInfo }> = ({ record }) => {
   );
 };
 
-// extractErrorMessage 从 umi request 抛出的错误中提取可读文本；
-// 模块级纯函数拿不到 intl，兜底文案由调用方传入
+// extractErrorMessage extracts readable text from errors thrown by umi request;
+// module-level pure functions cannot access intl, so callers supply the fallback text.
 export function extractErrorMessage(error: unknown, fallback: string): string {
   const candidate = error as
     | { data?: { error?: string; message?: string }; message?: string }

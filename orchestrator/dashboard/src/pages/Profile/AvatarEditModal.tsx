@@ -5,8 +5,8 @@ import { InboxOutlined, UserOutlined } from '@ant-design/icons';
 import { updateMyProfile } from '@/services/api/me';
 import { buildAvatarObjectKey, uploadAsset } from '@/services/api/storage';
 
-// 头像编辑弹窗：表单/上传态组件内部持有，父级只持开关与当前头像值；
-// 保存成功后经 onSaved 回调通知父级刷新资料。
+// Avatar edit modal: the form and upload state are owned internally, while the parent only owns the open flag and current avatar value;
+// after a successful save, notify the parent via the onSaved callback to refresh the profile.
 const AvatarEditModal: React.FC<{
   open: boolean;
   avatar?: string;

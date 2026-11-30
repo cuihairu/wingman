@@ -1,379 +1,379 @@
 /**
- * Layout Engine 相关类型定义
+ * Layout Engine type definitions
  *
- * 这些类型用于 Layout Engine 的渲染逻辑。
+ * These types are used by the Layout Engine rendering logic.
  *
  * @module types/layout
  */
 
 /**
- * 渲染器 Props 基础接口
+ * Base props interface for renderers
  */
 export interface BaseRendererProps {
-  /** 布局配置 */
+  /** Layout configuration */
   layout: any;
 
-  /** 可用函数列表 */
+  /** List of available functions */
   functions?: string[];
 
-  /** 额外的上下文数据 */
+  /** Extra context data */
   context?: Record<string, any>;
 }
 
 /**
- * 渲染上下文
+ * Render context
  *
- * 在渲染过程中传递的上下文信息。
+ * Context information passed during rendering.
  */
 export interface RenderContext {
-  /** Workspace 对象标识 */
+  /** Workspace object key */
   objectKey: string;
 
-  /** 当前用户信息 */
+  /** Current user info */
   user?: UserInfo;
 
-  /** 权限列表 */
+  /** Permission list */
   permissions?: string[];
 
-  /** 额外的上下文数据 */
+  /** Extra context data */
   extra?: Record<string, any>;
 }
 
 /**
- * 用户信息
+ * User info
  */
 export interface UserInfo {
-  /** 用户 ID */
+  /** User ID */
   id: string;
 
-  /** 用户名 */
+  /** Username */
   username: string;
 
-  /** 显示名称 */
+  /** Display name */
   displayName?: string;
 
-  /** 角色列表 */
+  /** Role list */
   roles?: string[];
 
-  /** 权限列表 */
+  /** Permission list */
   permissions?: string[];
 }
 
 /**
- * 函数调用参数
+ * Function invocation params
  */
 export interface FunctionInvokeParams {
-  /** 函数 ID */
+  /** Function ID */
   functionId: string;
 
-  /** 函数参数 */
+  /** Function arguments */
   params: Record<string, any>;
 
-  /** 调用选项 */
+  /** Invocation options */
   options?: FunctionInvokeOptions;
 }
 
 /**
- * 函数调用选项
+ * Function invocation options
  */
 export interface FunctionInvokeOptions {
-  /** 是否显示加载状态 */
+  /** Whether to show the loading state */
   showLoading?: boolean;
 
-  /** 是否显示成功提示 */
+  /** Whether to show the success message */
   showSuccess?: boolean;
 
-  /** 成功提示信息 */
+  /** Success message text */
   successMessage?: string;
 
-  /** 是否显示错误提示 */
+  /** Whether to show the error message */
   showError?: boolean;
 
-  /** 超时时间（毫秒） */
+  /** Timeout in milliseconds */
   timeout?: number;
 }
 
 /**
- * 函数调用结果
+ * Function invocation result
  */
 export interface FunctionInvokeResult<T = any> {
-  /** 是否成功 */
+  /** Whether the call succeeded */
   success: boolean;
 
-  /** 返回数据 */
+  /** Returned data */
   data?: T;
 
-  /** 错误信息 */
+  /** Error message */
   error?: string;
 
-  /** 错误代码 */
+  /** Error code */
   errorCode?: string;
 
-  /** 额外信息 */
+  /** Extra info */
   meta?: Record<string, any>;
 }
 
 /**
- * 渲染器注册表
+ * Renderer registry
  *
- * 用于注册和获取自定义渲染器。
+ * Used to register and look up custom renderers.
  */
 export interface RendererRegistry {
-  /** 注册渲染器 */
+  /** Register a renderer */
   register(type: string, renderer: React.ComponentType<any>): void;
 
-  /** 获取渲染器 */
+  /** Get a renderer */
   get(type: string): React.ComponentType<any> | undefined;
 
-  /** 是否已注册 */
+  /** Whether a renderer is registered */
   has(type: string): boolean;
 
-  /** 注销渲染器 */
+  /** Unregister a renderer */
   unregister(type: string): void;
 }
 
 /**
- * 字段渲染器 Props
+ * Field renderer props
  */
 export interface FieldRendererProps {
-  /** 字段配置 */
+  /** Field configuration */
   field: any;
 
-  /** 字段值 */
+  /** Field value */
   value: any;
 
-  /** 值变化回调 */
+  /** Change callback */
   onChange?: (value: any) => void;
 
-  /** 是否禁用 */
+  /** Whether the field is disabled */
   disabled?: boolean;
 
-  /** 是否只读 */
+  /** Whether the field is read-only */
   readonly?: boolean;
 }
 
 /**
- * 列渲染器 Props
+ * Column renderer props
  */
 export interface ColumnRendererProps {
-  /** 列配置 */
+  /** Column configuration */
   column: any;
 
-  /** 单元格值 */
+  /** Cell value */
   value: any;
 
-  /** 行数据 */
+  /** Row data */
   record: any;
 
-  /** 行索引 */
+  /** Row index */
   index: number;
 }
 
 /**
- * 操作渲染器 Props
+ * Action renderer props
  */
 export interface ActionRendererProps {
-  /** 操作配置 */
+  /** Action configuration */
   action: any;
 
-  /** 当前数据 */
+  /** Current data */
   record?: any;
 
-  /** 点击回调 */
+  /** Click callback */
   onClick?: (action: any, record?: any) => void;
 
-  /** 是否禁用 */
+  /** Whether the action is disabled */
   disabled?: boolean;
 }
 
 /**
- * 表单值
+ * Form values
  */
 export type FormValues = Record<string, any>;
 
 /**
- * 表单实例
+ * Form instance
  */
 export interface FormInstance {
-  /** 获取字段值 */
+  /** Get one field value */
   getFieldValue(name: string): any;
 
-  /** 获取所有字段值 */
+  /** Get all field values */
   getFieldsValue(): FormValues;
 
-  /** 设置字段值 */
+  /** Set one field value */
   setFieldValue(name: string, value: any): void;
 
-  /** 设置多个字段值 */
+  /** Set multiple field values */
   setFieldsValue(values: FormValues): void;
 
-  /** 重置表单 */
+  /** Reset the form */
   resetFields(): void;
 
-  /** 验证表单 */
+  /** Validate the form */
   validateFields(): Promise<FormValues>;
 
-  /** 提交表单 */
+  /** Submit the form */
   submit(): void;
 }
 
 /**
- * 列表数据源
+ * List data source
  */
 export interface ListDataSource<T = any> {
-  /** 数据列表 */
+  /** Data list */
   data: T[];
 
-  /** 总数 */
+  /** Total count */
   total: number;
 
-  /** 当前页码 */
+  /** Current page number */
   current: number;
 
-  /** 每页条数 */
+  /** Page size */
   pageSize: number;
 
-  /** 是否加载中 */
+  /** Whether data is loading */
   loading: boolean;
 }
 
 /**
- * 列表操作
+ * List actions
  */
 export interface ListActions {
-  /** 刷新列表 */
+  /** Refresh the list */
   refresh(): void;
 
-  /** 重新加载（重置到第一页） */
+  /** Reload (reset to the first page) */
   reload(): void;
 
-  /** 跳转到指定页 */
+  /** Jump to the given page */
   goToPage(page: number): void;
 
-  /** 改变每页条数 */
+  /** Change the page size */
   changePageSize(pageSize: number): void;
 
-  /** 搜索 */
+  /** Search */
   search(values: FormValues): void;
 
-  /** 重置搜索 */
+  /** Reset the search */
   resetSearch(): void;
 }
 
 /**
- * 详情数据
+ * Detail data
  */
 export interface DetailData {
-  /** 数据 */
+  /** Data */
   data: Record<string, any>;
 
-  /** 是否加载中 */
+  /** Whether data is loading */
   loading: boolean;
 
-  /** 错误信息 */
+  /** Error message */
   error?: string;
 }
 
 /**
- * 详情操作
+ * Detail actions
  */
 export interface DetailActions {
-  /** 刷新详情 */
+  /** Refresh the detail */
   refresh(): void;
 
-  /** 重新加载 */
+  /** Reload */
   reload(): void;
 }
 
 /**
- * 模态框配置
+ * Modal configuration
  */
 export interface ModalConfig {
-  /** 标题 */
+  /** Title */
   title: string;
 
-  /** 宽度 */
+  /** Width */
   width?: number | string;
 
-  /** 是否可拖拽 */
+  /** Whether the modal is draggable */
   draggable?: boolean;
 
-  /** 是否全屏 */
+  /** Whether the modal is fullscreen */
   fullscreen?: boolean;
 
-  /** 确认按钮文本 */
+  /** OK button text */
   okText?: string;
 
-  /** 取消按钮文本 */
+  /** Cancel button text */
   cancelText?: string;
 
-  /** 是否显示取消按钮 */
+  /** Whether to show the cancel button */
   showCancel?: boolean;
 }
 
 /**
- * 抽屉配置
+ * Drawer configuration
  */
 export interface DrawerConfig {
-  /** 标题 */
+  /** Title */
   title: string;
 
-  /** 宽度 */
+  /** Width */
   width?: number | string;
 
-  /** 位置 */
+  /** Placement */
   placement?: 'left' | 'right' | 'top' | 'bottom';
 
-  /** 确认按钮文本 */
+  /** OK button text */
   okText?: string;
 
-  /** 取消按钮文本 */
+  /** Cancel button text */
   cancelText?: string;
 
-  /** 是否显示取消按钮 */
+  /** Whether to show the cancel button */
   showCancel?: boolean;
 }
 
 /**
- * 渲染选项
+ * Render options
  */
 export interface RenderOptions {
-  /** 状态映射（用于 status 渲染） */
+  /** Status map (for status rendering) */
   statusMap?: Record<
     string,
     { text: string; status: 'success' | 'error' | 'warning' | 'default' | 'processing' }
   >;
 
-  /** 日期格式（用于 date/datetime 渲染） */
+  /** Date format (for date/datetime rendering) */
   dateFormat?: string;
 
-  /** 货币符号（用于 money 渲染） */
+  /** Currency symbol (for money rendering) */
   currencySymbol?: string;
 
-  /** 货币精度（用于 money 渲染） */
+  /** Currency precision (for money rendering) */
   currencyPrecision?: number;
 
-  /** 标签颜色（用于 tag 渲染） */
+  /** Tag color (for tag rendering) */
   tagColor?: string | ((value: any) => string);
 
-  /** 链接目标（用于 link 渲染） */
+  /** Link target (for link rendering) */
   linkTarget?: '_blank' | '_self' | '_parent' | '_top';
 
-  /** 图片预览（用于 image 渲染） */
+  /** Image preview (for image rendering) */
   imagePreview?: boolean;
 
-  /** 自定义渲染函数 */
+  /** Custom render function */
   customRender?: (value: any, record?: any) => React.ReactNode;
 }
 
 /**
- * 验证结果
+ * Validation result
  */
 export interface ValidationResult {
-  /** 是否通过验证 */
+  /** Whether validation passed */
   valid: boolean;
 
-  /** 错误信息列表 */
+  /** List of error messages */
   errors?: Array<{
     field: string;
     message: string;
@@ -381,49 +381,49 @@ export interface ValidationResult {
 }
 
 /**
- * 加载状态
+ * Loading state
  */
 export interface LoadingState {
-  /** 是否加载中 */
+  /** Whether data is loading */
   loading: boolean;
 
-  /** 加载提示信息 */
+  /** Loading tip text */
   tip?: string;
 
-  /** 延迟显示加载状态的时间（毫秒） */
+  /** Delay before showing the loading state in milliseconds */
   delay?: number;
 }
 
 /**
- * 错误状态
+ * Error state
  */
 export interface ErrorState {
-  /** 是否有错误 */
+  /** Whether there is an error */
   hasError: boolean;
 
-  /** 错误信息 */
+  /** Error message */
   message?: string;
 
-  /** 错误代码 */
+  /** Error code */
   code?: string;
 
-  /** 错误详情 */
+  /** Error details */
   details?: any;
 }
 
 /**
- * 组件状态
+ * Component state
  */
 export interface ComponentState {
-  /** 加载状态 */
+  /** Loading state */
   loading: LoadingState;
 
-  /** 错误状态 */
+  /** Error state */
   error: ErrorState;
 
-  /** 数据 */
+  /** Data */
   data?: any;
 
-  /** 额外状态 */
+  /** Extra state */
   extra?: Record<string, any>;
 }

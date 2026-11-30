@@ -56,8 +56,8 @@ const Lang = () => {
   );
 };
 
-// 导出仅为可测性：LoginMessage 目前是页面内部的死代码路径
-// （userLoginState 从未提供 setter，status 恒为 undefined），导出后可单独渲染验证。
+// Exported for testability only: LoginMessage is currently a dead code path inside the page
+// (userLoginState never provides a setter, so status is always undefined); exporting lets it be rendered and verified in isolation.
 export const LoginMessage: React.FC<{ content: string }> = ({ content }) => (
   <Alert
     style={{
@@ -120,7 +120,7 @@ const Login: React.FC = () => {
       getMessage()?.success(
         intl.formatMessage({
           id: 'pages.login.success',
-          defaultMessage: '登录成功',
+          defaultMessage: '登录成功', // i18n-keep
         }),
       );
 
@@ -129,7 +129,7 @@ const Login: React.FC = () => {
       history.push(urlParams.get('redirect') || '/');
     } catch (error) {
       console.log(error);
-      // 全局 errorHandler 已提示过（如 429 限流文案）时不再叠第二个 toast
+      // Do not stack a second toast when the global errorHandler has already shown a message (e.g. the 429 rate-limit text)
       if (!(error as any)?.__wmErrorShown) {
         const status = (error as any)?.status ?? (error as any)?.response?.status;
         const text =
@@ -140,7 +140,7 @@ const Login: React.FC = () => {
               )
             : intl.formatMessage({
                 id: 'pages.login.failure',
-                defaultMessage: '登录失败，请重试',
+                defaultMessage: '登录失败，请重试', // i18n-keep
               });
         getMessage()?.error(text);
       }
@@ -155,7 +155,7 @@ const Login: React.FC = () => {
         <title>
           {intl.formatMessage({
             id: 'menu.login',
-            defaultMessage: '登录',
+            defaultMessage: '登录', // i18n-keep
           })}
           {' - '}
           {Settings.title}
@@ -186,7 +186,7 @@ const Login: React.FC = () => {
             <LoginMessage
               content={intl.formatMessage({
                 id: 'pages.login.accountLogin.errorMessage',
-                defaultMessage: '用户名或密码错误',
+                defaultMessage: '用户名或密码错误', // i18n-keep
               })}
             />
           )}
@@ -199,7 +199,7 @@ const Login: React.FC = () => {
             }}
             placeholder={intl.formatMessage({
               id: 'pages.login.username.placeholder',
-              defaultMessage: '用户名',
+              defaultMessage: '用户名', // i18n-keep
             })}
             rules={[
               {
@@ -207,7 +207,7 @@ const Login: React.FC = () => {
                 message: (
                   <FormattedMessage
                     id="pages.login.username.required"
-                    defaultMessage="请输入用户名"
+                    defaultMessage="请输入用户名" // i18n-keep
                   />
                 ),
               },
@@ -221,7 +221,7 @@ const Login: React.FC = () => {
             }}
             placeholder={intl.formatMessage({
               id: 'pages.login.password.placeholder',
-              defaultMessage: '密码',
+              defaultMessage: '密码', // i18n-keep
             })}
             rules={[
               {
@@ -229,7 +229,7 @@ const Login: React.FC = () => {
                 message: (
                   <FormattedMessage
                     id="pages.login.password.required"
-                    defaultMessage="请输入密码"
+                    defaultMessage="请输入密码" // i18n-keep
                   />
                 ),
               },
@@ -243,14 +243,14 @@ const Login: React.FC = () => {
             }}
           >
             <a onClick={() => setForgotOpen(true)}>
-              <FormattedMessage id="pages.login.forgotPassword" defaultMessage="忘记密码" />
+              <FormattedMessage id="pages.login.forgotPassword" defaultMessage="忘记密码" />{/* i18n-keep */}
             </a>
           </div>
         </LoginForm>
         <Modal
           title={intl.formatMessage({
             id: 'pages.login.forgotPassword',
-            defaultMessage: '忘记密码',
+            defaultMessage: '忘记密码', // i18n-keep
           })}
           open={forgotOpen}
           onCancel={() => setForgotOpen(false)}
@@ -260,13 +260,13 @@ const Login: React.FC = () => {
             <p>
               {intl.formatMessage({
                 id: 'pages.login.forgotPasswordContactAdmin',
-                defaultMessage: '请联系管理员为你的账户重置密码。',
+                defaultMessage: '请联系管理员为你的账户重置密码。', // i18n-keep
               })}
             </p>
             <p>
               {intl.formatMessage({
                 id: 'pages.login.forgotPasswordAdminHint',
-                defaultMessage: '如果你是管理员，请在用户管理中为目标账户设置新密码。',
+                defaultMessage: '如果你是管理员，请在用户管理中为目标账户设置新密码。', // i18n-keep
               })}
             </p>
           </div>

@@ -47,7 +47,7 @@ export interface WorkflowTemplate {
   steps: WorkflowTemplateStep[];
 }
 
-// getWorkflowTemplates 内置工作流模板目录（只读）
+// getWorkflowTemplates built-in workflow template catalog (read-only)
 export async function getWorkflowTemplates(): Promise<WorkflowTemplate[]> {
   const response = await request<ApiResponse<unknown>>('/api/workflow-templates', {
     method: 'GET',

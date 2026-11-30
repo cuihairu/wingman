@@ -2,8 +2,9 @@
  * @name WebSocket Service
  * @description Real-time push notification service
  *
- * Server 消息协议为二级结构：type（agent/workflow/script/screenshot/...）+ event
- * （connected/disconnected/trigger_fired/...）。见 server/pkg/websocket/hub.go。
+ * The server message protocol has a two-level structure: type
+ * (agent/workflow/script/screenshot/...) + event
+ * (connected/disconnected/trigger_fired/...). See server/pkg/websocket/hub.go.
  */
 
 // WebSocket message
@@ -179,8 +180,8 @@ class WebSocketService {
     });
   }
 
-  // Trigger events: server 广播 type="agent" + event="trigger_fired"（listener.go），
-  // data 形如 { agentId, data: { ...runtime 事件载荷 } }。
+  // Trigger events: the server broadcasts type="agent" + event="trigger_fired"
+  // (listener.go), with data shaped like { agentId, data: { ...runtime event payload } }.
   onTriggerFired(listener: (data: Record<string, unknown>) => void): () => void {
     return this.on('agent', (msg) => {
       if (msg.event !== 'trigger_fired') return;
@@ -192,7 +193,8 @@ class WebSocketService {
   }
 
   isConnected(): boolean {
-    // WebSocket 在部分测试环境（jsdom）未定义，此时视为未连接，避免读取 WebSocket.OPEN 抛错。
+    // WebSocket is undefined in some test environments (jsdom); treat that
+    // as not connected to avoid throwing when reading WebSocket.OPEN.
     return (
       this.ws !== null && typeof WebSocket !== 'undefined' && this.ws.readyState === WebSocket.OPEN
     );
@@ -310,9 +312,10 @@ class WebSocketService {
   private startHeartbeat(): void {
     this.stopHeartbeat();
     this.lastActivityAt = Date.now();
-    // Server 每 30s 主动 ping（hub.go ticker），客户端在 handleMessage 回 pong。
-    // 这里做死链检测：超过 2 个 ping 周期没有任何下行消息，视为半开连接，
-    // 主动 close 触发 onclose → scheduleReconnect。
+    // The server pings every 30s (hub.go ticker) and the client replies pong
+    // in handleMessage. Dead-link detection here: if no inbound message
+    // arrives for more than 2 ping periods, treat the connection as
+    // half-open and close it proactively, triggering onclose -> scheduleReconnect.
     this.heartbeatTimer = setInterval(() => {
       const silentMs = Date.now() - this.lastActivityAt;
       if (silentMs > this.deadLinkThresholdMs) {

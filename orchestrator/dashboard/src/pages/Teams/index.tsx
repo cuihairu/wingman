@@ -1,8 +1,8 @@
-// 团队页（多 agent 协作，见 docs/architecture-decisions.md「Team inbox push」）：
-// TeamManager（agent 通道内存态）的只读视图 + 团队范围收件箱推送入口。
-// 列表/详情来自 GET /api/teams（teamId 升序）与 GET /api/teams/:teamId
-// （含 memberAgents 成员→设备映射）；推送走 POST /api/teams/:teamId/messages。
-// 服务重启后团队丢失，本页只反映当前在线视图。
+// Teams page (multi-agent collaboration, see docs/architecture-decisions.md "Team inbox push"):
+// A read-only view of TeamManager (in-memory agent channel state) plus a team-wide inbox push entry point.
+// List/detail come from GET /api/teams (ascending teamId) and GET /api/teams/:teamId
+// (including the memberAgents member->device mapping); pushes go through POST /api/teams/:teamId/messages.
+// Teams are lost when the service restarts, so this page only reflects the current online view.
 import { TeamOutlined } from '@ant-design/icons';
 import {
   PageContainer,
@@ -36,7 +36,7 @@ import { buildMemberRows, sortTeamsByTeamId } from '@/utils/teams';
 
 const { Text } = Typography;
 
-// stateTagColor 团队状态着色（TeamManager 生命周期状态，未知状态走默认灰）
+// stateTagColor colors team status (TeamManager lifecycle states; unknown states use the default gray)
 function stateTagColor(state: string): string {
   switch (state) {
     case 'active':

@@ -11,22 +11,24 @@ import {
 } from './types';
 import { AgentTriggerConfigInput } from './agents';
 
-// ========== 批量操作（POST /api/agents/batch/*） ==========
+// ========== Batch operations (POST /api/agents/batch/*) ==========
 
-// BatchAgentSelector 批量目标选择器：agentIds 与 tags 任一非空即可，同时提供取并集
+// BatchAgentSelector batch target selector: either agentIds or tags may be
+// non-empty; providing both takes the union
 export interface BatchAgentSelector {
   agentIds?: string[];
   tags?: string[];
 }
 
-// BatchAgentResult 单台 agent 的批量操作结果
+// BatchAgentResult batch operation result for a single agent
 export interface BatchAgentResult {
   agentId: string;
   success: boolean;
   error?: string;
 }
 
-// BatchSummary 批量操作汇总（部分失败不算整体失败，逐台标注）
+// BatchSummary batch operation summary (partial failures are not an overall
+// failure; each agent is marked individually)
 export interface BatchSummary {
   total: number;
   succeeded: number;
@@ -34,7 +36,8 @@ export interface BatchSummary {
   results: BatchAgentResult[];
 }
 
-// normalizeBatchSummary 宽容归一化批量汇总（字段缺失/类型不符回退安全值）
+// normalizeBatchSummary lenient normalization of the batch summary (falls
+// back to safe values on missing fields/type mismatch)
 export function normalizeBatchSummary(value: unknown): BatchSummary {
   const item = asRecord(value);
   return {
@@ -60,17 +63,18 @@ async function requestBatch(selector: BatchAgentSelector, url: string, data: Raw
   return normalizeApiResponse(response, (raw) => normalizeBatchSummary(raw));
 }
 
-// batchRunScript 批量运行脚本（需 scripts:run；非法路径服务端 400 且零下发）
+// batchRunScript run a script in batch (requires scripts:run; an invalid
+// path gets a server-side 400 and nothing is dispatched)
 export async function batchRunScript(selector: BatchAgentSelector, path: string) {
   return requestBatch(selector, '/api/agents/batch/run-script', { path });
 }
 
-// batchStopScript 批量停止脚本（需 scripts:run；executionId 即脚本名）
+// batchStopScript stop a script in batch (requires scripts:run; executionId is the script name)
 export async function batchStopScript(selector: BatchAgentSelector, executionId: string) {
   return requestBatch(selector, '/api/agents/batch/stop-script', { executionId });
 }
 
-// batchCreateTrigger 批量下发触发器（需 agents:manage；配置与单 agent 一致）
+// batchCreateTrigger dispatch triggers in batch (requires agents:manage; config identical to the single-agent endpoint)
 export async function batchCreateTrigger(
   selector: BatchAgentSelector,
   config: AgentTriggerConfigInput,

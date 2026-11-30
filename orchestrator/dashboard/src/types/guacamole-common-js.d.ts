@@ -1,15 +1,18 @@
 /**
- * guacamole-common-js 的最小类型声明（社区包未带完整 d.ts，
- * 只声明本工程用到的隧道/客户端/输入面/流）。
+ * Minimal type declarations for guacamole-common-js (the community package
+ * ships no complete d.ts; only the tunnel/client/input/stream surface used
+ * by this project is declared here).
  *
- * 包的真实形状是 UMD：全部构造器挂在 default 导出对象上
- * （webpack 生产构建实测 "possible exports: default"——具名 ESM
- * 导入在转译层过不掉）。因此运行时代码必须
- * `import Guacamole from 'guacamole-common-js'`；具名导出仅供
- * `import type` 类型引用（转译后擦除，不触碰运行时形状）。
+ * The package's real shape is UMD: all constructors live on the default
+ * export object (the webpack production build reports "possible exports:
+ * default" — named ESM imports fail at the transpile layer). Runtime code
+ * must therefore use `import Guacamole from 'guacamole-common-js'`; named
+ * exports are for `import type` references only (erased after transpilation,
+ * never touching the runtime shape).
  *
- * 流 API（InputStream/OutputStream/BlobWriter/ack 码）按 1.5.0
- * dist/esm 实测形状声明，服务剪贴板与文件传输（设计 §14/§15）。
+ * The stream API (InputStream/OutputStream/BlobWriter/ack codes) is declared
+ * to match the observed 1.5.0 dist/esm shape, covering the clipboard and
+ * file-transfer services (design §§14/15).
  */
 declare module 'guacamole-common-js' {
   export interface GuacamoleMouseState {
@@ -27,9 +30,10 @@ declare module 'guacamole-common-js' {
     getWidth(): number;
     getHeight(): number;
     /**
-     * 等比缩放画面（1 = 原始分辨率）。1.5.0 是方法而非可写属性
-     * （dist/esm 实测 this.scale = function(scale)），赋值只会顶掉
-     * 方法、缩放永不生效——必须调用。
+     * Scale the display proportionally (1 = native resolution). In 1.5.0
+     * this is a method, not a writable property (dist/esm shows
+     * `this.scale = function(scale)`); assigning to it only replaces the
+     * method and never scales anything — it must be called.
      */
     scale(scale: number): void;
     getScale(): number;
@@ -39,15 +43,16 @@ declare module 'guacamole-common-js' {
   }
 
   /**
-   * SessionRecording 隧道源的最小面（录像是 Blob 时由
-   * recordingPlayer.ts 的适配器提供——1.5.0 的 Blob 直连分支有上游
-   * 缺陷，见 recordingPlayer.ts 头注）。
+   * Minimal surface of the tunnel source for SessionRecording (when the
+   * recording is a Blob it is provided by the adapter in recordingPlayer.ts
+   * — the direct Blob branch in 1.5.0 has an upstream bug; see the header
+   * note in recordingPlayer.ts).
    */
   export interface RecordingTunnelSource {
     connect(data?: string): void;
     sendMessage(elements: string[]): void;
     disconnect(): void;
-    /** SessionRecording 构造后接管：逐条装载指令 */
+    /** Takes over once SessionRecording is constructed: loads instructions one by one */
     oninstruction?: (opcode: string, args: string[]) => void;
     onerror?: (status: { message: string }) => void;
     onstatechange?: (state: number) => void;
@@ -58,8 +63,9 @@ declare module 'guacamole-common-js' {
   };
 
   /**
-   * Guacamole 协议指令解析器（纯字符串处理，无 DOM 依赖）：
-   * receive 喂入指令流文本，逐条回调 oninstruction；非法流抛 Error。
+   * Guacamole protocol instruction parser (pure string handling, no DOM
+   * dependency): feed instruction-stream text through receive, which calls
+   * back oninstruction for each instruction; invalid streams throw Error.
    */
   export class Parser {
     oninstruction?: (opcode: string, args: string[]) => void;
@@ -67,39 +73,41 @@ declare module 'guacamole-common-js' {
   }
 
   /**
-   * 会话录像回放（设计 §16「回放」）：构造时即开始解析录像源，
-   * 帧以 sync 指令毫秒时间戳收口，回放位置以首帧为原点（相对毫秒）。
-   * 播放/暂停/跳转全在浏览器本地，不经网关。
+   * Session recording playback (design §16 "Playback"): parsing of the
+   * recording source begins in the constructor, frames are delimited by the
+   * sync instruction's millisecond timestamps, and the playback position is
+   * relative to the first frame. Play/pause/seek all run locally in the
+   * browser and never go through the gateway.
    */
   export class SessionRecording {
-    /** 录像源：Blob 直连（1.5.0 有缺陷，勿用）或隧道适配器 */
+    /** Recording source: direct Blob (buggy in 1.5.0, do not use) or tunnel adapter */
     constructor(source: Blob | RecordingTunnelSource);
-    /** 回放画面（div 包裹的 canvas 组），由调用方挂到 DOM */
+    /** Playback display (a div wrapping canvases), to be attached to the DOM by the caller */
     getDisplay(): GuacamoleDisplay;
     isPlaying(): boolean;
-    /** 当前回放位置（相对首帧的毫秒数） */
+    /** Current playback position (milliseconds relative to the first frame) */
     getPosition(): number;
-    /** 录像总时长（毫秒；解析完成后恒定） */
+    /** Total recording duration (milliseconds; constant once parsing completes) */
     getDuration(): number;
     play(): void;
     pause(): void;
-    /** 跳到指定位置；播放中跳转后继续播，暂停中跳转后保持暂停 */
+    /** Seek to a position; playback continues after a seek while playing, stays paused while paused */
     seek(positionMs: number, callback?: () => void): void;
-    /** 中止进行中的 seek（位置停在已到达处） */
+    /** Abort an in-progress seek (position stops where it reached) */
     cancel(): void;
-    /** 终止录像解析（Blob 源播放中调用即停止加载后续帧） */
+    /** Stop parsing the recording (while playing with a Blob source, stops loading further frames) */
     abort(): void;
     connect(data?: string): void;
     disconnect(): void;
-    /** 解析完成（时长/帧就绪，可 play/seek） */
+    /** Parsing complete (duration/frames ready; play/seek available) */
     onload?: () => void;
-    /** 解析失败（非法指令流），回放不可用 */
+    /** Parsing failed (invalid instruction stream); playback is unavailable */
     onerror?: (message: string) => void;
-    /** 解析进度（每收口一帧触发一次）：duration 总时长，parsedSize 已解析字节 */
+    /** Parsing progress (fires each time a frame is closed): duration is total time, parsedSize is bytes parsed */
     onprogress?: (durationMs: number, parsedSize: number) => void;
     onplay?: () => void;
     onpause?: () => void;
-    /** 位置变化（播放逐帧推进与 seek 都走这里） */
+    /** Position changes (both frame-by-frame playback advance and seeks go through here) */
     onseek?: (positionMs: number, current: number, total: number) => void;
   }
 
@@ -134,7 +142,7 @@ declare module 'guacamole-common-js' {
     onmouseup?: (state: { x: number; y: number }) => void;
   }
 
-  /** 远端 → 浏览器的流（剪贴板/文件下载）：收 blob、逐块 ack */
+  /** Remote-to-browser stream (clipboard/file download): receives a blob, acks chunk by chunk */
   export class InputStream {
     index: number;
     onblob?: (data: string) => void;
@@ -142,7 +150,7 @@ declare module 'guacamole-common-js' {
     sendAck(message: string, code: number): void;
   }
 
-  /** 浏览器 → 远端的流（剪贴板发送/文件上传）：发 blob、收 ack */
+  /** Browser-to-remote stream (clipboard send/file upload): sends a blob, receives acks */
   export class OutputStream {
     index: number;
     onack?: (status: GuacamoleStatus) => void;
@@ -150,19 +158,20 @@ declare module 'guacamole-common-js' {
     sendEnd(): void;
   }
 
-  /** Blob → base64 分块上传（1.5.0 只有 sendBlob；完成回调里手动 sendEnd） */
+  /** Blob-to-base64 chunked upload (1.5.0 only has sendBlob; call sendEnd manually in the completion callback) */
   export class BlobWriter {
     constructor(stream: OutputStream);
     sendBlob(blob: Blob): void;
     oncomplete?: () => void;
-    /** 仅本地读文件失败触发；服务端错误 ack 不走这里（见 onack） */
+    /** Only fires on local file read failures; server error acks do not come here (see onack) */
     onerror?: (status: GuacamoleStatus) => void;
-    /** 每个 blob 的 ack 到达时触发（blob = 正在发送的文件，offset = 已发字节） */
+    /** Fires when each blob's ack arrives (blob = file being sent, offset = bytes sent) */
     onprogress?: (blob: Blob, offset: number) => void;
     /**
-     * 每个 ack 都转发到这里——包括错误 ack（dist/esm 实测：错误 ack 转发后
-     * 直接 return，发送循环停摆且 onerror 不触发）。上传失败判定必须走
-     * status.code !== 0，否则失败时 Promise 永不落定。
+     * Every ack is forwarded here — including error acks (verified in 1.5.0
+     * dist/esm: after forwarding an error ack it returns immediately, the
+     * send loop stalls and onerror never fires). Upload failure detection
+     * must use status.code !== 0, otherwise the Promise never settles on failure.
      */
     onack?: (status: GuacamoleStatus) => void;
   }
@@ -173,18 +182,19 @@ declare module 'guacamole-common-js' {
   }
 
   /**
-   * 远端文件系统对象（guacd `filesystem` 指令，设计 §15 SSH/SFTP 树）：
-   * 目录体与文件内容都以「name = 绝对路径」的输入流下发（目录体是 JSON
-   * listing），上传用 createOutputStream（`put` 指令）。
+   * Remote filesystem object (guacd `filesystem` instruction, design §15
+   * SSH/SFTP tree): both directory bodies and file contents arrive through
+   * input streams named "name = absolute path" (directory bodies are JSON
+   * listings); uploads use createOutputStream (`put` instruction).
    */
   export class GuacamoleObject {
     index: number;
-    /** 请求 name（对象内路径）对应的输入流；body 到达时回调 */
+    /** Request the input stream for name (path within the object); callback fires when the body arrives */
     requestInputStream(
       name: string,
       bodyCallback?: (stream: InputStream, mimetype: string) => void,
     ): void;
-    /** 创建对象输出流（`put`；name 为对象内路径，写在该路径上） */
+    /** Create an output stream on the object (`put`; name is the path within the object, written at that path) */
     createOutputStream(mimetype: string, name: string): OutputStream;
     onbody?: (stream: InputStream, mimetype: string, name: string) => void;
     onundefine?: () => void;
@@ -198,23 +208,23 @@ declare module 'guacamole-common-js' {
     sendMouseState(state: GuacamoleMouseState): void;
     sendKeyEvent(pressed: number, keysym: number): void;
     sendSize(width: number, height: number): void;
-    /** 剪贴板写入通道（text/plain；readOnly 会话隐藏发送 UI） */
+    /** Clipboard write channel (text/plain; read-only sessions hide the send UI) */
     createClipboardStream(mimetype: string): OutputStream;
-    /** 文件上传通道（SSH=SFTP / RDP=驱动器重定向；VNC 无文件通道） */
+    /** File upload channel (SSH=SFTP / RDP=drive redirection; VNC has no file channel) */
     createFileStream(mimetype: string, filename: string): OutputStream;
-    /** 对收到的流逐块确认（进度驱动：不 ack 远端不再发） */
+    /** Ack each received stream chunk (progress-driven: no ack, no more data from the remote side) */
     sendAck(index: number, message: string, code: number): void;
-    /** 远端剪贴板更新（SSH/RDP/VNC 各按协议能力触发） */
+    /** Remote clipboard update (triggered per protocol capability on SSH/RDP/VNC) */
     onclipboard?: (stream: InputStream, mimetype: string) => void;
-    /** 远端文件下发（SFTP 下载 / RDP 驱动器读回） */
+    /** Remote file delivery (SFTP download / RDP drive read-back) */
     onfile?: (stream: InputStream, filename: string, mimetype: string) => void;
-    /** 远端文件系统对象上线（SSH=SFTP / RDP=驱动器；§15 文件浏览器入口） */
+    /** Remote filesystem object available (SSH=SFTP / RDP=drive; §15 file browser entry point) */
     onfilesystem?: (object: GuacamoleObject, name: string) => void;
     onerror?: (status: GuacamoleStatus) => void;
     onstatechange?: (state: number) => void;
   }
 
-  /** ack/错误码（0x0000 成功家族，与 guacd 协议对齐；键集照 1.5.0 实测） */
+  /** Ack/error codes (0x0000 success family, aligned with the guacd protocol; key set matches 1.5.0) */
   export interface Status {
     Code: Record<
       | 'SUCCESS'

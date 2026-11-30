@@ -1,6 +1,6 @@
 import { fetchJSON } from '@/services/core/http';
 
-// ========== 用户管理 ==========
+// ========== User Management ==========
 
 export interface AdminUser {
   id: number;
@@ -73,7 +73,7 @@ export async function resetUserPassword(id: number, newPassword: string): Promis
   });
 }
 
-// ========== 角色管理 ==========
+// ========== Role Management ==========
 
 export interface AdminPermission {
   id: number;
@@ -137,12 +137,15 @@ export async function deleteRole(code: string): Promise<void> {
   await fetchJSON(`/api/admin/roles/${encodeURIComponent(code)}`, { method: 'DELETE' });
 }
 
-// ========== 权限目录 ==========
+// ========== Permission Catalog ==========
 //
-// 注意：本函数返回后端原始权限目录（AdminPermission，仅含 code 字段），
-// 供 Admin/Roles 页面做权限分配多选用。Profile 页申请列表需要的
-// resource/action 拆分结构请改用 `@/services/api/permissions` 的 listPermissions。
-// 两者刻意分别命名以避免 `export *` 聚合时产生导出歧义。
+// Note: this function returns the raw backend permission catalog
+// (AdminPermission, which only carries the code field), for the Admin/Roles
+// pages to use in permission-assignment multi-select. For the resource/action
+// split structure required by the Profile page request list, use
+// listPermissions from `@/services/api/permissions` instead.
+// The two are deliberately named differently to avoid export ambiguity
+// when aggregated via `export *`.
 
 export interface ListPermissionCatalogResponse {
   items: AdminPermission[];

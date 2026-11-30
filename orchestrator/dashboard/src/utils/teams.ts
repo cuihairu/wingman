@@ -1,21 +1,22 @@
 /**
- * Teams 页面纯函数工具（见 src/utils/agents.test.ts 同款测试口径）
+ * Pure function utilities for the Teams page (see src/utils/agents.test.ts for the same test conventions)
  */
 
 import type { TeamView } from '@/services/wingman';
 
-// TeamMemberRow 团队成员行：memberAgents 映射并入 members 列表后的展示行
+// TeamMemberRow: a display row after the memberAgents mapping is merged into the members list
 export interface TeamMemberRow {
   memberId: string;
-  /** 绑定设备 ID；空串 = 未绑定设备（收件箱推送会跳过） */
+  /** Bound device ID; empty string = no device bound (inbox pushes skip these) */
   agentId: string;
   bound: boolean;
-  /** 是否为建团 leader（admin 建团时 leader 以空 agentID 成员身份在列） */
+  /** Whether this member is the team leader (when admin creates a team, the leader is listed as a member with an empty agentID) */
   leader: boolean;
 }
 
-// buildMemberRows 合并成员列表与成员→设备映射：按 memberId 升序，
-// agentId 非空视为已绑定。详情接口未返回 memberAgents（缺省）时全部按未绑定展示。
+// buildMemberRows merges the member list with the member-to-device mapping, sorted by memberId
+// ascending; a non-empty agentId counts as bound. If the detail API omits memberAgents,
+// all members are shown as unbound.
 export function buildMemberRows(team: TeamView): TeamMemberRow[] {
   const agents = team.memberAgents ?? {};
   return [...team.members]
@@ -26,7 +27,8 @@ export function buildMemberRows(team: TeamView): TeamMemberRow[] {
     });
 }
 
-// sortTeamsByTeamId 按 teamId 升序（server 已排序，前端对本地状态变化兜底）
+// sortTeamsByTeamId sorts by teamId ascending (the server already sorts; this is a
+// front-end fallback for local state changes)
 export function sortTeamsByTeamId(teams: TeamView[]): TeamView[] {
   return [...teams].sort((a, b) => a.teamId.localeCompare(b.teamId));
 }

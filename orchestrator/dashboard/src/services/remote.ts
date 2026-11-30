@@ -1,12 +1,14 @@
 /**
- * 远程桌面（Guacamole 像素面）服务
- * @description 票据申请 + WS 隧道参数 + 会话录像检索。后端见
- *              orchestrator/server internal/handlers/guacamole.go 与
- *              recordings.go；设计见 docs/remote-gateway-guacamole-design.md。
+ * Remote desktop (Guacamole pixel surface) service.
+ * @description Ticket request + WS tunnel parameters + session recording
+ *              retrieval. Backend: orchestrator/server internal/handlers/
+ *              guacamole.go and recordings.go; design doc:
+ *              docs/remote-gateway-guacamole-design.md.
  *
- * 连接协议/参数类型由公共件 `@/components/RemoteDesktop/types` 唯一定义
- * （设计 §7 第 3 条不允许第二方复制分叉），本模块只负责「与本仓 Go server
- * 说话」的具体端点绑定。
+ * Connection protocol/parameter types are defined solely by the shared
+ * module `@/components/RemoteDesktop/types` (design §7 rule 3 forbids a
+ * second copy forked elsewhere); this module only binds the concrete
+ * endpoints for talking to this repo's Go server.
  */
 
 import { request } from '@umijs/max';
@@ -18,15 +20,16 @@ import type {
 } from '@/components/RemoteDesktop/types';
 import type { ApiResponse } from './wingman';
 
-/** @deprecated 票据申请入参请用公共件的 RemoteSessionParams */
+/** @deprecated Use the shared module's RemoteSessionParams for ticket request params */
 export type RemoteTicketParams = RemoteSessionParams;
 
-/** @deprecated 协议枚举请用公共件的 RemoteProtocol */
+/** @deprecated Use the shared module's RemoteProtocol for the protocol enum */
 export type { RemoteProtocol };
 
 /**
- * 申请一次性桌面连接票据。鉴权走登录 token（desktop:view/
- * desktop:control 权限），票据本身即 WS 凭证。
+ * Request a one-time desktop connection ticket. Auth goes through the login
+ * token (desktop:view / desktop:control permissions); the ticket itself is
+ * the WS credential.
  */
 export async function createRemoteTicket(params: RemoteTicketParams): Promise<RemoteTicket> {
   const res = await request<ApiResponse<RemoteTicket>>('/api/remote/tickets', {
@@ -34,52 +37,56 @@ export async function createRemoteTicket(params: RemoteTicketParams): Promise<Re
     data: params,
   });
   if (!res?.success || !res.data?.ticket) {
-    throw new Error(res?.error || '申请桌面连接票据失败');
+    throw new Error(res?.error || '申请桌面连接票据失败'); // i18n-keep: asserted in remote.test.ts
   }
   return res.data;
 }
 
 /**
- * Guacamole WS 隧道基址（不带任何查询串，票据走 connect 数据）。
+ * Base URL of the Guacamole WS tunnel (no query string; the ticket travels
+ * in the connect data).
  *
- * guacamole-common-js 的 WebSocketTunnel.connect(data) 会原样拼
- * `tunnelURL + '?' + data`——若基址已带 `?ticket=...`，再拼一次会出现
- * `?ticket=xxx?undefined` 把票据污染成 `xxx?undefined`（服务端 401）。
- * 因此这里只给干净基址，票据由调用方作为 connect 数据传
- * `ticket=<enc>`（服务端 HandleWS 同样按 ticket 查询参数解析）。
+ * guacamole-common-js's WebSocketTunnel.connect(data) concatenates
+ * `tunnelURL + '?' + data` verbatim — if the base URL already carried
+ * `?ticket=...`, appending once more produces `?ticket=xxx?undefined`,
+ * polluting the ticket into `xxx?undefined` (server-side 401). So this only
+ * returns a clean base URL; the caller passes `ticket=<enc>` as the connect
+ * data (the server's HandleWS likewise parses ticket as a query parameter).
  *
- * loc 可注入：https 页面必须升级为 wss（否则 TLS 页面会把像素面隧道降级成
- * 明文）。jsdom 无法改写 location.protocol，故留参数便于单测覆盖该分支，
- * 也让 SSR/测试环境能显式指定来源。
+ * loc is injectable: an https page must upgrade to wss (otherwise a TLS
+ * page would downgrade the pixel tunnel to plaintext). jsdom cannot rewrite
+ * location.protocol, so the parameter stays for unit-test coverage of that
+ * branch, and SSR/test environments can specify the origin explicitly.
  */
 export function guacamoleWSPath(loc: Pick<Location, 'protocol' | 'host'> = location): string {
   const proto = loc.protocol === 'https:' ? 'wss' : 'ws';
   return `${proto}://${loc.host}/api/remote/guacamole`;
 }
 
-// ---------- 会话录像检索（设计 §16：desktop:view 列/下载，desktop:control 删） ----------
+// ---------- Session recording retrieval (design §16: desktop:view lists/downloads, desktop:control deletes) ----------
 
 export interface RecordingEntry {
-  /** 录像文件名（{agentID}-{sessionID}.mjs，网关侧生成） */
+  /** Recording file name ({agentID}-{sessionID}.mjs, generated gateway-side) */
   name: string;
   sizeBytes: number;
-  /** RFC3339（UTC）修改时间 */
+  /** Modification time, RFC3339 (UTC) */
   modifiedAt: string;
 }
 
-/** 列出会话录像（按修改时间倒序）；录制未配置时后端返回 501 + 指引 */
+/** List session recordings (newest modification first); the backend returns 501 + guidance when recording is not configured */
 export async function listRecordings(): Promise<RecordingEntry[]> {
   const res = await request<ApiResponse<RecordingEntry[]>>('/api/remote/recordings');
   if (!res?.success) {
-    // 501 的 error/hint 直抛，由调用方展示配置指引
-    throw new Error(res?.error || '获取会话录像列表失败');
+    // The 501 error/hint is thrown as-is so the caller can show setup guidance
+    throw new Error(res?.error || '获取会话录像列表失败'); // i18n-keep: asserted in remote.test.ts
   }
   return res.data || [];
 }
 
 /**
- * 拉取会话录像内容为 Blob（§16 回放面板用；鉴权走 request 拦截器的
- * Bearer 头，不能用裸 <a href>——不带 token）。
+ * Fetch a session recording as a Blob (used by the §16 replay panel; auth
+ * goes through the request interceptor's Bearer header — a bare <a href>
+ * cannot be used since it carries no token).
  */
 export async function fetchRecordingBlob(name: string): Promise<Blob> {
   const res = await request<Blob>(`/api/remote/recordings/${encodeURIComponent(name)}/download`, {
@@ -89,9 +96,10 @@ export async function fetchRecordingBlob(name: string): Promise<Blob> {
 }
 
 /**
- * 下载会话录像到浏览器（.mjs 为 Guacamole session 格式，
- * 可用官方 guacenc 离线转 mp4；也可直接在浏览器内回放——
- * RemoteRecordingPlayer 走 fetchRecordingBlob）。
+ * Download a session recording to the browser (.mjs is the Guacamole
+ * session format and can be converted offline to mp4 with the official
+ * guacenc; it can also be replayed directly in the browser —
+ * RemoteRecordingPlayer goes through fetchRecordingBlob).
  */
 export async function downloadRecording(name: string): Promise<void> {
   const blob = await fetchRecordingBlob(name);
@@ -103,35 +111,35 @@ export async function downloadRecording(name: string): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
-/** 删除会话录像（desktop:control；服务端记 desktop.recording_delete 审计） */
+/** Delete a session recording (desktop:control; the server records a desktop.recording_delete audit) */
 export async function deleteRecording(name: string): Promise<void> {
   const res = await request<ApiResponse<null>>(
     `/api/remote/recordings/${encodeURIComponent(name)}`,
     { method: 'DELETE' },
   );
   if (!res?.success) {
-    throw new Error(res?.error || '删除会话录像失败');
+    throw new Error(res?.error || '删除会话录像失败'); // i18n-keep: asserted in remote.test.ts
   }
 }
 
-// ---------- 会话审计报表（设计 §11 P1：可聚合的会话终态视图） ----------
+// ---------- Session audit report (design §11 P1: an aggregable view of session terminal states) ----------
 
-/** 一条已结束的远程桌面会话（不含凭证与画面内容） */
+/** One finished remote desktop session (no credentials or screen content) */
 export interface RemoteSessionEntry {
   id: number;
-  /** 网关会话 ID，与录像文件名同源可关联 */
+  /** Gateway session ID; shares its origin with the recording file name so they can be correlated */
   sessionId: string;
   agentId: string;
   operator: string;
   protocol: RemoteProtocol;
   host: string;
   port: number;
-  /** true 监看 / false 接管 */
+  /** true = view only / false = take over */
   readOnly: boolean;
   record: boolean;
-  /** 录像文件名（record 时），可直接跳录像检索 */
+  /** Recording file name (when recorded); links straight to the recording list */
   recordingName?: string;
-  /** closed=正常断开 / failed=建连失败 */
+  /** closed = normal disconnect / failed = connection failed */
   status: 'closed' | 'failed';
   failReason?: string;
   startedAt: string;
@@ -139,7 +147,7 @@ export interface RemoteSessionEntry {
   durationMs: number;
 }
 
-/** 区间汇总（不受分页影响） */
+/** Range summary (unaffected by pagination) */
 export interface RemoteSessionSummary {
   total: number;
   closed: number;
@@ -150,7 +158,7 @@ export interface RemoteSessionSummary {
   totalMsSum: number;
 }
 
-/** 维度聚合行 */
+/** Dimension aggregation row */
 export interface RemoteSessionGroup {
   key: string;
   count: number;
@@ -158,7 +166,7 @@ export interface RemoteSessionGroup {
   failed: number;
 }
 
-/** 时间趋势桶 */
+/** Time trend bucket */
 export interface RemoteSessionBucket {
   bucket: string;
   count: number;
@@ -166,7 +174,7 @@ export interface RemoteSessionBucket {
   msSum: number;
 }
 
-/** 报表查询参数（全部可选，空值即不筛选） */
+/** Report query params (all optional; empty values mean no filtering) */
 export interface RemoteSessionQuery {
   page?: number;
   size?: number;
@@ -174,15 +182,15 @@ export interface RemoteSessionQuery {
   protocol?: RemoteProtocol;
   operator?: string;
   status?: 'closed' | 'failed';
-  /** view=监看 / control=接管 */
+  /** view = view only / control = take over */
   mode?: 'view' | 'control';
   record?: boolean;
   /** RFC3339 */
   start?: string;
   end?: string;
-  /** 分组维度，默认 protocol */
+  /** Grouping dimension, default protocol */
   groupBy?: 'protocol' | 'operator' | 'agentId';
-  /** 时间桶粒度，默认 day */
+  /** Time bucket granularity, default day */
   bucket?: 'hour' | 'day' | 'week' | 'month';
 }
 
@@ -197,10 +205,13 @@ export interface RemoteSessionReport {
 }
 
 /**
- * 查询远程桌面会话审计报表。权限 desktop:view（报表只读，不含接管能力）。
+ * Query the remote desktop session audit report. Requires desktop:view (the
+ * report is read-only and grants no takeover capability).
  *
- * 一次请求同时返回列表 + 汇总 + 维度聚合 + 时间趋势：报表的四块视图口径
- * 必须一致，分成四个端点迟早出现「列表 12 条、汇总 13 条」的对不上。
+ * One request returns the list + summary + dimension aggregation + time
+ * trend together: the four report views must agree on their numbers, and
+ * splitting them across four endpoints would sooner or later produce
+ * mismatches like "12 rows in the list, 13 in the summary".
  */
 export async function listRemoteSessions(
   query: RemoteSessionQuery = {},
@@ -216,7 +227,7 @@ export async function listRemoteSessions(
     `/api/remote/sessions${qs ? `?${qs}` : ''}`,
   );
   if (!res?.success) {
-    throw new Error(res?.error || '获取会话审计报表失败');
+    throw new Error(res?.error || '获取会话审计报表失败'); // i18n-keep: asserted in remote.test.ts
   }
   const payload = res.data;
   return {
@@ -238,13 +249,15 @@ export async function listRemoteSessions(
   };
 }
 
-// ---------- 文件操作审计上报（设计 §15.1 第二版） ----------
+// ---------- File operation audit reporting (design §15.1, second revision) ----------
 
 /**
- * 上报 SFTP 浏览器文件操作（下载/上传）的最终结果，供服务端落审计。
- * best-effort：网络失败不打断操作主流程（调用方 fire-and-forget 吞错）。
- * 服务端按 ticket 反解会话/agent/操作者，请求体同类字段不采信；list 高频
- * 不审计（与 agents 列表同策略）。
+ * Report the final result of SFTP browser file operations (download/upload)
+ * so the server can persist an audit entry. Best-effort: network failures
+ * do not interrupt the main operation flow (callers fire-and-forget and
+ * swallow errors). The server derives session/agent/operator from the
+ * ticket and distrusts same-named fields in the request body; list is
+ * high-frequency and not audited (same policy as the agents list).
  */
 export async function reportRemoteFileOp(op: RemoteFileOpAudit): Promise<void> {
   await request<ApiResponse<null>>('/api/remote/file-ops', {

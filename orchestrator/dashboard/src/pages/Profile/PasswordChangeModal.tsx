@@ -3,7 +3,7 @@ import { useIntl } from '@umijs/max';
 import { Alert, Form, Input, message, Modal } from 'antd';
 import { changeMyPassword } from '@/services/api/me';
 
-// 修改密码弹窗：表单/提交态组件内部持有，父级只持开关。
+// Password change modal: the form and submit state are owned internally, while the parent only owns the open flag.
 const PasswordChangeModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   open,
   onClose,
@@ -13,7 +13,7 @@ const PasswordChangeModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   const [form] = Form.useForm();
   const [submitting, setSubmitting] = useState(false);
 
-  // 打开即重置（拆分前由 showPasswordModal 在父级 resetFields）
+  // Reset on open (before the split, the parent called resetFields in showPasswordModal)
   useEffect(() => {
     if (open) {
       form.resetFields();

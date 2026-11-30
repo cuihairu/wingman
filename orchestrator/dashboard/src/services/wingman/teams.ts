@@ -9,26 +9,27 @@ import {
   stringList,
 } from './types';
 
-// ========== 团队（多 agent 协作，见 docs/architecture-decisions.md「Team inbox push」） ==========
+// ========== Teams (multi-agent collaboration, see "Team inbox push" in docs/architecture-decisions.md) ==========
 
-// TeamView 服务端团队视图（/api/teams 输出）。团队运行时状态由 agent 通道的
-// TeamManager 持有（内存态），服务重启后丢失，这里只反映当前在线视图。
+// TeamView server-side team view (/api/teams output). Team runtime state is
+// held in memory by the agent channel's TeamManager and is lost on service
+// restart; this only reflects the current online view.
 export interface TeamView {
   teamId: string;
   name: string;
   description: string;
   leaderId: string;
-  /** 成员 ID 列表（map 展开，顺序不保证） */
+  /** Member ID list (expanded from a map; order not guaranteed) */
   members: string[];
-  /** 团队状态（TeamManager 生命周期状态） */
+  /** Team state (TeamManager lifecycle state) */
   state: string;
   createdAt: number;
   updatedAt: number;
-  /** 成员 → 绑定设备映射（仅 /api/teams/:teamId 详情返回；缺省 = 未绑定设备） */
+  /** Member → bound device mapping (only returned by /api/teams/:teamId detail; absent = no bound device) */
   memberAgents?: Record<string, string>;
 }
 
-// normalizeTeam 防御性归一：字段缺失/类型漂移时回退默认值
+// normalizeTeam defensive normalization: falls back to defaults on missing fields/type drift
 export function normalizeTeam(value: unknown): TeamView {
   const record = asRecord(value);
   const memberAgentsRaw = asRecord(record.memberAgents);
@@ -45,12 +46,13 @@ export function normalizeTeam(value: unknown): TeamView {
     state: String(record.state ?? ''),
     createdAt: toNumber(record.createdAt),
     updatedAt: toNumber(record.updatedAt),
-    // 详情接口才有 memberAgents；列表视图不带该字段（避免空对象与缺省混淆）
+    // Only the detail endpoint carries memberAgents; list views omit the field
+    // (so an empty object is not confused with absence)
     ...(Object.keys(memberAgentsRaw).length > 0 ? { memberAgents } : {}),
   };
 }
 
-// TeamMessageSummary 团队推送逐成员汇总（POST /api/teams/:teamId/messages 输出）
+// TeamMessageSummary per-member summary of a team push (POST /api/teams/:teamId/messages output)
 export interface TeamMessageSummary {
   teamId: string;
   total: number;
@@ -78,7 +80,7 @@ export function normalizeTeamMessageSummary(value: unknown): TeamMessageSummary 
   };
 }
 
-// getTeams 团队列表（按 teamId 升序；需 agents:manage）
+// getTeams team list (sorted by teamId ascending; requires agents:manage)
 export async function getTeams() {
   const response = await request<ApiResponse<unknown[]>>('/api/teams', {
     method: 'GET',
@@ -86,7 +88,7 @@ export async function getTeams() {
   return normalizeApiResponse(response, (data) => asArray(data).map(normalizeTeam));
 }
 
-// getTeam 团队详情（基础字段 + memberAgents 成员→设备映射）
+// getTeam team detail (base fields + memberAgents member→device mapping)
 export async function getTeam(teamId: string) {
   const response = await request<ApiResponse<unknown>>(`/api/teams/${teamId}`, {
     method: 'GET',
@@ -94,7 +96,7 @@ export async function getTeam(teamId: string) {
   return normalizeApiResponse(response, (data) => normalizeTeam(data));
 }
 
-// pushTeamMessage 团队范围收件箱推送（需 agents:manage；payload 为 JSON 对象）
+// pushTeamMessage team-wide inbox push (requires agents:manage; payload is a JSON object)
 export async function pushTeamMessage(teamId: string, messageType: string, payload?: unknown) {
   return request<ApiResponse<TeamMessageSummary>>(`/api/teams/${teamId}/messages`, {
     method: 'POST',
@@ -102,4 +104,4 @@ export async function pushTeamMessage(teamId: string, messageType: string, paylo
   });
 }
 
-// 工作流管理
+// Workflow management

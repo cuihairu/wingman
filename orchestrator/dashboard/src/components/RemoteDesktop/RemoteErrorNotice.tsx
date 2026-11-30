@@ -68,7 +68,7 @@ export function classifyRemoteError(raw: string): ClassifiedRemoteError {
       retryable: false,
     };
   }
-  if (lower.includes('断开') || lower.includes('disconnect') || lower.includes('closed')) {
+  if (lower.includes('断开') || lower.includes('disconnect') || lower.includes('closed')) { // i18n-keep
     // i18n-keep
     return {
       kind: 'disconnected',
@@ -115,7 +115,7 @@ export default function RemoteErrorNotice({ error, onRetry }: RemoteErrorNoticeP
     >
       <strong>{info.title}</strong>
       <div style={{ fontSize: 12, marginTop: 2 }}>{info.detail}</div>
-      {onRetry && info.retryable && <ButtonLike onClick={onRetry}>重试</ButtonLike>}
+      {onRetry && info.retryable && <ButtonLike onClick={onRetry}>重试{/* i18n-keep */}</ButtonLike>}
       {/* i18n-keep */}
     </div>
   );

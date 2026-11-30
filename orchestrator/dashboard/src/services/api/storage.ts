@@ -1,6 +1,7 @@
 /**
  * Storage API
- * 当前没有独立对象存储服务。头像上传转换为 Data URL 后由 Profile API 持久化。
+ * There is no standalone object storage service yet. Avatar uploads are
+ * converted to Data URLs and persisted via the Profile API.
  */
 
 export interface UploadOptions {
@@ -15,7 +16,7 @@ export interface UploadResult {
 }
 
 /**
- * 构建头像对象键
+ * Build the avatar object key
  */
 export function buildAvatarObjectKey(file: File): string {
   const timestamp = Date.now();
@@ -24,8 +25,8 @@ export function buildAvatarObjectKey(file: File): string {
 }
 
 /**
- * 上传资源文件
- * 返回可直接保存到 profile.avatar 的 Data URL。
+ * Upload an asset file
+ * Returns a Data URL that can be stored directly as profile.avatar.
  */
 export async function uploadAsset(
   file: File,

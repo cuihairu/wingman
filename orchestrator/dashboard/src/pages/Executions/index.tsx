@@ -1,6 +1,6 @@
-// 执行记录页（ADR: Execution as the Platform Core Object）：
-// 服务端统一执行对象的只读视图——列表（分页 + status/agentId 过滤）与详情。
-// 数据来自 GET /api/executions（run_script / batch / workflow 步骤统一落库）。
+// Execution records page (ADR: Execution as the Platform Core Object):
+// Read-only view of the server-side unified execution object - list (pagination + status/agentId filters) and detail.
+// Data comes from GET /api/executions (run_script / batch / workflow steps are all persisted here).
 import {
   HistoryOutlined,
 } from '@ant-design/icons';
@@ -24,7 +24,7 @@ import {
 
 const { Text } = Typography;
 
-// 过滤用的全量状态集合（ADR 状态机八态）
+// Full set of statuses for filtering (eight states of the ADR state machine)
 const ALL_STATUSES: ExecutionStatus[] = [
   'pending',
   'queued',
@@ -36,7 +36,7 @@ const ALL_STATUSES: ExecutionStatus[] = [
   'lost',
 ];
 
-// scriptBasename 脚本路径仅展示文件名（完整路径入详情）
+// scriptBasename shows only the file name from a script path (the full path goes into the detail view)
 function scriptBasename(p: string): string {
   if (!p) return '';
   const idx = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
@@ -50,14 +50,14 @@ const ExecutionsPage: React.FC = () => {
   const [detailOpen, setDetailOpen] = useState(false);
 
   const openDetail = async (record: ExecutionView) => {
-    // 列表行已是完整视图；仍请求一次详情保证新鲜，失败回退行数据
+    // The list row is already a full view; still fetch the detail once to ensure freshness, falling back to row data on failure
     setDetail(record);
     setDetailOpen(true);
     try {
       const resp = await getExecution(record.id);
       if (resp?.data) setDetail(resp.data);
     } catch {
-      // 保留行数据
+      // Keep the row data
     }
   };
 

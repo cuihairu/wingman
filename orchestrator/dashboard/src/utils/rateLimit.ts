@@ -1,14 +1,16 @@
 /**
- * 登录限流（服务端 RateLimitMiddleware，5 次失败/15 分钟 → 封禁 30 分钟）
- * 的 429 响应文案：用服务端返回的 retry_after_seconds 渲染「请 N 分钟后再试」，
- * 字段缺失时退化为不带时长的通用提示。requestErrorConfig（全局错误处理）与
- * 登录页（本地 catch 兜底）共用，保证两处文案一致。
+ * Text for the 429 response from login rate limiting (server RateLimitMiddleware:
+ * 5 failures / 15 minutes -> 30-minute ban): renders a "try again in N minutes"
+ * message from the server's retry_after_seconds field, falling back to a generic
+ * message without a duration when the field is missing. Shared by
+ * requestErrorConfig (global error handling) and the login page (local catch
+ * fallback) to keep the two messages consistent.
  */
 export function formatRateLimitMessage(retryAfterSeconds?: unknown): string {
   const sec = Number(retryAfterSeconds);
   if (Number.isFinite(sec) && sec > 0) {
     const minutes = Math.max(1, Math.ceil(sec / 60));
-    return `尝试过于频繁，请 ${minutes} 分钟后再试`;
+    return `尝试过于频繁，请 ${minutes} 分钟后再试`; // i18n-keep: user-visible toast
   }
-  return '尝试过于频繁，请稍后再试';
+  return '尝试过于频繁，请稍后再试'; // i18n-keep: user-visible toast
 }

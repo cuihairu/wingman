@@ -1,18 +1,24 @@
 /**
- * RTL 异步等待窗口（waitFor/findBy 的 asyncUtilTimeout）按 CPU 超售
- * 程度等比放大。单一来源：tests/setupRTL.jsx 的全局 configure 与
- * jest.config.ts 的 testTimeout、各测试文件的显式 waitFor 超时都从这里取值。
+ * The RTL async wait window (waitFor/findBy's asyncUtilTimeout) is scaled
+ * proportionally to the degree of CPU oversubscription. Single source of
+ * truth: the global configure in tests/setupRTL.jsx, jest.config.ts's
+ * testTimeout, and explicit waitFor timeouts in individual test files all
+ * take their values from here.
  *
- * 背景：固定 wall-clock 窗口（RTL 默认 1s、此前的固定 5s）按「独占机器」
- * 标定；共享机上全量 jest（13 个 worker）叠加外部负载把 14 核压到 6~7 倍
- * 超售时，任何按独占标定的窗口都会在「断言条件正确、只是机器慢」时假红
- * （实测 load ≈ 89 全量 4 套件 11 用例假红；同负载单跑 --runInBand 8/8
- * 全绿，纯时序非逻辑回归）。
+ * Background: fixed wall-clock windows (RTL's default 1s, the earlier fixed
+ * 5s) are calibrated for a "dedicated machine". On a shared machine, the full
+ * jest run (13 workers) plus external load can push a 14-core box to 6-7x
+ * oversubscription, when any dedicated-calibrated window produces false reds
+ * ("assertion condition correct, just slow machine") (measured at load ~89:
+ * full run across 4 suites, 11 cases false red; the same load run serially
+ * with --runInBand was 8/8 green — pure timing, not a logic regression).
  *
- * 口径：窗口 = 基准 5s × 超售系数（1 分钟 loadavg / 核数，向上取整，
- * 下限 1），封顶 60s。空闲机器与 CI runner 系数为 1，行为与固定 5s
- * 完全一致；只有真超售的机器才放大，且放大的只是「等条件」的上界——
- * 条件满足即返回，绿路径零额外耗时。
+ * Formula: window = 5s baseline x oversubscription factor (1-minute loadavg
+ * / core count, rounded up, floor 1), capped at 60s. Idle machines and CI
+ * runners have factor 1, exactly matching the fixed 5s behavior; only truly
+ * oversubscribed machines get a larger window, and what grows is only the
+ * upper bound for "waiting on a condition" — it returns as soon as the
+ * condition is met, adding zero cost to the green path.
  */
 import os from 'os';
 

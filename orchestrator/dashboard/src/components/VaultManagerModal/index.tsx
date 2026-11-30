@@ -95,7 +95,7 @@ function MasterPasswordModal({
     >
       <Form form={form} layout="vertical">
         {mode === 'change' && (
-          <Form.Item name="currentPassword" label="当前主口令">
+          <Form.Item name="currentPassword" label="当前主口令" /* i18n-keep */>
             {/* i18n-keep */}
             <Input.Password autoFocus />
           </Form.Item>
@@ -362,8 +362,7 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
           locale={{ emptyText: '暂无已存凭据（连接时勾选「保存到保险箱」生成）' }} // i18n-keep
         />
         <Typography.Text type="secondary">
-          凭据只保存在本机服务端（主口令加密），连接时自动填充、不经浏览器回显；导出为密文且需显式确认。
-          {/* i18n-keep */}
+          凭据只保存在本机服务端（主口令加密），连接时自动填充、不经浏览器回显；导出为密文且需显式确认。{/* i18n-keep */}
         </Typography.Text>
       </Space>
 

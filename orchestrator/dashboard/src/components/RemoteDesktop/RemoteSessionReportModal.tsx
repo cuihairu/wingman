@@ -238,13 +238,13 @@ export default function RemoteSessionReportModal({
           <Row gutter={8}>
             <Col span={4}>
               <Card size="small">
-                <Statistic title="会话总数" value={summary.total} />
+                <Statistic title="会话总数" /* i18n-keep */ value={summary.total} />
                 {/* i18n-keep */}
               </Card>
             </Col>
             <Col span={4}>
               <Card size="small">
-                <Statistic title="正常断开" value={summary.closed} />
+                <Statistic title="正常断开" /* i18n-keep */ value={summary.closed} />
                 {/* i18n-keep */}
               </Card>
             </Col>
@@ -259,19 +259,19 @@ export default function RemoteSessionReportModal({
             </Col>
             <Col span={4}>
               <Card size="small">
-                <Statistic title="接管次数" value={summary.control} />
+                <Statistic title="接管次数" /* i18n-keep */ value={summary.control} />
                 {/* i18n-keep */}
               </Card>
             </Col>
             <Col span={4}>
               <Card size="small">
-                <Statistic title="监看次数" value={summary.viewOnly} />
+                <Statistic title="监看次数" /* i18n-keep */ value={summary.viewOnly} />
                 {/* i18n-keep */}
               </Card>
             </Col>
             <Col span={4}>
               <Card size="small">
-                <Statistic title="累计时长" value={formatDuration(summary.totalMsSum)} />
+                <Statistic title="累计时长" /* i18n-keep */ value={formatDuration(summary.totalMsSum)} />
                 {/* i18n-keep */}
               </Card>
             </Col>
@@ -281,7 +281,7 @@ export default function RemoteSessionReportModal({
               naturally consistent basis) */}
           <Row gutter={8}>
             <Col span={10}>
-              <Card size="small" title={`维度分布（${GROUP_BY_LABEL[groupBy]}）`}>
+              <Card size="small" title={`维度分布（${GROUP_BY_LABEL[groupBy]}）` /* i18n-keep */}>
                 {/* i18n-keep */}
                 {groups.length === 0 ? (
                   <Text type="secondary">该区间无会话</Text> // i18n-keep
@@ -291,9 +291,9 @@ export default function RemoteSessionReportModal({
                       <div key={g.key} style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <Text>{formatGroupKey(g.key, groupBy)}</Text>
                         <Text type="secondary">
-                          {g.count} 次 · {formatDuration(g.msSum)}
+                          {g.count} 次 · {formatDuration(g.msSum)}{/* i18n-keep */}
                           {/* i18n-keep */}
-                          {g.failed > 0 ? ` · 失败 ${g.failed}` : ''}
+                          {g.failed > 0 ? ` · 失败 ${g.failed}` : ''}{/* i18n-keep */}
                           {/* i18n-keep */}
                         </Text>
                       </div>
@@ -303,7 +303,7 @@ export default function RemoteSessionReportModal({
               </Card>
             </Col>
             <Col span={14}>
-              <Card size="small" title={`时间趋势（${BUCKET_LABEL[bucket]}）`}>
+              <Card size="small" title={`时间趋势（${BUCKET_LABEL[bucket]}）` /* i18n-keep */}>
                 {/* i18n-keep */}
                 {buckets.length === 0 ? (
                   <Text type="secondary">该区间无会话</Text> // i18n-keep
@@ -316,9 +316,9 @@ export default function RemoteSessionReportModal({
                       >
                         <Text>{bk.bucket}</Text>
                         <Text type="secondary">
-                          {bk.count} 次 · {formatDuration(bk.msSum)}
+                          {bk.count} 次 · {formatDuration(bk.msSum)}{/* i18n-keep */}
                           {/* i18n-keep */}
-                          {bk.failed > 0 ? ` · 失败 ${bk.failed}` : ''}
+                          {bk.failed > 0 ? ` · 失败 ${bk.failed}` : ''}{/* i18n-keep */}
                           {/* i18n-keep */}
                         </Text>
                       </div>
@@ -390,8 +390,7 @@ export default function RemoteSessionReportModal({
             ]}
           />
           <Text type="secondary" style={{ fontSize: 12 }}>
-            审计仅记录操作者/目标/协议/时长，不含任何凭证与画面内容；进行中的会话不落行，关闭后出现。
-            {/* i18n-keep */}
+            审计仅记录操作者/目标/协议/时长，不含任何凭证与画面内容；进行中的会话不落行，关闭后出现。{/* i18n-keep */}
           </Text>
         </Space>
       )}

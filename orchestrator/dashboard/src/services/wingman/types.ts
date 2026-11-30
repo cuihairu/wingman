@@ -1,4 +1,4 @@
-// ========== 类型定义 ==========
+// ========== Type definitions ==========
 
 export interface ApiResponse<T> {
   success: boolean;
@@ -27,7 +27,7 @@ export function toNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(numberValue) ? numberValue : fallback;
 }
 
-// toStrictNumber 严格数值转换：不做日期字符串猜测，用于触发器坐标/阈值等纯数值字段
+// toStrictNumber strict numeric conversion: no date-string guessing; used for trigger coordinates/thresholds and other pure numeric fields
 export function toStrictNumber(value: unknown, fallback = 0): number {
   if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;
   if (typeof value === 'string' && value.trim() !== '') {
@@ -75,7 +75,7 @@ export function normalizeApiResponse<T, R>(
   return withData(response, normalize);
 }
 
-// Agent 状态
+// Agent status
 export enum AgentStatus {
   Offline = 'offline',
   Online = 'online',
@@ -84,7 +84,7 @@ export enum AgentStatus {
   Error = 'error',
 }
 
-// 资源状态
+// Resource stats
 export interface ResourceStats {
   cpu: {
     usage: number;
@@ -115,7 +115,7 @@ export interface ResourceStats {
   timestamp: number;
 }
 
-// Agent 信息
+// Agent info
 export interface AgentInfo {
   agentId: string;
   hostname: string;
@@ -125,15 +125,15 @@ export interface AgentInfo {
   resources: ResourceStats;
   lastSeen: number;
   tags?: string[];
-  /** 注册平台：desktop（缺省）/ android，来自 agent.register（A1，见 docs/android-agent-design.md §3.3） */
+  /** Registered platform: desktop (default) / android, from agent.register (A1, see docs/android-agent-design.md §3.3) */
   platform?: string;
-  /** 设备能力词汇（ADR: Capability System），agent.register 上报；空数组 = 未上报 */
+  /** Device capability vocabulary (ADR: Capability System), reported via agent.register; empty array = not reported */
   capabilities?: string[];
-  /** 词汇表外的上报项（server 标 unverified，UI 以警示色展示） */
+  /** Reported items outside the vocabulary (server marks them unverified; UI shows them in warning color) */
   unknownCapabilities?: string[];
 }
 
-// 触发器条件（runtime BasicTriggerCondition）
+// Trigger condition (runtime BasicTriggerCondition)
 export interface TriggerCondition {
   type: string;
   value: string;
@@ -143,7 +143,7 @@ export interface TriggerCondition {
   enabled: boolean;
 }
 
-// 触发器动作（runtime TriggerActionData）
+// Trigger action (runtime TriggerActionData)
 export interface TriggerAction {
   type: string;
   value: string;
@@ -152,7 +152,7 @@ export interface TriggerAction {
   delay: number;
 }
 
-// Agent 触发器（runtime TriggerInstance 经 trigger.list 透传）
+// Agent trigger (runtime TriggerInstance relayed via trigger.list)
 export interface AgentTrigger {
   id: string;
   name: string;
@@ -165,7 +165,7 @@ export interface AgentTrigger {
   lastTriggered: boolean;
 }
 
-// 工作流状态
+// Workflow status
 export enum WorkflowStatus {
   Pending = 'pending',
   Running = 'running',
@@ -174,7 +174,7 @@ export enum WorkflowStatus {
   Cancelled = 'cancelled',
 }
 
-// 步骤状态
+// Step status
 export enum StepStatus {
   Pending = 'pending',
   Running = 'running',
@@ -183,7 +183,7 @@ export enum StepStatus {
   Skipped = 'skipped',
 }
 
-// 任务步骤
+// Task step
 export interface TaskStep {
   id: string;
   name: string;
@@ -194,7 +194,7 @@ export interface TaskStep {
   parameters: Record<string, any>;
 }
 
-// 工作流
+// Workflow
 export interface Workflow {
   id: string;
   name: string;
@@ -207,7 +207,7 @@ export interface Workflow {
   endTime: number;
 }
 
-// Worker 状态
+// Worker status
 export interface WorkerStatus {
   workerId: string;
   stepId: string;
@@ -218,7 +218,7 @@ export interface WorkerStatus {
   endTime: number;
 }
 
-// 工作流实例详情
+// Workflow instance detail
 export interface WorkflowInstance extends Workflow {
   stepStatus: Record<string, StepStatus>;
   workerStatus: Record<string, WorkerStatus>;

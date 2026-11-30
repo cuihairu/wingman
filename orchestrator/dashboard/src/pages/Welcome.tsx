@@ -72,7 +72,7 @@ const Welcome: React.FC = () => {
       }}
     >
       <Space direction="vertical" size={20} style={{ width: '100%' }}>
-        {/* 主卡片 */}
+        {/* Main card */}
         <Card
           bordered={false}
           style={{
@@ -141,7 +141,7 @@ const Welcome: React.FC = () => {
           </Row>
         </Card>
 
-        {/* 功能卡片 */}
+        {/* Feature cards */}
         <Row gutter={[16, 16]}>
           <Col xs={24} md={8}>
             <EntryCard
@@ -175,7 +175,7 @@ const Welcome: React.FC = () => {
           </Col>
         </Row>
 
-        {/* 使用流程 */}
+        {/* Usage flow */}
         <Card title={formatMessage('pages.welcome.usageTitle')} bordered={false}>
           <Row gutter={[16, 16]}>
             <Col xs={24} md={8}>
@@ -229,7 +229,7 @@ const Welcome: React.FC = () => {
           </Row>
         </Card>
 
-        {/* 技术特性 */}
+        {/* Technical features */}
         <Card title={formatMessage('pages.welcome.techTitle')} bordered={false}>
           <Row gutter={[16, 16]}>
             <Col xs={12} sm={6}>

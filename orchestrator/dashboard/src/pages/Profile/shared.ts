@@ -1,4 +1,4 @@
-/** Profile 页内共享类型（权限申请目标项，目录项与兜底模板同形） */
+/** Shared types within the Profile page (permission application target item; catalog entry and fallback template share the same shape) */
 export type PermissionApplyItem = {
   id: string;
   name: string;
