@@ -753,7 +753,7 @@ private:
     }
 };
 
-// 工厂导出：facade 经前向声明消费（无公开头文件，同 linux x11_factory 模式）。
+// Factory export: consumed by the facade via forward declaration (no public header, same pattern as linux x11_factory).
 std::unique_ptr<IWindow> createCocoaWindow() {
     auto window = std::unique_ptr<IWindow>(new CocoaWindow());
     window->initialize();

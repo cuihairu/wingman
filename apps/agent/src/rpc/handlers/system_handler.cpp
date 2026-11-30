@@ -39,8 +39,9 @@ void registerRuntimeSystemHandlers(RpcDispatcher& dispatcher,
         const auto uptime = std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::steady_clock::now() - startTime).count();
 
-        // 运行模式与链路状态：GUI 心跳拉取后即可刷新远程徽标（事件驱动的补充），
-        // 并暴露 runtime 视角的本地 IPC 客户端在线状态用于诊断。
+        // Run mode and link status: the GUI can refresh the remote badge right after its heartbeat
+        // poll (complement to the event-driven path), and we expose the local IPC client online
+        // status from the runtime's perspective for diagnosis.
         const bool remoteConnected = providers.remoteConnected ? providers.remoteConnected() : false;
         const std::string remoteState = providers.remoteStateName
             ? providers.remoteStateName()

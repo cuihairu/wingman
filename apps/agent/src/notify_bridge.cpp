@@ -6,7 +6,7 @@
 namespace wingman::runtime {
 
 void installNotifyBridge() {
-	// EventHub 按订阅名去重定位：已存在（脚本/前次 start 重复装配）则跳过
+	// EventHub locates by subscription name for dedup: skip if it already exists (installed twice by a script or a previous start)
 	if (EventHub::instance().subscriptionByName("notify.tray_bridge").has_value()) {
 		return;
 	}
@@ -15,7 +15,7 @@ void installNotifyBridge() {
 		"notify.tray.show", "notify.tray.hide", "notify.tray.badge", "notify.tray.tooltip",
 	};
 	for (const char* type : kTypes) {
-		// 意图事件 method 去掉 "notify." 前缀（notify.tray.show → tray.show）
+		// Strip the "notify." prefix from intent-event methods (notify.tray.show -> tray.show)
 		EventHub::instance().subscribe(type, [type](const EventMessage& msg) {
 			const std::string method = std::string(type).substr(std::string("notify.").size());
 			EventBuffer::instance().push(method, msg.payload);

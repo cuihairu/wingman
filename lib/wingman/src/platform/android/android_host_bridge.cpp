@@ -5,7 +5,7 @@
 namespace wingman::platform::android {
 
 namespace {
-// 与 macro_module 的全局录制器同款：atomic 裸指针观察，所有权在注入方
+// Same pattern as macro_module's global recorder: observation via a bare atomic pointer; ownership stays with the injector
 std::atomic<AndroidHostBridge*> g_bridge{nullptr};
 } // namespace
 

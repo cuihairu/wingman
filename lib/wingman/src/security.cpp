@@ -167,7 +167,7 @@ std::string SecurityManager::generateRandomString(size_t length) {
 }
 
 std::string SecurityManager::hashString(const std::string& input) {
-    // 统一走 wingman::crypt 的 OpenSSL 实现（原手写 SHA-256 已删除）
+    // Unified through wingman::crypt's OpenSSL implementation (the original hand-written SHA-256 was removed)
     return crypt::sha256(input);
 }
 

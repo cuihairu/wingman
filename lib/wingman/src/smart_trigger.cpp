@@ -115,7 +115,7 @@ bool SmartTrigger::checkConditions() {
             case TriggerConditionType::OCR_EQUALS: {
                 auto result = OCR::recognize(condition.searchRegion);
                 std::string text = result.text;
-                // isspace 拒收负值：UTF-8 文本须先转 unsigned char，否则 MSVC Debug 断言挂死
+                // isspace rejects negative values: UTF-8 text must be converted to unsigned char first, or MSVC Debug asserts hang
                 text.erase(std::remove_if(text.begin(), text.end(),
                            [](unsigned char c) { return std::isspace(c) != 0; }), text.end());
                 std::string target = condition.targetText;

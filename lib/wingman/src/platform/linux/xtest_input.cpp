@@ -18,7 +18,7 @@ public:
 
     bool initialize(const InputConfig& config) override {
         config_ = config;
-        display_ = openX11Display(nullptr);  // 瞬态 accept 拒绝重试，见 x11_display.hpp
+        display_ = openX11Display(nullptr);  // transient accept rejections retried inside, see x11_display.hpp
         if (!display_) {
             spdlog::error("XTestInput: failed to open X display");
             return false;

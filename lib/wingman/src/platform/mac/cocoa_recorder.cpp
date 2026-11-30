@@ -13,7 +13,7 @@
 
 namespace wingman {
 
-// macOS 事件 tap 采集态：CGEventTap + run loop source
+// macOS event tap capture state: CGEventTap + run loop source
 struct MacroRecorder::Impl {
     CFMachPortRef eventTap{nullptr};
     CFRunLoopSourceRef runLoopSource{nullptr};

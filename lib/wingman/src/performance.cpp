@@ -12,8 +12,8 @@ namespace wingman {
 // ============================================================================
 
 int PerformanceManager::getNumCpuCores() {
-    // 可用核心数统一走标准库（glibc 侧读 sched_getaffinity，与原
-    // sysconf(_SC_NPROCESSORS_ONLN) 口径同为在线可用核；监控指标足够）
+    // Available core count goes through the standard library uniformly (glibc reads sched_getaffinity;
+    // same measure of online usable cores as the old sysconf(_SC_NPROCESSORS_ONLN); sufficient for monitoring metrics)
     return static_cast<int>(std::thread::hardware_concurrency());
 }
 

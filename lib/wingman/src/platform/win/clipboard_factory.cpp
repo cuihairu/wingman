@@ -1,4 +1,4 @@
-// Windows 实现：Win32 剪贴板后端装配
+// Windows implementation: Win32 clipboard backend assembly
 #include "platform/clipboard_factory.hpp"
 #include "platform/win/win32_clipboard.hpp"
 #include "wingman/platform/iclipboard.hpp"

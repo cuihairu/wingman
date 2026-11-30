@@ -1,5 +1,5 @@
-// POSIX 实现（Linux/macOS）：反调试/反 VM/签名校验无对应物恒 false，
-// 内存保护走 mprotect/mlock
+// POSIX implementation (Linux/macOS): anti-debug/anti-VM/signature checks have no counterpart and are always false,
+// memory protection goes through mprotect/mlock
 #include "platform/security_helpers.hpp"
 
 #include <spdlog/spdlog.h>

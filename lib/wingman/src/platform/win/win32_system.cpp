@@ -18,7 +18,7 @@
 namespace wingman {
 
 // ============================================================================
-// Helper functions（平台私有，声明随实现留在 win 薄层，不进公共头）
+// Helper functions (platform-private; declarations stay in the thin win layer next to their implementations, not in public headers)
 // ============================================================================
 
 namespace {

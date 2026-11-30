@@ -23,7 +23,7 @@ std::unique_ptr<Bitmap> AndroidCaptureSource::capture(const Rect& region) {
     if (region.isEmpty()) {
         return frame;
     }
-    // region 裁剪（与桌面 Screen::capture(region) 语义一致：越界部分截断）
+    // region clipping (same semantics as desktop Screen::capture(region): out-of-range parts are cut off)
     const int x = std::max(0, region.x);
     const int y = std::max(0, region.y);
     const int width = std::min(region.width, frame->getWidth() - x);

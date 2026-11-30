@@ -11,7 +11,7 @@ namespace wingman::runtime::commands {
 int crashTestCommand() {
 #ifdef WINGMAN_HAS_CRASHPAD
     spdlog::warn("crash-test: intentionally dereferencing null pointer to verify crash capture");
-    // 落盘 sink 在崩溃瞬间不再有机会冲刷，先显式冲日志
+    // The on-disk sink gets no chance to flush at the crash instant; flush logs explicitly first
     spdlog::default_logger()->flush();
     crash::testCrashNullPointer();  // [[noreturn]]
 #else

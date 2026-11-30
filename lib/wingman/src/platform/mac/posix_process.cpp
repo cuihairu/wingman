@@ -17,7 +17,7 @@ namespace wingman {
 
 namespace {
 
-// ProcessId 是跨平台无符号 32 位；POSIX 系统调用要 pid_t（有符号）
+// ProcessId is a cross-platform unsigned 32-bit value; POSIX syscalls want pid_t (signed)
 pid_t toNativePid(ProcessId pid) {
     return static_cast<pid_t>(pid);
 }

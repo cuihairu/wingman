@@ -9,7 +9,7 @@ namespace script {
 namespace modules {
 
 // Module-level shared ConfigManager instance
-// WINGMAN_CONFIG_DIR 可重定向配置目录（测试用，避免写穿仓库真实配置；运行时未设置时保持默认）
+// WINGMAN_CONFIG_DIR redirects the config directory (for tests, to avoid writing through to the repo's real config; when unset at runtime the default is kept)
 static ConfigManager& getConfigManager() {
 	static ConfigManager instance([] {
 		if (const char* dir = std::getenv("WINGMAN_CONFIG_DIR")) {

@@ -13,8 +13,8 @@ int mcpCommand(const std::vector<std::string>& tail) {
         return 1;
     }
 
-    // serverInfo.version 用纯 semver（WINGMAN_VERSION_FULL/STRING 带展示后缀，
-    // 不适合机器可读字段）。
+    // serverInfo.version uses plain semver (WINGMAN_VERSION_FULL/STRING carry display suffixes,
+    // unsuitable for a machine-readable field).
     wingman::mcp::McpServer server("wingman", WINGMAN_VERSION);
     server.run(std::cin, std::cout);
     return 0;

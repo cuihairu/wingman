@@ -4,9 +4,9 @@
 
 namespace wingman::rpc {
 
-/// 注册事件相关 RPC 处理器（events.drain）。
+/// Registers event-related RPC handlers (events.drain).
 ///
-/// GUI 通过轮询 `events.drain` 拉取 runtime 缓冲的日志/触发器/截图事件。
+/// The GUI polls `events.drain` to fetch log/trigger/screenshot events buffered by the runtime.
 void registerEventHandlers(RpcDispatcher& dispatcher);
 
 } // namespace wingman::rpc

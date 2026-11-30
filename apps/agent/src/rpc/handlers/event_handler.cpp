@@ -7,7 +7,7 @@ void registerEventHandlers(RpcDispatcher& dispatcher) {
 	using json = nlohmann::json;
 
 	dispatcher.registerHandler("events.drain", [](const json& params) -> json {
-		// 单次拉取上限，防止 GUI 长时间离线后一次性传输过多事件。
+		// Cap per fetch so a GUI that has been offline for a long time does not transfer too many events at once.
 		const std::size_t max = params.value("max", 500u);
 		auto events = wingman::runtime::EventBuffer::instance().drain(max);
 
