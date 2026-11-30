@@ -7,11 +7,12 @@ import (
 	"github.com/cuihaitao/wingman/orchestrator/server/internal/agentstore"
 )
 
-// 连通测试：HandleSetTags 写库后，新 Registry + agentstore 重新 Register 恢复标签。
+// Integration test: after HandleSetTags persists to the DB, a fresh Registry
+// plus agentstore re-Register restores the tags.
 func TestSetTagsHandlerPersistsForNewRegistry(t *testing.T) {
 	r, db, adminID := setupHandlerRouter(t)
 	registry, _ := newRegistry(t)
-	registry.SetTagStore(agentstore.NewAgentTagStore(db)) // PUT tags 经此写穿落库
+	registry.SetTagStore(agentstore.NewAgentTagStore(db)) // PUT tags writes through to the DB here
 	registry.Register("a1", "host1", "10.0.0.1", nil)
 	ah := NewAgentHandler(registry, db)
 	grp := r.Group("/api/agents").Use(asAdmin(adminID))
@@ -21,7 +22,7 @@ func TestSetTagsHandlerPersistsForNewRegistry(t *testing.T) {
 		t.Fatalf("set tags: %d %s", w.Code, w.Body.String())
 	}
 
-	// 新注册表模拟 server 重启
+	// New registry simulates a server restart
 	registry2, _ := newRegistry(t)
 	registry2.SetTagStore(agentstore.NewAgentTagStore(db))
 	registry2.Register("a1", "host1", "10.0.0.1", nil)

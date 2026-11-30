@@ -8,7 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// 覆盖各 handler 中 findByXxxParam 失败后的早退守卫分支。
+// Cover the early-return guard branches after findByXxxParam failures in each handler.
 
 func TestGuardBranchesInvalidTargets(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -45,7 +45,7 @@ func TestGuardBranchesInvalidTargets(t *testing.T) {
 	}
 }
 
-// loadReadSet 的 userID==0 早退分支（无身份上下文列出消息）。
+// loadReadSet's userID==0 early-return branch (listing messages with no identity context).
 func TestLoadReadSetZeroUserEarlyReturn(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
@@ -53,13 +53,13 @@ func TestLoadReadSetZeroUserEarlyReturn(t *testing.T) {
 	if err := db.Create(&user).Error; err != nil {
 		t.Fatal(err)
 	}
-	// 广播消息对 username="" 可见
+	// broadcast messages are visible to username=""
 	if err := db.Create(&models.Message{Recipient: "*", Title: "bc", Content: "c", Status: "unread"}).Error; err != nil {
 		t.Fatal(err)
 	}
 
 	mh := NewMessageHandler(db)
-	// userID 为 0 的匿名上下文：rows 非空 → loadReadSet 走 userID==0 早退
+	// anonymous context with userID 0: rows non-empty → loadReadSet takes the userID==0 early return
 	anon := asUser(models.User{Username: "", Role: "viewer"})
 	r := gin.New()
 	r.GET("/messages", anon, mh.HandleList)

@@ -12,7 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// httptestBody 构造原始请求（用于非法 JSON body 测试）。
+// httptestBody builds a raw request (used for invalid JSON body tests).
 func httptestBody(method, path, body string) *http.Request {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -25,12 +25,12 @@ func requestRaw(r *gin.Engine, req *http.Request) *httptest.ResponseRecorder {
 	return w
 }
 
-// ---------- Users 剩余分支 ----------
+// ---------- Users remaining branches ----------
 
 func TestUsersListFiltersAndPagination(t *testing.T) {
 	r, db, adminID := setupHandlerRouter(t)
 
-	// 准备多个用户
+	// Prepare multiple users
 	for _, name := range []string{"carol", "chris", "dave"} {
 		if err := db.Create(&models.User{Username: name, Password: "x", Role: "viewer", Active: true}).Error; err != nil {
 			t.Fatal(err)
@@ -58,7 +58,7 @@ func TestUsersListFiltersAndPagination(t *testing.T) {
 	if got := totalOf("/api/admin/users?keyword=car"); got != 1 {
 		t.Errorf("keyword filter: expected 1, got %d", got)
 	}
-	// 无效 page/size → 默认值；超大 size → 截断为 200
+	// invalid page/size → default values; oversized size → capped at 200
 	if got := totalOf("/api/admin/users?page=abc&size=xyz"); got != 4 {
 		t.Errorf("invalid paging params should fall back, got %d", got)
 	}
@@ -76,7 +76,7 @@ func TestUsersGetAndParamValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 成功
+	// success
 	w := doJSON(r, "GET", "/api/admin/users/"+itoa(target.ID), nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("get user: %d %s", w.Code, w.Body.String())
@@ -89,17 +89,17 @@ func TestUsersGetAndParamValidation(t *testing.T) {
 		t.Errorf("unexpected user: %s", resp.Username)
 	}
 
-	// 非数字 id → 400
+	// non-numeric id → 400
 	w = doJSON(r, "GET", "/api/admin/users/abc", nil)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("non-numeric id: expected 400, got %d", w.Code)
 	}
-	// 0 → 400
+	// zero id → 400
 	w = doJSON(r, "GET", "/api/admin/users/0", nil)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("zero id: expected 400, got %d", w.Code)
 	}
-	// 未知 id → 404
+	// unknown id → 404
 	w = doJSON(r, "GET", "/api/admin/users/424242", nil)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("unknown id: expected 404, got %d", w.Code)
@@ -148,26 +148,26 @@ func TestUsersUpdateBranches(t *testing.T) {
 	}
 	base := "/api/admin/users/" + itoa(target.ID)
 
-	// 非法 JSON → 400
+	// invalid JSON → 400
 	req := httptestBody("PUT", base, "not-json")
 	w := requestRaw(r, req)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("invalid body: expected 400, got %d", w.Code)
 	}
 
-	// 未知角色 → 400
+	// unknown role → 400
 	w = doJSON(r, "PUT", base, map[string]any{"role": "wizard"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("unknown role: expected 400, got %d", w.Code)
 	}
 
-	// 空 updates → 200 原样返回
+	// empty updates → 200, returned as-is
 	w = doJSON(r, "PUT", base, map[string]any{})
 	if w.Code != http.StatusOK {
 		t.Errorf("empty updates: expected 200, got %d", w.Code)
 	}
 
-	// 正常更新 role + active
+	// normal update of role + active
 	w = doJSON(r, "PUT", base, map[string]any{"role": "operator", "active": false})
 	if w.Code != http.StatusOK {
 		t.Fatalf("update: %d %s", w.Code, w.Body.String())
@@ -178,7 +178,7 @@ func TestUsersUpdateBranches(t *testing.T) {
 		t.Errorf("update not persisted: %+v", stored)
 	}
 
-	// self 标记：更新自己
+	// self flag: updating self
 	w = doJSON(r, "PUT", "/api/admin/users/"+itoa(adminID), map[string]any{"active": true})
 	if w.Code != http.StatusOK {
 		t.Errorf("self update: expected 200, got %d", w.Code)
@@ -193,17 +193,17 @@ func TestUsersResetPasswordBranches(t *testing.T) {
 	}
 	base := "/api/admin/users/" + itoa(target.ID) + "/reset-password"
 
-	// 缺字段 → 400
+	// missing field → 400
 	w := doJSON(r, "POST", base, map[string]any{})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("missing password: expected 400, got %d", w.Code)
 	}
-	// 弱密码 → 400
+	// weak password → 400
 	w = doJSON(r, "POST", base, map[string]any{"newPassword": "weak"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("weak password: expected 400, got %d", w.Code)
 	}
-	// 成功
+	// success
 	w = doJSON(r, "POST", base, map[string]any{"newPassword": "Str0ng!pw2"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("reset: %d %s", w.Code, w.Body.String())
@@ -218,19 +218,20 @@ func TestUsersResetPasswordBranches(t *testing.T) {
 func TestUsersDeleteGuards(t *testing.T) {
 	r, db, adminID := setupHandlerRouter(t)
 
-	// 删除自己 → 400
+	// deleting self → 400
 	w := doJSON(r, "DELETE", "/api/admin/users/"+itoa(adminID), nil)
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "yourself") {
 		t.Errorf("self delete: %d %s", w.Code, w.Body.String())
 	}
 
-	// 删除内置 admin（username=admin）→ 400。adminID 就是 admin 本身，已被 self 分支拦截，
-	// 构造另一个名为 admin 的用户不可行（唯一约束），用大小写变体验证 EqualFold 分支。
+	// deleting the builtin admin (username=admin) → 400. adminID is the admin itself, already
+	// caught by the self branch; creating another user named admin is impossible (unique
+	// constraint), so a case variant is used to exercise the EqualFold branch.
 	lowerAdmin := models.User{Username: "Admin", Password: "x", Role: "viewer", Active: true}
 	if err := db.Create(&lowerAdmin).Error; err != nil {
 		t.Fatal(err)
 	}
-	// 用一个非 self 的 admin 身份删除 lowerAdmin
+	// delete lowerAdmin as an admin identity that is not self
 	otherAdmin := models.User{Username: "root2", Password: "x", Role: "admin", Active: true}
 	if err := db.Create(&otherAdmin).Error; err != nil {
 		t.Fatal(err)
@@ -243,7 +244,7 @@ func TestUsersDeleteGuards(t *testing.T) {
 		t.Errorf("builtin admin guard: %d %s", w.Code, w.Body.String())
 	}
 
-	// 正常删除 → 200
+	// normal delete → 200
 	victim := models.User{Username: "victim", Password: "x", Role: "viewer", Active: true}
 	if err := db.Create(&victim).Error; err != nil {
 		t.Fatal(err)
@@ -259,18 +260,18 @@ func TestUsersDeleteGuards(t *testing.T) {
 	}
 }
 
-// ---------- Roles 剩余分支 ----------
+// ---------- Roles remaining branches ----------
 
 func TestRolesGetAndFindByCode(t *testing.T) {
 	r, _, _ := setupHandlerRouter(t)
 
-	// 成功获取内置角色
+	// successfully fetch a builtin role
 	w := doJSON(r, "GET", "/api/admin/roles/viewer", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("get role: %d %s", w.Code, w.Body.String())
 	}
 
-	// 未知角色 → 404
+	// unknown role → 404
 	w = doJSON(r, "GET", "/api/admin/roles/wizard", nil)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("unknown role: expected 404, got %d", w.Code)
@@ -297,7 +298,7 @@ func TestRolesCreateValidationBranches(t *testing.T) {
 		}
 	}
 
-	// 合法创建带权限
+	// valid create with permissions
 	w := doJSON(r, "POST", "/api/admin/roles", map[string]any{
 		"code": "custom2", "name": "Custom", "permissions": []string{" scripts:run "},
 	})
@@ -305,7 +306,7 @@ func TestRolesCreateValidationBranches(t *testing.T) {
 		t.Fatalf("create role: %d %s", w.Code, w.Body.String())
 	}
 
-	// 重复创建 → 409
+	// duplicate create → 409
 	w = doJSON(r, "POST", "/api/admin/roles", map[string]any{"code": "custom2"})
 	if w.Code != http.StatusConflict {
 		t.Errorf("duplicate role: expected 409, got %d", w.Code)
@@ -315,13 +316,13 @@ func TestRolesCreateValidationBranches(t *testing.T) {
 func TestRolesUpdateBranches(t *testing.T) {
 	r, db, _ := setupHandlerRouter(t)
 
-	// 创建自定义角色
+	// create a custom role
 	w := doJSON(r, "POST", "/api/admin/roles", map[string]any{"code": "upd1", "name": "Old"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create: %d", w.Code)
 	}
 
-	// 自定义角色：改名 + 描述
+	// custom role: rename + description
 	w = doJSON(r, "PUT", "/api/admin/roles/upd1", map[string]any{"name": "New", "description": "d"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("update: %d %s", w.Code, w.Body.String())
@@ -332,26 +333,27 @@ func TestRolesUpdateBranches(t *testing.T) {
 		t.Errorf("role name not updated: %+v", role)
 	}
 
-	// 非法 body → 400
+	// invalid body → 400
 	req := httptestBody("PUT", "/api/admin/roles/upd1", "not-json")
 	w = requestRaw(r, req)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("invalid body: expected 400, got %d", w.Code)
 	}
 
-	// admin 角色提交权限变更：应被忽略（不报错、不替换为具体权限）
+	// submitting permission changes for the admin role: should be ignored
+	// (no error, not replaced with concrete permissions)
 	w = doJSON(r, "PUT", "/api/admin/roles/admin", map[string]any{"permissions": []string{"scripts:run"}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("admin role update: %d %s", w.Code, w.Body.String())
 	}
 
-	// 未知权限 → 400
+	// unknown permission → 400
 	w = doJSON(r, "PUT", "/api/admin/roles/upd1", map[string]any{"permissions": []string{"nope:nothing"}})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("unknown permission: expected 400, got %d", w.Code)
 	}
 
-	// 清空权限（空数组 → Clear）
+	// clear permissions (empty array → Clear)
 	w = doJSON(r, "PUT", "/api/admin/roles/upd1", map[string]any{"permissions": []string{}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("clear permissions: %d %s", w.Code, w.Body.String())
@@ -377,7 +379,7 @@ func TestRolesListPermissionsCategoryFilter(t *testing.T) {
 	}
 	json.Unmarshal(w.Body.Bytes(), &all)
 
-	// category 过滤
+	// category filter
 	w = doJSON(r, "GET", "/api/admin/permissions?category=script", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("permissions filtered: %d", w.Code)
@@ -397,7 +399,7 @@ func TestRolesListPermissionsCategoryFilter(t *testing.T) {
 	}
 }
 
-// ---------- Profile 剩余分支 ----------
+// ---------- Profile remaining branches ----------
 
 func TestProfileGamesAndPermissions(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -419,7 +421,7 @@ func TestProfileGamesAndPermissions(t *testing.T) {
 		t.Fatalf("games: %d", w.Code)
 	}
 
-	// viewer 权限
+	// viewer permissions
 	w = doJSON(r, "GET", "/perms", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("viewer perms: %d %s", w.Code, w.Body.String())
@@ -441,7 +443,7 @@ func TestProfileGamesAndPermissions(t *testing.T) {
 		}
 	}
 
-	// admin 权限：应带 wildcard
+	// admin permissions: should include the wildcard
 	var admin models.User
 	db.First(&admin, "username = ?", "admin")
 	if admin.ID == 0 {
@@ -481,22 +483,22 @@ func TestProfileUpdatePasswordBranches(t *testing.T) {
 	r := gin.New()
 	r.PUT("/password", asUser(user), ph.HandleUpdatePassword)
 
-	// 缺字段 → 400
+	// missing field → 400
 	w := doJSON(r, "PUT", "/password", map[string]any{"oldPassword": "Str0ng!pw"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("missing new: expected 400, got %d", w.Code)
 	}
-	// 旧密码错误 → 401
+	// wrong old password → 401
 	w = doJSON(r, "PUT", "/password", map[string]any{"oldPassword": "WrongPass9!", "newPassword": "Str0ng!new"})
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("wrong old: expected 401, got %d", w.Code)
 	}
-	// 新密码弱 → 400
+	// weak new password → 400
 	w = doJSON(r, "PUT", "/password", map[string]any{"oldPassword": "Str0ng!pw", "newPassword": "weak"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("weak new: expected 400, got %d", w.Code)
 	}
-	// 成功 → 200
+	// success → 200
 	w = doJSON(r, "PUT", "/password", map[string]any{"oldPassword": "Str0ng!pw", "newPassword": "Str0ng!new"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("update password: %d %s", w.Code, w.Body.String())
@@ -513,7 +515,7 @@ func TestProfileCurrentUserMissing(t *testing.T) {
 	db := newDB(t)
 	ph := NewProfileHandler(db)
 	r := gin.New()
-	// 无 user_id 注入 → 401
+	// no user_id injected → 401
 	r.GET("/profile", ph.HandleGetProfile)
 	r.PUT("/profile", ph.HandleUpdateProfile)
 	r.GET("/perms", ph.HandleGetPermissions)
@@ -529,7 +531,7 @@ func TestProfileCurrentUserMissing(t *testing.T) {
 		}
 	}
 
-	// update profile 非法 JSON → 400
+	// update profile with invalid JSON → 400
 	user := models.User{Username: "u1", Password: "x", Role: "viewer", Active: true}
 	if err := db.Create(&user).Error; err != nil {
 		t.Fatal(err)
@@ -543,7 +545,7 @@ func TestProfileCurrentUserMissing(t *testing.T) {
 	}
 }
 
-// ---------- Messages 剩余分支 ----------
+// ---------- Messages remaining branches ----------
 
 func TestMessagesMarkAllReadAndListFilters(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -564,7 +566,7 @@ func TestMessagesMarkAllReadAndListFilters(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// 他人消息不可见
+	// other users' messages are not visible
 	if err := db.Create(&models.Message{Recipient: "other", Title: "secret", Content: "c", Status: "unread"}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +577,7 @@ func TestMessagesMarkAllReadAndListFilters(t *testing.T) {
 		t.Errorf("invalid id: expected 400, got %d", w.Code)
 	}
 
-	// status=read 过滤（先读一条）
+	// status=read filter (read one first)
 	var first models.Message
 	db.First(&first, "title = ?", "m1")
 	w = doJSON(r, "POST", "/read/"+itoa(first.ID), nil)
@@ -595,7 +597,7 @@ func TestMessagesMarkAllReadAndListFilters(t *testing.T) {
 		t.Errorf("read filter: %+v", resp)
 	}
 
-	// size 参数截断（pageSize 优先，单独传 size 也生效）
+	// size param caps results (pageSize takes precedence; size alone also works)
 	w = doJSON(r, "GET", "/messages?size=2", nil)
 	json.Unmarshal(w.Body.Bytes(), &resp)
 	if len(resp.Items) != 2 {
@@ -607,7 +609,7 @@ func TestMessagesMarkAllReadAndListFilters(t *testing.T) {
 		t.Errorf("pageSize param should cap items, got %d", len(resp.Items))
 	}
 
-	// 全部已读
+	// mark all read
 	w = doJSON(r, "POST", "/read-all", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("mark all: %d %s", w.Code, w.Body.String())

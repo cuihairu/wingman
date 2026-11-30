@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// findByCodeParam：路由参数为纯空白（TrimSpace 后为空）且无 :id 兜底 → 400。
+// findByCodeParam: route param is pure whitespace (empty after TrimSpace) with no :id fallback → 400.
 func TestFindByCodeParamBlankCode(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rh := NewRoleHandler(newDB(t))
@@ -25,7 +25,7 @@ func TestFindByCodeParamBlankCode(t *testing.T) {
 		t.Errorf("expected 400, got %d", c.Writer.Status())
 	}
 
-	// :id 形式路由的空白兜底
+	// whitespace fallback on the :id-style route
 	c2, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c2.Params = gin.Params{{Key: "id", Value: "  "}}
 	_, ok = rh.findByCodeParam(c2)
@@ -37,8 +37,8 @@ func TestFindByCodeParamBlankCode(t *testing.T) {
 	}
 }
 
-// HandleGetStepStatus：运行中步骤应带 startTime，完成后应带 endTime
-// （来自 execution 内存快照，覆盖 state.StartTime/EndTime 非 nil 分支）。
+// HandleGetStepStatus: a running step should carry startTime, a finished one endTime
+// (from the in-memory execution snapshot, covering the non-nil state.StartTime/EndTime branches).
 func TestGetStepStatusRunningTimes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
@@ -77,7 +77,7 @@ func TestGetStepStatusRunningTimes(t *testing.T) {
 		return resp.Data
 	}
 
-	// running 期间：startTime 已设置、endTime 为空
+	// while running: startTime set, endTime empty
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		if fetchStatus()["status"] == "running" {
@@ -96,7 +96,7 @@ func TestGetStepStatusRunningTimes(t *testing.T) {
 		t.Fatalf("workflow did not reach running in time: %v", fetchStatus())
 	}
 
-	// 完成后：endTime 已设置
+	// after completion: endTime set
 	deadline = time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
 		if fetchStatus()["status"] == "completed" {

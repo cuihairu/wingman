@@ -1,7 +1,8 @@
 package handlers
 
-// 会话录像检索 handler 测试（设计 §16）：未配置 501、列表排序与后缀过滤、
-// 名字校验拒绝路径穿越、下载/删除 happy path 与 404、审计落库。
+// Session recording retrieval handler tests (design §16): 501 when unconfigured,
+// list ordering and suffix filtering, name validation rejecting path traversal,
+// download/delete happy paths and 404s, audit persistence.
 
 import (
 	"net/http"
@@ -16,7 +17,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// newRecordingsEnv 构造测试路由（admin 身份直注入）与录像目录。
+// newRecordingsEnv builds the test routes (admin identity injected directly) and the recording directory.
 func newRecordingsEnv(t *testing.T, configured bool) (*gin.Engine, string, *gorm.DB) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -67,9 +68,9 @@ func TestRecordingsNotConfiguredReturns501(t *testing.T) {
 func TestRecordingsListFiltersAndSorts(t *testing.T) {
 	r, dir, _ := newRecordingsEnv(t, true)
 	writeRecording(t, dir, "older.mjs", "aaa")
-	time.Sleep(10 * time.Millisecond) // 保证 mtime 可区分
+	time.Sleep(10 * time.Millisecond) // keep mtimes distinguishable
 	writeRecording(t, dir, "newer.mjs", "bbbb")
-	// 非 .mjs 与子目录不进列表
+	// Non-.mjs files and subdirectories are excluded from the list
 	writeRecording(t, dir, "notes.txt", "x")
 	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -88,14 +89,14 @@ func TestRecordingsListFiltersAndSorts(t *testing.T) {
 	if strings.Contains(body, "notes.txt") {
 		t.Errorf("non-mjs files must be filtered: %s", body)
 	}
-	// mtime 倒序：newer 在前
+	// mtime descending: newer first
 	if strings.Index(body, "newer.mjs") > strings.Index(body, "older.mjs") {
 		t.Errorf("list must sort by mtime desc: %s", body)
 	}
 }
 
 func TestRecordingsListEmptyDirMissingIsOK(t *testing.T) {
-	// 尚无任何录像时目录不存在（guacd 尚未创建）是正常空态
+	// A missing directory (guacd has not created it yet) is a normal empty state when no recordings exist
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
 	rh := NewRecordingsHandler(db, filepath.Join(t.TempDir(), "not-created-yet"))
@@ -134,8 +135,9 @@ func TestRecordingsDownloadHappyAndAudit(t *testing.T) {
 }
 
 func TestResolveRecordingName(t *testing.T) {
-	// 名字校验是防御底线：gin 路由会先行拦截 URL 编码的穿越，但 handler
-	// 不能依赖路由层（内部复用/未来调用方都可能直接传名）
+	// Name validation is the defensive baseline: gin routing intercepts
+	// URL-encoded traversal first, but the handler must not rely on the route
+	// layer (internal reuse or future callers may pass names directly)
 	ok := []string{"a.mjs", "agent-1-sess-9.mjs", "...mjs"}
 	for _, name := range ok {
 		if _, valid := resolveRecordingName(name); !valid {
@@ -154,7 +156,7 @@ func TestRecordingsNameValidation(t *testing.T) {
 	r, dir, _ := newRecordingsEnv(t, true)
 	writeRecording(t, dir, "keep.mjs", "x")
 
-	// 非法后缀 400（直名进 handler 的路径）
+	// Invalid suffix → 400 (path where the name reaches the handler directly)
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/remote/recordings/a.txt/download", nil)
 	r.ServeHTTP(w, req)
@@ -162,7 +164,7 @@ func TestRecordingsNameValidation(t *testing.T) {
 		t.Errorf("non-mjs suffix: got %d want 400 (%s)", w.Code, w.Body.String())
 	}
 
-	// URL 编码穿越被 gin 路由层拦截（不进 handler 即不可达文件系统）
+	// URL-encoded traversal is stopped by the gin route layer (never reaching the handler, hence never touching the filesystem)
 	w2 := httptest.NewRecorder()
 	req2 := httptest.NewRequest(http.MethodGet, "/api/remote/recordings/..%2F..%2Fetc%2Fpasswd.mjs/download", nil)
 	r.ServeHTTP(w2, req2)
@@ -170,7 +172,7 @@ func TestRecordingsNameValidation(t *testing.T) {
 		t.Errorf("encoded traversal must not reach handler: %d", w2.Code)
 	}
 
-	// 未知录像 404
+	// Unknown recording → 404
 	w3 := httptest.NewRecorder()
 	req3 := httptest.NewRequest(http.MethodGet, "/api/remote/recordings/ghost.mjs/download", nil)
 	r.ServeHTTP(w3, req3)
@@ -198,7 +200,7 @@ func TestRecordingsDeleteHappyAndAudit(t *testing.T) {
 		t.Errorf("delete must be audited, got %d rows", count)
 	}
 
-	// 再删同一名：404
+	// Deleting the same name again: 404
 	w2 := httptest.NewRecorder()
 	req2 := httptest.NewRequest(http.MethodDelete, "/api/remote/recordings/gone.mjs", nil)
 	r.ServeHTTP(w2, req2)

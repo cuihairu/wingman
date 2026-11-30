@@ -29,7 +29,7 @@ func closedDB(t *testing.T) *gorm.DB {
 func TestSeedBackfillsMissingPermissionMetadata(t *testing.T) {
 	db := newTestDB(t)
 
-	// 模拟历史数据：权限存在但元数据为空 → Seed 应补齐
+	// Simulate historical data: the permission exists but its metadata is empty -> Seed should backfill
 	var perm models.Permission
 	if err := db.Where("code = ?", "users:manage").First(&perm).Error; err != nil {
 		t.Fatal(err)
@@ -37,7 +37,7 @@ func TestSeedBackfillsMissingPermissionMetadata(t *testing.T) {
 	if err := db.Model(&perm).Updates(map[string]any{"name": "", "category": ""}).Error; err != nil {
 		t.Fatal(err)
 	}
-	// 角色存在但名称为空 → Seed 应补齐
+	// The role exists but its name is empty -> Seed should backfill
 	var role models.Role
 	if err := db.Where("code = ?", "viewer").First(&role).Error; err != nil {
 		t.Fatal(err)
@@ -69,14 +69,14 @@ func TestSeedResolvesWildcardAssociationForAdmin(t *testing.T) {
 	if err := db.Preload("Permissions").Where("code = ?", AdminRole).First(&role).Error; err != nil {
 		t.Fatal(err)
 	}
-	// admin 角色的权限码包含通配符，实际关联了全部内置权限
+	// The admin role's permission codes include the wildcard, yet it is actually associated with all builtin permissions
 	if len(role.Permissions) != len(builtinPermissions) {
 		t.Errorf("admin should be wired to all builtin permissions, got %d", len(role.Permissions))
 	}
 }
 
 func TestSeedHandlesClosedDB(t *testing.T) {
-	// 权限目录写入在关闭的库上失败 → Seed 报错
+	// Writing the permission catalog on a closed db fails -> Seed errors
 	db := closedDB(t)
 	if err := Seed(db); err == nil {
 		t.Fatal("seed on closed db should fail")
@@ -85,7 +85,7 @@ func TestSeedHandlesClosedDB(t *testing.T) {
 
 func TestSeedRoleCreateError(t *testing.T) {
 	db := newTestDB(t)
-	// 权限目录已完好；删除 roles 表使角色创建失败
+	// The permission catalog is intact; drop the roles table so role creation fails
 	if err := db.Migrator().DropTable("roles"); err != nil {
 		t.Fatalf("drop roles: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestSeedRoleCreateError(t *testing.T) {
 
 func TestSeedAssociationReplaceError(t *testing.T) {
 	db := newTestDB(t)
-	// 删除多对多关联表，使 Replace 失败
+	// Drop the many-to-many association table so Replace fails
 	if err := db.Migrator().DropTable("role_permissions"); err != nil {
 		t.Fatalf("drop role_permissions: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestHasPermission(t *testing.T) {
 	if err != nil || !ok {
 		t.Errorf("operator scripts:run: ok=%v err=%v", ok, err)
 	}
-	// 大小写不敏感匹配
+	// Case-insensitive match
 	ok, _ = HasPermission(db, user.ID, "  SCRIPTS:RUN  ")
 	if !ok {
 		t.Error("case-insensitive permission should match")
@@ -150,7 +150,7 @@ func TestHasPermission(t *testing.T) {
 	if ok {
 		t.Error("operator should not have users:manage")
 	}
-	// admin 通配
+	// admin wildcard
 	admin := models.User{Username: "ha", Password: "x", Role: AdminRole, Active: true}
 	if err := db.Create(&admin).Error; err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestHasPermission(t *testing.T) {
 		t.Error("admin wildcard should match anything")
 	}
 
-	// 数据库错误透传
+	// DB errors propagate
 	closed := closedDB(t)
 	if _, err := HasPermission(closed, 1, "x:y"); err == nil {
 		t.Error("expected error from closed db")

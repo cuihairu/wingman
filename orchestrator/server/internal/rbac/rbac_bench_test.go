@@ -7,7 +7,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// newBenchUser 在 db 中创建一个 operator 角色用户，返回其 id（供 benchmark 走非 admin 解析路径）。
+// newBenchUser creates an operator-role user in the db and returns its id
+// (so the benchmark exercises the non-admin resolution path).
 func newBenchUser(tb testing.TB, db *gorm.DB) uint {
 	tb.Helper()
 	u := models.User{Username: "bench_operator", Password: "x", Role: "operator", Active: true}
@@ -17,8 +18,10 @@ func newBenchUser(tb testing.TB, db *gorm.DB) uint {
 	return u.ID
 }
 
-// BenchmarkUserPermissionCodes 非 admin 用户权限解析（DB 多表 join；无请求级缓存时的开销基线）。
-// 中间件层 resolvePermissionCodes 在单请求内缓存结果，本基准度量的是未命中时的原始解析成本。
+// BenchmarkUserPermissionCodes permission resolution for a non-admin user (multi-table DB
+// join; the cost baseline when no request-level cache exists).
+// The middleware's resolvePermissionCodes caches the result within a single request;
+// this benchmark measures the raw resolution cost on a cache miss.
 func BenchmarkUserPermissionCodes(b *testing.B) {
 	db := newTestDB(b)
 	uid := newBenchUser(b, db)
@@ -30,7 +33,7 @@ func BenchmarkUserPermissionCodes(b *testing.B) {
 	}
 }
 
-// BenchmarkHasPermission 单权限命中判定（在真实权限码集合上线性扫描）。
+// BenchmarkHasPermission single-permission hit check (linear scan over the real permission-code set).
 func BenchmarkHasPermission(b *testing.B) {
 	db := newTestDB(b)
 	uid := newBenchUser(b, db)
@@ -42,7 +45,7 @@ func BenchmarkHasPermission(b *testing.B) {
 	}
 }
 
-// BenchmarkAdminBypass admin 角色短路（应显著快于非 admin 路径）。
+// BenchmarkAdminBypass admin-role short-circuit (should be markedly faster than the non-admin path).
 func BenchmarkAdminBypass(b *testing.B) {
 	db := newTestDB(b)
 	u := models.User{Username: "bench_admin", Password: "x", Role: "admin", Active: true}

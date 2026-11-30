@@ -17,7 +17,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// asAdmin 是一个测试中间件，直接注入 admin 身份，绕过 JWT。
+// asAdmin is a test middleware that injects an admin identity directly, bypassing JWT.
 func asAdmin(userID uint) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Set("user_id", userID)
@@ -34,7 +34,7 @@ func setupHandlerRouter(t *testing.T) (*gin.Engine, *gorm.DB, uint) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	// 单连接串行化，规避 cache=shared 多连接并发的 SQLITE_LOCKED
+	// Single-connection serialization to avoid SQLITE_LOCKED from multi-connection concurrency under cache=shared
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
 	}
@@ -146,17 +146,17 @@ func TestUserCRUD(t *testing.T) {
 func TestUserCreateValidation(t *testing.T) {
 	r, _, _ := setupHandlerRouter(t)
 
-	// 短用户名
+	// Username too short
 	w := doJSON(r, "POST", "/api/admin/users", map[string]any{"username": "ab", "password": "Str0ng!pw"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("short username should be rejected: %d", w.Code)
 	}
-	// 弱密码
+	// Weak password
 	w = doJSON(r, "POST", "/api/admin/users", map[string]any{"username": "bob", "password": "weak"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("weak password should be rejected: %d", w.Code)
 	}
-	// 未知角色
+	// Unknown role
 	w = doJSON(r, "POST", "/api/admin/users", map[string]any{"username": "bob", "password": "Str0ng!pw", "role": "ghost"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("unknown role should be rejected: %d", w.Code)
@@ -166,7 +166,7 @@ func TestUserCreateValidation(t *testing.T) {
 func TestCannotDeleteSelfOrBuiltinAdmin(t *testing.T) {
 	r, _, adminID := setupHandlerRouter(t)
 
-	// 自删
+	// Self-deletion
 	w := doJSON(r, "DELETE", "/api/admin/users/"+itoa(adminID), nil)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("self delete should be rejected: %d %s", w.Code, w.Body.String())
@@ -176,7 +176,7 @@ func TestCannotDeleteSelfOrBuiltinAdmin(t *testing.T) {
 func TestRoleCRUD(t *testing.T) {
 	r, db, _ := setupHandlerRouter(t)
 
-	// List 内置
+	// List built-ins
 	w := doJSON(r, "GET", "/api/admin/roles", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list roles: %d", w.Code)
@@ -199,7 +199,7 @@ func TestRoleCRUD(t *testing.T) {
 		t.Fatalf("create role: %d %s", w.Code, w.Body.String())
 	}
 
-	// 验证权限已写入
+	// Verify permissions were written
 	var role models.Role
 	db.Preload("Permissions").Where("code = ?", "qa").First(&role)
 	if len(role.Permissions) != 2 {
@@ -233,7 +233,7 @@ func TestCannotDeleteBuiltinRole(t *testing.T) {
 
 func TestCannotDeleteRoleInUse(t *testing.T) {
 	r, _, _ := setupHandlerRouter(t)
-	// 先创建自定义角色并分配给用户
+	// First create a custom role and assign it to a user
 	doJSON(r, "POST", "/api/admin/roles", map[string]any{"code": "qa", "name": "QA"})
 	doJSON(r, "POST", "/api/admin/users", map[string]any{"username": "carol", "password": "Str0ng!pw", "role": "qa"})
 
@@ -259,7 +259,7 @@ func TestPermissionsCatalog(t *testing.T) {
 	if resp.Total == 0 {
 		t.Error("permission catalog should not be empty")
 	}
-	// 按类别过滤
+	// Filter by category
 	w = doJSON(r, "GET", "/api/admin/permissions?category=script", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("filter: %d", w.Code)

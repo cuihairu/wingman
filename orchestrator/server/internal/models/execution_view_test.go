@@ -6,8 +6,9 @@ import (
 	"time"
 )
 
-// ToView 视图形状测试：时间格式化、Result/Artifacts JSON 展开（合法/非法/
-// 空）与字段直传。视图是 Logs/Audit API 的出参契约，形状漂移即测试红。
+// ToView view-shape tests: timestamp formatting, Result/Artifacts JSON
+// expansion (valid/malformed/empty) and field passthrough. The view is the
+// output contract of the Logs/Audit APIs; any shape drift turns the tests red.
 
 func TestExecutionToView(t *testing.T) {
 	start := time.Date(2026, 11, 11, 8, 30, 0, 0, time.UTC)

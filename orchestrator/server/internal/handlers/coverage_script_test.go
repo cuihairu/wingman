@@ -13,31 +13,31 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// ---------- Script handler 剩余分支 ----------
+// ---------- Script handler remaining branches ----------
 
 func TestScriptDeleteBranches(t *testing.T) {
 	r, dir, db := setupScriptRouter(t)
 	doJSON(r, "POST", "/api/scripts", map[string]any{"name": "del-me"})
 
-	// bind 失败 → 400
+	// bind failure → 400
 	w := doJSON(r, "POST", "/api/scripts/delete", nil)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("missing path: expected 400, got %d", w.Code)
 	}
 
-	// Resolve 失败 → 400
+	// Resolve failure → 400
 	w = doJSON(r, "POST", "/api/scripts/delete", map[string]any{"path": "../escape.lua"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("traversal path: expected 400, got %d", w.Code)
 	}
 
-	// 文件不存在 → 500
+	// file missing → 500
 	w = doJSON(r, "POST", "/api/scripts/delete", map[string]any{"path": "ghost.lua"})
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("missing file: expected 500, got %d", w.Code)
 	}
 
-	// 成功删除
+	// successful delete
 	w = doJSON(r, "POST", "/api/scripts/delete", map[string]any{"path": "del-me.lua"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
@@ -55,25 +55,25 @@ func TestScriptDeleteBranches(t *testing.T) {
 func TestScriptCreateMoreValidation(t *testing.T) {
 	r, _, _ := setupScriptRouter(t)
 
-	// 空白名（bind required 通过 trim 后为空）
+	// blank name (bind required passes, but empty after trim)
 	w := doJSON(r, "POST", "/api/scripts", map[string]any{"name": "   "})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("blank name: expected 400, got %d", w.Code)
 	}
 
-	// 过长名
+	// over-long name
 	w = doJSON(r, "POST", "/api/scripts", map[string]any{"name": strings.Repeat("a", 256)})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("long name: expected 400, got %d", w.Code)
 	}
 
-	// 缺 name → 400
+	// missing name → 400
 	w = doJSON(r, "POST", "/api/scripts", map[string]any{"description": "d"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("missing name: expected 400, got %d", w.Code)
 	}
 
-	// Resolve 失败：绝对路径
+	// Resolve failure: absolute path
 	w = doJSON(r, "POST", "/api/scripts", map[string]any{"name": "/abs/path"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("absolute path: expected 400, got %d", w.Code)
@@ -83,7 +83,7 @@ func TestScriptCreateMoreValidation(t *testing.T) {
 func TestScriptGetContentAndSaveErrors(t *testing.T) {
 	r, dir, _ := setupScriptRouter(t)
 
-	// content：bind 失败 / Resolve 失败 / 文件不存在
+	// content: bind failure / Resolve failure / file missing
 	w := doJSON(r, "POST", "/api/scripts/content", nil)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("content missing path: expected 400, got %d", w.Code)
@@ -97,17 +97,17 @@ func TestScriptGetContentAndSaveErrors(t *testing.T) {
 		t.Errorf("content missing file: expected 500, got %d", w.Code)
 	}
 
-	// save：bind 失败（缺 content）
+	// save: bind failure (missing content)
 	w = doJSON(r, "POST", "/api/scripts/save", map[string]any{"path": "x.lua"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("save missing content: expected 400, got %d", w.Code)
 	}
-	// save：Resolve 失败
+	// save: Resolve failure
 	w = doJSON(r, "POST", "/api/scripts/save", map[string]any{"path": "x.txt", "content": "c"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("save non-lua: expected 400, got %d", w.Code)
 	}
-	// save：目标是一个目录 → WriteFile 失败 500
+	// save: target is a directory → WriteFile fails with 500
 	if err := os.Mkdir(filepath.Join(dir, "dir.lua"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -121,12 +121,12 @@ func TestScriptRunErrorVariants(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
 	dir := t.TempDir()
-	// run_script 现在内联读文件内容下发，预先落盘目标脚本
+	// run_script now inlines the file content in the dispatched command; write the target script to disk first
 	if err := os.WriteFile(filepath.Join(dir, "demo.lua"), []byte("print('ok')"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	// bind 失败
+	// bind failure
 	reg, _ := newRegistry(t)
 	sh := NewScriptHandler(db, dir, reg)
 	r := gin.New()
@@ -136,20 +136,20 @@ func TestScriptRunErrorVariants(t *testing.T) {
 		t.Errorf("run missing path: expected 400, got %d", w.Code)
 	}
 
-	// Resolve 失败
+	// Resolve failure
 	w = doJSON(r, "POST", "/run", map[string]any{"path": "../escape.lua"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("run traversal: expected 400, got %d", w.Code)
 	}
 
-	// 指定 agent 不在线 → 502 specified
+	// specified agent not online → 502 "specified"
 	reg.Register("a1", "h", "10.0.0.1", &handlerMockConn{})
 	w = doJSON(r, "POST", "/run", map[string]any{"path": "demo.lua", "agentId": "ghost"})
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "specified") {
 		t.Errorf("run specified ghost: %d %s", w.Code, w.Body.String())
 	}
 
-	// 命令错误 → 502
+	// command error → 502
 	r2 := gin.New()
 	r2.POST("/run", asAdmin(1), sh.HandleRun)
 	reg2, _ := newRegistry(t)
@@ -162,7 +162,7 @@ func TestScriptRunErrorVariants(t *testing.T) {
 		t.Errorf("run command error: expected 502, got %d", w.Code)
 	}
 
-	// success=false 带 message / 无任何信息两种兜底
+	// success=false with a message / with no info at all, the two fallbacks
 	for i, resp := range []map[string]any{
 		{"success": false, "message": "agent says no"},
 		{"success": false},
@@ -191,13 +191,13 @@ func TestScriptStopBranches(t *testing.T) {
 	r := gin.New()
 	r.POST("/stop", asAdmin(1), sh.HandleStop)
 
-	// bind 失败
+	// bind failure
 	w := doJSON(r, "POST", "/stop", nil)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("stop missing id: expected 400, got %d", w.Code)
 	}
 
-	// 无 agent（未注册任何在线）→ 502
+	// no agent (none registered online) → 502
 	regEmpty, _ := newRegistry(t)
 	shEmpty := NewScriptHandler(db, dir, regEmpty)
 	rEmpty := gin.New()
@@ -211,7 +211,7 @@ func TestScriptStopBranches(t *testing.T) {
 		t.Errorf("stop ghost agent: %d %s", w.Code, w.Body.String())
 	}
 
-	// 命令失败 → 502
+	// command failure → 502
 	regErr, _ := newRegistry(t)
 	regErr.Register("a1", "h", "10.0.0.1", &handlerMockConn{errs: []error{errBoom}})
 	shErr := NewScriptHandler(db, dir, regErr)
@@ -222,7 +222,7 @@ func TestScriptStopBranches(t *testing.T) {
 		t.Errorf("stop command error: expected 502, got %d", w.Code)
 	}
 
-	// 成功 → 200 且脚本状态更新
+	// success → 200 and script status updated
 	w = doJSON(r, "POST", "/stop", map[string]any{"executionId": "demo"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("stop: %d %s", w.Code, w.Body.String())
@@ -243,7 +243,7 @@ func TestScriptLogsValidation(t *testing.T) {
 		t.Errorf("logs missing id: expected 400, got %d", w.Code)
 	}
 
-	// offset/limit 参数生效
+	// offset/limit params take effect
 	db := newDB(t)
 	reg, _ := newRegistry(t)
 	dir := t.TempDir()
@@ -271,9 +271,9 @@ func TestScriptLogsValidation(t *testing.T) {
 	}
 }
 
-// TestScriptRunContentInline run_script 下发 payload 必须内联脚本内容与语言
-// 标识（Android agent 无服务器文件系统，依赖 content 执行；
-// docs/android-agent-design.md §3.2）。
+// TestScriptRunContentInline: the run_script dispatch payload must inline the script
+// content and language identifier (the Android agent has no server filesystem and
+// relies on content to execute; docs/android-agent-design.md §3.2).
 func TestScriptRunContentInline(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
@@ -310,7 +310,7 @@ func TestScriptRunContentInline(t *testing.T) {
 	}
 }
 
-// TestScriptRunContentTooLarge 超过内联上限的脚本应拒绝下发（400）。
+// TestScriptRunContentTooLarge: a script over the inline limit should be refused (400).
 func TestScriptRunContentTooLarge(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)

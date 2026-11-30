@@ -8,10 +8,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// Seed 过程中权限目录查询失败应原样返回错误。
+// A permission-catalog query failure during Seed should return the error as-is.
 func TestSeedPermissionsQueryFailure(t *testing.T) {
 	db := newTestDB(t)
-	// 仅对 permissions 表注入查询失败（roles/role_permissions 不受影响）
+	// Inject a query failure only for the permissions table (roles/role_permissions are unaffected)
 	db.Callback().Query().Before("gorm:query").Register("test:fail-perms", func(tx *gorm.DB) {
 		if tx.Statement.Table == "permissions" {
 			tx.AddError(errors.New("forced permissions failure"))
@@ -22,9 +22,10 @@ func TestSeedPermissionsQueryFailure(t *testing.T) {
 	}
 }
 
-// Seed 过程中内置角色权限同步（code IN 查询）失败应原样返回错误。
-// 注入精度需区分步骤 1 的 `code = ?` 目录查询与步骤 2 的 `code IN (?)` 批量同步，
-// 否则会在更早的分支提前返回（该分支已由上面的测试覆盖）。
+// A builtin-role permission sync (code IN query) failure during Seed should return the error as-is.
+// The injection must distinguish step 1's `code = ?` catalog query from step 2's `code IN (?)`
+// bulk sync, otherwise Seed returns early at an earlier branch (that branch is already
+// covered by the test above).
 func TestSeedRolePermissionSyncFailure(t *testing.T) {
 	db := newTestDB(t)
 	db.Callback().Query().After("gorm:query").Register("test:fail-perms-in", func(tx *gorm.DB) {

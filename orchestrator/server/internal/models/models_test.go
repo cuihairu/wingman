@@ -38,7 +38,7 @@ func TestUserToSafe(t *testing.T) {
 		t.Errorf("lastLogin not formatted: %q", s.LastLoginAt)
 	}
 
-	// 零值时间 → 空字符串；昵称优先于用户名
+	// Zero-value times -> empty strings; nickname takes precedence over username
 	u2 := User{Username: "bob", Nickname: "Bobby"}
 	s2 := u2.ToSafe()
 	if s2.DisplayName != "Bobby" || s2.CreatedAt != "" || s2.UpdatedAt != "" || s2.LastLoginAt != "" {
@@ -81,12 +81,12 @@ func TestWorkflowStepsRoundtrip(t *testing.T) {
 		t.Errorf("context roundtrip failed: %+v", ctx)
 	}
 
-	// 含不可序列化值时 SetContext 报错
+	// SetContext errors on unserializable values
 	if err := w.SetContext(map[string]interface{}{"ch": make(chan int)}); err == nil {
 		t.Error("expected marshal error for unserializable context")
 	}
 
-	// 非法 JSON → 空结果
+	// Invalid JSON -> empty result
 	w.StepsJSON = "{invalid"
 	if s := w.GetSteps(); s != nil {
 		t.Errorf("invalid JSON should yield nil, got %+v", s)
@@ -96,7 +96,7 @@ func TestWorkflowStepsRoundtrip(t *testing.T) {
 		t.Errorf("invalid JSON context should yield nil, got %+v", c)
 	}
 
-	// 含不可序列化参数时 SetSteps 报错
+	// SetSteps errors on unserializable parameters
 	bad := []WorkflowStep{{ID: "x", Parameters: map[string]interface{}{"ch": make(chan int)}}}
 	if err := w.SetSteps(bad); err == nil {
 		t.Error("expected marshal error for unserializable step parameters")
@@ -135,7 +135,7 @@ func TestAutoMigrate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	// 单连接串行化，规避 cache=shared 多连接并发的 SQLITE_LOCKED
+	// Serialize on a single connection to avoid SQLITE_LOCKED from concurrent connections under cache=shared
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
 	}
@@ -156,7 +156,7 @@ func TestLoadRolePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	// 单连接串行化，规避 cache=shared 多连接并发的 SQLITE_LOCKED
+	// Serialize on a single connection to avoid SQLITE_LOCKED from concurrent connections under cache=shared
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
 	}

@@ -13,7 +13,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
-// stubConnectionCounter 用于脱离真实 Hub 测试指标端点。
+// stubConnectionCounter lets the metrics endpoint be tested without a real Hub.
 type stubConnectionCounter struct{ count int }
 
 func (s *stubConnectionCounter) ConnectionCount() int { return s.count }
@@ -28,7 +28,7 @@ func newMetricsTestRouter(hub interface{ ConnectionCount() int }, registry *agen
 	return r, h
 }
 
-// 请求计数中间件应按 method/route/status 累计请求数。
+// The request-counting middleware should accumulate requests by method/route/status.
 func TestMetricsRequestCounter(t *testing.T) {
 	r, _ := newMetricsTestRouter(&stubConnectionCounter{count: 2}, nil)
 
@@ -39,7 +39,7 @@ func TestMetricsRequestCounter(t *testing.T) {
 			t.Fatalf("expected 200, got %d", w.Code)
 		}
 	}
-	// 未匹配路由计入 "unmatched"
+	// Unmatched routes are counted under "unmatched"
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nope", nil))
 	if w.Code != http.StatusNotFound {
@@ -54,7 +54,7 @@ func TestMetricsRequestCounter(t *testing.T) {
 	}
 }
 
-// 指标端点应输出 Prometheus 文本格式，包含连接数/agent 数/uptime/请求数指标。
+// The metrics endpoint should emit Prometheus text format including connection/agent/uptime/request-count metrics.
 func TestMetricsEndpointOutput(t *testing.T) {
 	r, _ := newMetricsTestRouter(&stubConnectionCounter{count: 5}, nil)
 
@@ -80,7 +80,7 @@ func TestMetricsEndpointOutput(t *testing.T) {
 		}
 	}
 
-	// 活跃连接数来自注入的 counter；uptime 基准为 90s 前启动
+	// Active connection count comes from the injected counter; uptime is anchored at a start 90s ago
 	if !strings.Contains(body, "wingman_active_websocket_connections 5") {
 		t.Errorf("active websocket connections should be 5, got:\n%s", body)
 	}
@@ -89,7 +89,7 @@ func TestMetricsEndpointOutput(t *testing.T) {
 	}
 }
 
-// 请求指标端点本身也应被计数（route=/metrics）。
+// Requests to the metrics endpoint itself should also be counted (route=/metrics).
 func TestMetricsEndpointCountsItself(t *testing.T) {
 	r, _ := newMetricsTestRouter(&stubConnectionCounter{}, nil)
 
@@ -104,7 +104,7 @@ func TestMetricsEndpointCountsItself(t *testing.T) {
 	}
 }
 
-// 注入真实 registry（空注册表）时端点正常输出 registered_agents=0。
+// With a real registry injected (empty registry), the endpoint correctly outputs registered_agents=0.
 func TestMetricsWithRealRegistry(t *testing.T) {
 	hub := websocket.NewHub()
 	r, _ := newMetricsTestRouter(hub, agent.NewRegistry(hub))

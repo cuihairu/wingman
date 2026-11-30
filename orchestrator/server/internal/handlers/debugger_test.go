@@ -15,7 +15,7 @@ func newDebugRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	hub := ws.NewHub()
-	go hub.Run() // 消费广播通道，避免 Register 时阻塞
+	go hub.Run() // drain the broadcast channel so Register does not block
 	reg := agent.NewRegistry(hub)
 	reg.Register("agent-1", "host1", "10.0.0.5", nil)
 	h := NewDebugHandler(reg)

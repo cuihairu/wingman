@@ -1,8 +1,10 @@
 package handlers
 
-// 远程桌面会话审计报表 handler 测试（设计 §11 P1「审计报表呈现」）：
-// 落库契约（UTC 归一/时长口径/终态枚举）、多维过滤、汇总与分组聚合、
-// 时间分桶、分页口径、SQL 注入防护、失败路径 500。
+// Remote desktop session audit report handler tests (design §11 P1
+// "audit report presentation"): persistence contract (UTC normalization /
+// duration basis / terminal-state enum), multi-dimensional filtering, summary
+// and group aggregation, time bucketing, pagination, SQL injection defense,
+// and 500 failure paths.
 
 import (
 	"encoding/json"
@@ -18,7 +20,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// newSessionEnv 构造报表路由（admin 身份直注入）。
+// newSessionEnv builds the report routes (admin identity injected directly).
 func newSessionEnv(t *testing.T) (*gin.Engine, *gorm.DB) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -29,7 +31,7 @@ func newSessionEnv(t *testing.T) (*gin.Engine, *gorm.DB) {
 	return r, db
 }
 
-// sessionListResp 列表响应（按报表契约解析）。
+// sessionListResp is the list response (parsed per the report contract).
 type sessionListResp struct {
 	Success bool                    `json:"success"`
 	Data    []remoteSessionResponse `json:"data"`
@@ -57,7 +59,7 @@ func querySessions(t *testing.T, r *gin.Engine, query string) sessionListResp {
 	return resp
 }
 
-// seedSession 落一行会话审计（绕开 RecordRemoteSession 以便构造任意时间）。
+// seedSession inserts one session audit row (bypassing RecordRemoteSession to allow arbitrary timestamps).
 func seedSession(t *testing.T, db *gorm.DB, rec models.RemoteSessionAudit) {
 	t.Helper()
 	if err := db.Create(&rec).Error; err != nil {
@@ -74,11 +76,11 @@ func mustTime(t *testing.T, layout, value string) time.Time {
 	return parsed
 }
 
-// ---------- 落库契约（RecordRemoteSession） ----------
+// ---------- Persistence contract (RecordRemoteSession) ----------
 
 func TestRecordRemoteSessionNormalizesAndComputesDuration(t *testing.T) {
 	db := newDB(t)
-	// 非 UTC 输入：应被归一到 UTC，且 durationMs 由起止重算
+	// Non-UTC input: should be normalized to UTC, with durationMs recomputed from start/end
 	zone := time.FixedZone("CST", 8*3600)
 	localStart := time.Date(2026, 9, 25, 20, 0, 0, 0, zone)
 	localEnd := localStart.Add(90 * time.Second)
@@ -89,7 +91,7 @@ func TestRecordRemoteSessionNormalizesAndComputesDuration(t *testing.T) {
 		RecordingName: "agent-a-sess-1.mjs",
 		StartedAt:     localStart,
 		EndedAt:       &localEnd,
-		DurationMs:    0, // 调用方没算，应由 helper 重算
+		DurationMs:    0, // caller did not compute it; helper should recompute
 	})
 
 	var got models.RemoteSessionAudit
@@ -115,8 +117,8 @@ func TestRecordRemoteSessionNormalizesAndComputesDuration(t *testing.T) {
 
 func TestRecordRemoteSessionDefaultsAndNilDB(t *testing.T) {
 	db := newDB(t)
-	// StartedAt 缺省 → 用当前时刻；EndedAt nil（failed 场景）；
-	// 显式 DurationMs 为正时不被覆盖
+	// Missing StartedAt → use current time; EndedAt nil (failed scenario);
+	// an explicitly positive DurationMs must not be overwritten
 	RecordRemoteSession(db, models.RemoteSessionAudit{
 		SessionID: "sess-fail", AgentID: "agent-b", Operator: "bob",
 		Protocol: "ssh", Status: models.RemoteSessionStatusFailed,
@@ -139,20 +141,20 @@ func TestRecordRemoteSessionDefaultsAndNilDB(t *testing.T) {
 		t.Errorf("Status: got %q", got.Status)
 	}
 
-	// nil db 不 panic（best-effort 语义）
+	// nil db must not panic (best-effort semantics)
 	RecordRemoteSession(nil, models.RemoteSessionAudit{SessionID: "x"})
 }
 
 func TestRecordRemoteSessionWriteFailureIsNonFatal(t *testing.T) {
 	db := newDB(t)
-	// 删表制造写失败：审计写不进去不得让用户的会话流程中断（best-effort）
+	// Drop the table to force a write failure: audit write failures must not interrupt the user's session flow (best-effort)
 	if err := db.Migrator().DropTable(&models.RemoteSessionAudit{}); err != nil {
 		t.Fatalf("drop table: %v", err)
 	}
 	RecordRemoteSession(db, models.RemoteSessionAudit{
 		SessionID: "sess-x", AgentID: "a", Operator: "u", Protocol: "vnc", Status: "closed",
 	})
-	// 落库确实失败了，但没有 panic 传播到调用方
+	// Persistence did fail, but no panic propagated to the caller
 	var count int64
 	db.Model(&models.RemoteSessionAudit{}).Count(&count)
 	if count != 0 {
@@ -160,7 +162,7 @@ func TestRecordRemoteSessionWriteFailureIsNonFatal(t *testing.T) {
 	}
 }
 
-// ---------- 列表与过滤 ----------
+// ---------- List and filters ----------
 
 func TestSessionListEmptyIsClean(t *testing.T) {
 	r, _ := newSessionEnv(t)
@@ -168,7 +170,7 @@ func TestSessionListEmptyIsClean(t *testing.T) {
 	if resp.Total != 0 || len(resp.Data) != 0 {
 		t.Fatalf("expected empty list, got total=%d data=%d", resp.Total, len(resp.Data))
 	}
-	// 空集时聚合返回空数组而非 null（前端可直接 map）
+	// For an empty set, aggregates return [] rather than null (frontend can map directly)
 	if resp.Groups == nil || resp.Buckets == nil {
 		t.Errorf("groups/buckets must be [] not null: %+v", resp)
 	}
@@ -239,7 +241,7 @@ func TestSessionListFilters(t *testing.T) {
 					t.Errorf("missing session %s in %+v", want, resp.Data)
 				}
 			}
-			// 过滤口径必须与 total/汇总一致（报表最常见的错误就是分叉）
+			// Filter semantics must agree with total/summary (the most common report bug is divergence)
 			if int64(len(resp.Data)) != resp.Total {
 				t.Errorf("total %d != rows %d", resp.Total, len(resp.Data))
 			}
@@ -281,19 +283,19 @@ func TestSessionListMapsAllColumns(t *testing.T) {
 	if full.EndedAt != "2026-09-25T10:02:00Z" {
 		t.Errorf("EndedAt RFC3339: %q", full.EndedAt)
 	}
-	// failed 行无 EndedAt / 无 recordingName（omitempty）
+	// failed rows have no EndedAt / no recordingName (omitempty)
 	failed := byID["sess-fail"]
 	if failed.EndedAt != "" || failed.RecordingName != "" || failed.FailReason != "guacd unreachable" {
 		t.Errorf("failed row mapping: %+v", failed)
 	}
 }
 
-// ---------- 汇总 ----------
+// ---------- Summary ----------
 
 func TestSessionSummaryAggregates(t *testing.T) {
 	r, db := newSessionEnv(t)
 	base := mustTime(t, time.RFC3339, "2026-09-25T10:00:00Z")
-	// 2 closed（监看+接管，其中一段有录像）+ 1 failed
+	// 2 closed (view + control, one of them recorded) + 1 failed
 	seedSession(t, db, models.RemoteSessionAudit{SessionID: "c1", AgentID: "a", Operator: "alice", Protocol: "rdp", ReadOnly: false, Record: true, Status: "closed", StartedAt: base, DurationMs: 5000})
 	seedSession(t, db, models.RemoteSessionAudit{SessionID: "c2", AgentID: "a", Operator: "alice", Protocol: "rdp", ReadOnly: true, Status: "closed", StartedAt: base, DurationMs: 3000})
 	seedSession(t, db, models.RemoteSessionAudit{SessionID: "f1", AgentID: "b", Operator: "bob", Protocol: "vnc", ReadOnly: false, Status: "failed", StartedAt: base, DurationMs: 0})
@@ -303,7 +305,7 @@ func TestSessionSummaryAggregates(t *testing.T) {
 	if resp.Summary != want {
 		t.Errorf("summary: got %+v want %+v", resp.Summary, want)
 	}
-	// failed 时长不计入（连 guacd 都拨不通，无像素面时长）
+	// failed duration is excluded (guacd could not even be dialed, so no pixel-plane duration)
 	if resp.Summary.TotalMsSum != 8000 {
 		t.Errorf("failed duration must not count: %d", resp.Summary.TotalMsSum)
 	}
@@ -316,7 +318,7 @@ func TestSessionSummaryEmptyOnNoRows(t *testing.T) {
 	}
 }
 
-// ---------- 分组 ----------
+// ---------- Grouping ----------
 
 func TestSessionGroupsByDimension(t *testing.T) {
 	r, db := newSessionEnv(t)
@@ -325,12 +327,12 @@ func TestSessionGroupsByDimension(t *testing.T) {
 	seedSession(t, db, models.RemoteSessionAudit{SessionID: "2", AgentID: "a1", Operator: "alice", Protocol: "rdp", Status: "closed", StartedAt: base, DurationMs: 2000})
 	seedSession(t, db, models.RemoteSessionAudit{SessionID: "3", AgentID: "a2", Operator: "bob", Protocol: "vnc", Status: "failed", StartedAt: base})
 
-	// 默认 protocol
+	// Default protocol
 	groups := querySessions(t, r, "").Groups
 	if len(groups) != 2 {
 		t.Fatalf("protocol groups: got %d want 2 (%+v)", len(groups), groups)
 	}
-	// count 倒序
+	// count descending
 	if groups[0].Key != "rdp" || groups[0].Count != 2 || groups[0].MsSum != 3000 || groups[0].Failed != 0 {
 		t.Errorf("rdp group: %+v", groups[0])
 	}
@@ -344,7 +346,7 @@ func TestSessionGroupsByDimension(t *testing.T) {
 		t.Errorf("operator groups: %+v", opGroups)
 	}
 
-	// agentId（含 agent_id / agent 两种别名）
+	// agentId (with agent_id / agent aliases)
 	for _, q := range []string{"?groupBy=agentId", "?groupBy=agent_id", "?groupBy=AGENT"} {
 		ag := querySessions(t, r, q).Groups
 		if len(ag) != 2 || ag[0].Key != "a1" || ag[0].Count != 2 {
@@ -352,7 +354,7 @@ func TestSessionGroupsByDimension(t *testing.T) {
 		}
 	}
 
-	// 非法 groupBy 落回 protocol（绝不把用户输入拼进 SQL）
+	// Invalid groupBy falls back to protocol (never concatenate user input into SQL)
 	for _, q := range []string{"?groupBy=bogus", "?groupBy=", "?groupBy=id%3B+DROP+TABLE+remote_session_audits"} {
 		if g := querySessions(t, r, q).Groups; len(g) != 2 || g[0].Key != "rdp" {
 			t.Errorf("illegal groupBy (%s) must fall back to protocol: %+v", q, g)
@@ -360,7 +362,7 @@ func TestSessionGroupsByDimension(t *testing.T) {
 	}
 }
 
-// ---------- 时间分桶 ----------
+// ---------- Time bucketing ----------
 
 func TestSessionBuckets(t *testing.T) {
 	r, db := newSessionEnv(t)
@@ -379,7 +381,7 @@ func TestSessionBuckets(t *testing.T) {
 		t.Errorf("day bucket 1: %+v", days[1])
 	}
 
-	// hour 粒度：09/25 10 点与 22 点、09/26 22 点 → 3 桶
+	// Hour granularity: 09/25 10:00 and 22:00, 09/26 22:00 → 3 buckets
 	hours := querySessions(t, r, "?bucket=hour").Buckets
 	if len(hours) != 3 {
 		t.Fatalf("hour buckets: got %d want 3 (%+v)", len(hours), hours)
@@ -387,7 +389,7 @@ func TestSessionBuckets(t *testing.T) {
 	if hours[0].Bucket != "2026-09-25T10:00:00Z" || hours[0].Count != 1 || hours[0].MsSum != 1000 {
 		t.Errorf("hour bucket 0: %+v", hours[0])
 	}
-	// month 粒度：三条都在 2026-09 → 单桶
+	// Month granularity: all three in 2026-09 → one bucket
 	months := querySessions(t, r, "?bucket=month").Buckets
 	if len(months) != 1 {
 		t.Fatalf("month buckets: got %d want 1 (%+v)", len(months), months)
@@ -395,19 +397,19 @@ func TestSessionBuckets(t *testing.T) {
 	if months[0].Bucket != "2026-09-01T00:00:00Z" || months[0].Count != 3 || months[0].Failed != 1 {
 		t.Errorf("month bucket: %+v", months[0])
 	}
-	// week 粒度：同周内合成（%Y-W%W 键）
+	// Week granularity: merged within the same week (%Y-W%W key)
 	weeks := querySessions(t, r, "?bucket=week").Buckets
 	if len(weeks) != 1 || weeks[0].Count != 3 || weeks[0].Failed != 1 {
 		t.Errorf("week buckets: %+v", weeks)
 	}
-	// 非法粒度落 day
+	// Invalid granularity falls back to day
 	if g := querySessions(t, r, "?bucket=fortnight").Buckets; len(g) != 2 {
 		t.Errorf("illegal bucket must fall back to day: %+v", g)
 	}
 }
 
 func TestRemoteSessionBucketExprWidths(t *testing.T) {
-	// 粒度白名单函数独立断言（报表表达式拼进 SQL，必须锁死取值域）
+	// Standalone assertion of the granularity allowlist (report expressions are interpolated into SQL, so the value domain must be locked down)
 	for _, tc := range []struct{ raw, want string }{
 		{"hour", "hour"}, {"HOUR", "hour"}, {" day ", "day"},
 		{"week", "week"}, {"month", "month"}, {"", "day"}, {"nope", "day"},
@@ -416,7 +418,7 @@ func TestRemoteSessionBucketExprWidths(t *testing.T) {
 			t.Errorf("remoteSessionBucketWidth(%q) = %q want %q", tc.raw, got, tc.want)
 		}
 	}
-	// 各粒度表达式互不相同（否则分桶退化为单桶）
+	// Each granularity expression must be distinct (otherwise bucketing degenerates to a single bucket)
 	exprs := map[string]bool{}
 	for _, w := range []string{"hour", "day", "week", "month"} {
 		e := remoteSessionBucketExpr(w)
@@ -430,7 +432,7 @@ func TestRemoteSessionBucketExprWidths(t *testing.T) {
 	}
 }
 
-// ---------- 分页 ----------
+// ---------- Pagination ----------
 
 func TestSessionListPaging(t *testing.T) {
 	r, db := newSessionEnv(t)
@@ -446,7 +448,7 @@ func TestSessionListPaging(t *testing.T) {
 	if len(page1.Data) != 2 || page1.Total != 5 || page1.Page != 1 || page1.Size != 2 {
 		t.Fatalf("page1: %+v", page1)
 	}
-	// 汇总/分组基于全量而非当页
+	// Summary/grouping are based on the full set, not the current page
 	if page1.Summary.Total != 5 {
 		t.Errorf("summary must cover all rows, got %d", page1.Summary.Total)
 	}
@@ -454,31 +456,34 @@ func TestSessionListPaging(t *testing.T) {
 	if len(page3.Data) != 1 {
 		t.Fatalf("page3 should have 1 row, got %d", len(page3.Data))
 	}
-	// 越界页返回空数组而非报错
+	// Out-of-range pages return an empty array rather than an error
 	if out := querySessions(t, r, "?page=99&size=2"); len(out.Data) != 0 || out.Total != 5 {
 		t.Errorf("out-of-range page: %+v", out)
 	}
-	// size 上限 200
+	// size cap is 200
 	if got := querySessions(t, r, "?size=9999").Size; got != remoteSessionPageMax {
 		t.Errorf("size clamp: got %d want %d", got, remoteSessionPageMax)
 	}
-	// 非法分页参数回退默认
+	// Invalid pagination parameters fall back to defaults
 	bad := querySessions(t, r, "?page=-1&size=abc")
 	if bad.Page != 1 || bad.Size != 20 {
 		t.Errorf("illegal paging should fall back: page=%d size=%d", bad.Page, bad.Size)
 	}
 }
 
-// ---------- 失败路径（500） ----------
+// ---------- Failure paths (500) ----------
 
-// failNthQuery 注册 GORM 回调：第 n 次查询时注入错误，返回已见次数。
-//
-// 用途：让 HandleList 里 count/find/汇总/分组/分桶 五条失败分支**逐条**可达。
-// 删表只能让第一条（count）失败——后面四条永远走不到，覆盖率上就是死代码。
-//
-// 两条回调链都要挂：实测 gorm 里 Count/Find 走 query 链，而三条 Scan 型聚合
-// 走 row 链（本文件底部的链路探针用例锁定该事实）。HandleList 的查询顺序固定
-// （count → find → 汇总 → 分组 → 分桶），故按序号定位即可精确定位每一阶段。
+// failNthQuery registers GORM callbacks that inject an error on the n-th
+// query and return the number seen so far.
+// Purpose: make each of HandleList's five failure branches — count/find/
+// summary/grouping/bucketing — individually reachable. Dropping the table
+// can only fail the first one (count); the other four would never be reached
+// and would be dead code in coverage terms.
+// Both callback chains must be hooked: in the observed gorm behavior Count/
+// Find use the query chain while the three Scan-based aggregates use the row
+// chain (a chain-probe case at the bottom of this file locks that fact down).
+// HandleList's query order is fixed (count → find → summary → grouping →
+// bucketing), so indexing by sequence precisely targets each stage.
 func failNthQuery(t *testing.T, db *gorm.DB, name string, n int) *int {
 	t.Helper()
 	seen := 0
@@ -501,7 +506,7 @@ func failNthQuery(t *testing.T, db *gorm.DB, name string, n int) *int {
 	return &seen
 }
 
-// seedOneSession 造一行数据（失败注入用；表还在、行能读，只让某条查询报错）。
+// seedOneSession creates one row for failure injection (table intact and row readable; only a chosen query fails).
 func seedOneSession(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	seedSession(t, db, models.RemoteSessionAudit{
@@ -513,7 +518,7 @@ func seedOneSession(t *testing.T, db *gorm.DB) {
 func TestSessionListReturns500WhenTableMissing(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
-	// 删表 → count 即失败
+	// Dropping the table makes count fail immediately
 	if err := db.Migrator().DropTable(&models.RemoteSessionAudit{}); err != nil {
 		t.Fatalf("drop table: %v", err)
 	}
@@ -537,8 +542,8 @@ func TestSessionListReturns500WhenTableMissing(t *testing.T) {
 }
 
 func TestSessionListReturns500OnEachQueryStage(t *testing.T) {
-	// HandleList 固定 5 条查询：1=count 2=find 3=汇总 4=分组 5=分桶。
-	// 逐条注入 → 五条 500 分支全部可达。
+	// HandleList has 5 fixed queries: 1=count 2=find 3=summary 4=grouping 5=bucketing.
+	// Injecting them one at a time makes all five 500 branches reachable.
 	const stageCount = 5
 	for n := 1; n <= stageCount; n++ {
 		t.Run(fmt.Sprintf("query stage %d", n), func(t *testing.T) {
@@ -567,18 +572,21 @@ func TestSessionListReturns500OnEachQueryStage(t *testing.T) {
 	}
 }
 
-// TestSessionQueryCallbackChains 锁定 gorm 回调链事实：Count/Find 走 query
-// 链，三条 Scan 型聚合走 row 链。
-//
-// 这条不是测产品行为，是给 failNthQuery 的注入点兜底——若 gorm 升级后换了
-// 链，上面那条逐阶段注入会静默变成「只覆盖前两阶段」，失败分支重新变回死
-// 代码，而测试仍会全绿。锁死链路形状才能让偏差立刻暴露。
+// TestSessionQueryCallbackChains locks down the gorm callback-chain fact:
+// Count/Find use the query chain while the three Scan-based aggregates use
+// the row chain.
+// This is not a product-behavior test; it backs failNthQuery's injection
+// points — if a gorm upgrade swaps the chains, the staged injection above
+// would silently degrade to "only the first two stages covered", failure
+// branches would become dead code again, and the tests would still be green.
+// Pinning the chain shape makes any drift immediately visible.
 func TestSessionQueryCallbackChains(t *testing.T) {
 	db := newDB(t)
 	seedOneSession(t, db)
 	var order []string
-	// 两条链必须用**不同**回调名注册，否则同名回调在每次查询都被两条链各跑
-	// 一遍，探针就分不出是哪条链
+	// The two chains must be registered with **different** callback names;
+	// otherwise same-named callbacks run once per chain on every query and the
+	// probe cannot tell which chain fired
 	if err := db.Callback().Query().After("gorm:query").Register("probe_q", func(tx *gorm.DB) {
 		order = append(order, "query")
 	}); err != nil {
@@ -608,16 +616,16 @@ func TestSessionQueryCallbackChains(t *testing.T) {
 
 	want := []string{"query", "query", "row", "row", "row"}
 	if fmt.Sprint(order) != fmt.Sprint(want) {
-		t.Errorf("gorm callback chains changed: got %v want %v — failNthQuery 的注入点需同步", order, want)
+		t.Errorf("gorm callback chains changed: got %v want %v — failNthQuery injection points need syncing", order, want)
 	}
 }
 
-// ---------- 路由装配（nil 依赖不注册） ----------
+// ---------- Route assembly (nil dependencies are not registered) ----------
 
 func TestRemoteSessionsRouteRegistration(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
-	// 装了 handler → 路由存在
+	// Handler provided → route exists
 	r := gin.New()
 	RegisterRoutes(r, RouterDeps{DB: db, RemoteSessions: NewRemoteSessionHandler(db)})
 	found := false
@@ -630,7 +638,7 @@ func TestRemoteSessionsRouteRegistration(t *testing.T) {
 		t.Error("GET /api/remote/sessions should be registered when RemoteSessions is set")
 	}
 
-	// nil → 不注册（与 Guacamole/Recordings 同款可选装配）
+	// nil → not registered (same optional assembly as Guacamole/Recordings)
 	r2 := gin.New()
 	RegisterRoutes(r2, RouterDeps{DB: db})
 	for _, route := range r2.Routes() {

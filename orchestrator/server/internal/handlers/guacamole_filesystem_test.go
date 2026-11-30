@@ -1,14 +1,20 @@
 package handlers
 
-// 网关对 Guacamole 对象流（filesystem 通道）的透传契约：文件浏览器（设计
-// §15 第一版，SSH/SFTP 树）全部走 guacd 的 filesystem/get/put/body/blob 指令，
-// 网关必须逐字节原样双向转发——浏览器只讲协议、网关不解析（DG-6 一套不各写
-// 一遍的半边：网关若开始理解对象流，两处文件面必然分叉）。
+// Pass-through contract for Guacamole object streams (filesystem channel):
+// the file browser (design §15 first version, SSH/SFTP tree) goes entirely
+// through guacd's filesystem/get/put/body/blob instructions, and the gateway
+// must forward both directions byte-for-byte verbatim — the browser only
+// speaks the protocol, the gateway does not parse it (the DG-6 "one set, not
+// written twice" half: once the gateway starts understanding object streams,
+// the two file surfaces inevitably diverge).
 //
-// 用 mock guacd 的 postConnect 钩子在真 TCP 连接上收发：guacd 侧发
-// filesystem（对象上线）与 body/blob/end（目录内容），浏览器侧发 get（列目
-// 录/下载请求）与 put（上传流），双向断言逐字节一致。ping 类内部指令
-// （空 opcode）的回显语义由既有 wsToGuacd 注释与 uuid 首帧用例覆盖。
+// Uses the mock guacd's postConnect hook to exchange on the real TCP
+// connection: the guacd side sends filesystem (object online) and
+// body/blob/end (directory content), the browser side sends get (list/
+// download request) and put (upload stream), asserting byte-for-byte equality
+// in both directions. The echo semantics of ping-like internal instructions
+// (empty opcode) are covered by the existing wsToGuacd comments and the uuid
+// first-frame case.
 
 import (
 	"bufio"
@@ -20,28 +26,29 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// TestGuacGatewayObjectStreamPassesThrough 验证 filesystem 对象通道双向逐字
-// 节透传：guacd→浏览器（filesystem/body/blob/end）与浏览器→guacd（get/put/
-// ack）。帧内容即 common-js requestInputStream/createObjectOutputStream/
-// sendAck 的实际发码形状。
+// TestGuacGatewayObjectStreamPassesThrough verifies byte-for-byte pass-through
+// of the filesystem object channel in both directions: guacd→browser
+// (filesystem/body/blob/end) and browser→guacd (get/put/ack). Frame contents
+// mirror the actual wire shapes of common-js requestInputStream/
+// createObjectOutputStream/sendAck.
 func TestGuacGatewayObjectStreamPassesThrough(t *testing.T) {
-	// guacd → 浏览器的指令序列（真实 guacd SFTP 对象的形状：对象上线 +
-	// 目录 body + 一块 blob + 流结束）
+	// guacd → browser instruction sequence (shape of a real guacd SFTP
+	// object: object online + directory body + one blob + end of stream)
 	guacdToClient := []string{
-		guacEncodeForTest("filesystem", "0", "/"),        // 对象 0 上线，名为 /
-		guacEncodeForTest("body", "0", "text/json", "/"), // get / 的目录体流
-		guacEncodeForTest("blob", "0", "W10="),           // base64("[]")：空目录
-		guacEncodeForTest("end", "0"),                    // 体流结束
+		guacEncodeForTest("filesystem", "0", "/"),        // object 0 online, named /
+		guacEncodeForTest("body", "0", "text/json", "/"), // directory body stream for get /
+		guacEncodeForTest("blob", "0", "W10="),           // base64("[]"): empty directory
+		guacEncodeForTest("end", "0"),                    // body stream end
 	}
-	// 浏览器 → guacd 的指令序列（common-js 实际发码形状）
+	// browser → guacd instruction sequence (actual common-js wire shapes)
 	clientToGuacd := []string{
-		guacEncodeForTest("get", "0", "/"),                                      // requestInputStream：列根目录
-		guacEncodeForTest("ack", "0", "ok", "0x0"),                              // 收到 blob 逐块确认
-		guacEncodeForTest("put", "0", "4", "application/octet-stream", "a.txt"), // createObjectOutputStream：上传
+		guacEncodeForTest("get", "0", "/"),                                      // requestInputStream: list root directory
+		guacEncodeForTest("ack", "0", "ok", "0x0"),                              // per-chunk ack for the received blob
+		guacEncodeForTest("put", "0", "4", "application/octet-stream", "a.txt"), // createObjectOutputStream: upload
 	}
 
-	// mock guacd 侧：发 filesystem → 收 get → 发 body/blob/end → 收 ack →
-	// 收 put → 逐字节记录浏览器发来的全部指令
+	// mock guacd side: send filesystem → receive get → send body/blob/end →
+	// receive ack → receive put → record every browser instruction byte-for-byte
 	guacdSeen := make(chan string, len(clientToGuacd))
 	m := startMockGuacd(t, guacRealSSHArgs)
 	m.postConnect = func(conn net.Conn, rd *bufio.Reader) {
@@ -50,7 +57,8 @@ func TestGuacGatewayObjectStreamPassesThrough(t *testing.T) {
 				return
 			}
 		}
-		// 依次读浏览器指令（get → ack → put），遇错即结束（网关已关）
+		// Read browser instructions in order (get → ack → put); on error stop
+		// (gateway already closed)
 		for range clientToGuacd {
 			s, err := rd.ReadString(';')
 			if err != nil {
@@ -58,7 +66,8 @@ func TestGuacGatewayObjectStreamPassesThrough(t *testing.T) {
 			}
 			guacdSeen <- strings.TrimSuffix(s, ";")
 		}
-		// 浏览器指令全部到齐后再发目录体序列，避免与 filesystem 抢序
+		// Send the directory body sequence only after all browser instructions
+		// have arrived, avoiding a race with filesystem
 		for _, f := range guacdToClient[1:] {
 			if _, err := conn.Write([]byte(f)); err != nil {
 				return
@@ -87,12 +96,13 @@ func TestGuacGatewayObjectStreamPassesThrough(t *testing.T) {
 		return strings.TrimSuffix(string(data), ";")
 	}
 
-	// 首帧为隧道 uuid（空 opcode 内部指令）
+	// First frame is the tunnel uuid (empty-opcode internal instruction)
 	if first := readFrame(); !strings.HasPrefix(first, "0.,") {
 		t.Fatalf("first frame should be tunnel uuid, got %q", first)
 	}
 
-	// 浏览器侧：看到 filesystem 对象上线后发 get，再逐块 ack，最后 put
+	// Browser side: after seeing the filesystem object come online, send get,
+	// then ack per chunk, finally put
 	wsWrite := func(frame string) {
 		t.Helper()
 		_ = ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
@@ -107,7 +117,7 @@ func TestGuacGatewayObjectStreamPassesThrough(t *testing.T) {
 		wsWrite(f)
 	}
 
-	// guacd 侧按序收到 get/ack/put，逐字节一致
+	// guacd side received get/ack/put in order, byte-for-byte identical
 	for _, want := range clientToGuacd {
 		select {
 		case got := <-guacdSeen:
@@ -119,7 +129,7 @@ func TestGuacGatewayObjectStreamPassesThrough(t *testing.T) {
 		}
 	}
 
-	// 浏览器侧按序收到 body/blob/end，逐字节一致
+	// Browser side received body/blob/end in order, byte-for-byte identical
 	for _, want := range guacdToClient[1:] {
 		if got := readFrame(); got != strings.TrimSuffix(want, ";") {
 			t.Errorf("client got %q, want %q", got, strings.TrimSuffix(want, ";"))

@@ -1,9 +1,12 @@
 package handlers
 
-// RegisterRoutes 装配测试（2026-09-22 覆盖率收口）：该函数自 main.go 收口后
-// 生产路径只有 main 执行，包内测试从未触达（coverage 0%）。本用例以真实依赖
-// 完整装配一次，断言中间件/静态/全部域路由挂载成功——装配顺序与 main 等价，
-// 等价性由 routes.go 单一装配点保证。
+// RegisterRoutes assembly tests (2026-09-22 coverage close-out): since the
+// function was consolidated into main.go, only main executes it in production
+// and in-package tests never touched it (coverage 0%). This case performs one
+// full assembly with real dependencies and asserts middleware/static/all
+// domain routes mount successfully — the assembly order is equivalent to
+// main's, and that equivalence is guaranteed by routes.go being the single
+// assembly point.
 
 import (
 	"net/http"
@@ -77,8 +80,8 @@ func TestRegisterRoutesMountsAllDomains(t *testing.T) {
 		}
 	}
 
-	// 装配后的 engine 必须能正常服务请求（中间件链不 panic）
-	for _, path := range []string{"/", "/ws"} { // /ws 覆盖 handler 体（非升级请求走其错误分支）
+	// The assembled engine must serve requests normally (middleware chain must not panic)
+	for _, path := range []string{"/", "/ws"} { // /ws covers the handler body (non-upgrade requests take its error branch)
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		r.ServeHTTP(w, req)

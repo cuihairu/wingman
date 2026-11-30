@@ -12,7 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// ---------- Auth 剩余分支 ----------
+// ---------- Auth remaining branches ----------
 
 func TestLoginValidationBranches(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -31,19 +31,19 @@ func TestLoginValidationBranches(t *testing.T) {
 	r.POST("/login", ah.HandleLogin)
 	r.POST("/logout", ah.HandleLogout)
 
-	// 缺字段 → 400
+	// missing field → 400
 	w := doJSON(r, "POST", "/login", map[string]any{"username": "loginuser"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("missing password: expected 400, got %d", w.Code)
 	}
 
-	// 用户不存在 → 401
+	// unknown user → 401
 	w = doJSON(r, "POST", "/login", map[string]any{"username": "ghost-user-xyz", "password": "whatever"})
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("unknown user: expected 401, got %d", w.Code)
 	}
 
-	// 密码错误 → 401
+	// wrong password → 401
 	w = doJSON(r, "POST", "/login", map[string]any{"username": "loginuser", "password": "WrongPass1!"})
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("bad password: expected 401, got %d", w.Code)
@@ -85,7 +85,7 @@ func TestInitAdminBootstrap(t *testing.T) {
 		t.Error("bootstrap password should verify")
 	}
 
-	// 已有用户 → 跳过
+	// users already exist → skipped
 	dbWithUser := newDB(t)
 	existing := models.User{Username: "someone", Password: "x", Role: "viewer", Active: true}
 	if err := dbWithUser.Create(&existing).Error; err != nil {
@@ -108,11 +108,11 @@ func TestSettingsGetUpdateAndLegacy(t *testing.T) {
 	r := gin.New()
 	r.GET("/settings", sh.HandleGetSettings)
 	r.PUT("/settings", sh.HandleUpdateSettings)
-	// 兼容路由（同名包级函数）
+	// compatibility routes (same-named package-level functions)
 	r.GET("/v1/settings", HandleGetSettings)
 	r.PUT("/v1/settings", HandleUpdateSettings)
 
-	// 默认值
+	// default values
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/settings", nil))
 	if w.Code != http.StatusOK {
@@ -128,16 +128,16 @@ func TestSettingsGetUpdateAndLegacy(t *testing.T) {
 		t.Errorf("expected default serverPort 9527, got %v", resp.Data)
 	}
 
-	// 预置一条配置
+	// seed one setting
 	db.Create(&models.Settings{Key: "serverPort", Value: "9000"})
 
-	// 更新已有键 + 新键
+	// update an existing key + a new key
 	w = doJSON(r, "PUT", "/settings", map[string]string{"serverPort": "9001", "logLevel": "debug"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("update: %d %s", w.Code, w.Body.String())
 	}
 
-	// 读回
+	// read back
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/settings", nil))
 	json.Unmarshal(w.Body.Bytes(), &resp)
@@ -145,7 +145,7 @@ func TestSettingsGetUpdateAndLegacy(t *testing.T) {
 		t.Errorf("unexpected settings after update: %v", resp.Data)
 	}
 
-	// 非法 body → 400
+	// invalid body → 400
 	req := httptest.NewRequest("PUT", "/settings", strings.NewReader("not-json"))
 	req.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
@@ -154,7 +154,7 @@ func TestSettingsGetUpdateAndLegacy(t *testing.T) {
 		t.Errorf("invalid body: expected 400, got %d", w.Code)
 	}
 
-	// legacy 路由
+	// legacy routes
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/v1/settings", nil))
 	if w.Code != http.StatusOK {
@@ -194,13 +194,13 @@ func TestStatusHandlerBranches(t *testing.T) {
 		return resp.Data
 	}
 
-	// 无 agent → 全零
+	// no agent → all zeros
 	data := getData()
 	if data["totalScripts"].(float64) != 0 || data["totalWindows"].(float64) != 0 {
 		t.Errorf("expected zeros without agent, got %v", data)
 	}
 
-	// get_status 成功返回完整数据
+	// get_status succeeds and returns full data
 	reg.Register("s1", "h1", "10.0.0.1", &handlerMockConn{responses: []map[string]any{{
 		"success": true,
 		"data": map[string]any{
@@ -219,7 +219,7 @@ func TestStatusHandlerBranches(t *testing.T) {
 		t.Errorf("unexpected metrics: %v", data)
 	}
 
-	// get_status 失败 → 回退 list_windows
+	// get_status fails → fall back to list_windows
 	reg2, _ := newRegistry(t)
 	st2 := NewStatusHandler(db, reg2)
 	r2 := gin.New()
@@ -227,7 +227,7 @@ func TestStatusHandlerBranches(t *testing.T) {
 	reg2.Register("s2", "h2", "10.0.0.2", &handlerMockConn{
 		errs: []error{errBoom},
 		responses: []map[string]any{
-			nil, // get_status 失败
+			nil, // get_status failure
 			{"data": map[string]any{"windows": []any{map[string]any{"h": 1}, map[string]any{"h": 2}}}},
 		},
 	})
@@ -268,21 +268,21 @@ func TestWindowHandlerBranches(t *testing.T) {
 	r := gin.New()
 	r.GET("/windows", wh.HandleList)
 
-	// 无 agent（未指定）
+	// no agent (unspecified)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/windows", nil))
 	if w.Code != http.StatusServiceUnavailable {
 		t.Errorf("no agent: expected 503, got %d", w.Code)
 	}
 
-	// 无 agent（指定）
+	// no agent (specified)
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/windows?agentId=a9", nil))
 	if w.Code != http.StatusServiceUnavailable {
 		t.Errorf("missing specified agent: expected 503, got %d", w.Code)
 	}
 
-	// 命令错误 → 502
+	// command error → 502
 	regErr, _ := newRegistry(t)
 	whErr := NewWindowHandler(regErr)
 	rErr := gin.New()
@@ -294,7 +294,7 @@ func TestWindowHandlerBranches(t *testing.T) {
 		t.Errorf("command error: expected 502, got %d", w.Code)
 	}
 
-	// success=false → 200 带错误信息
+	// success=false → 200 with error info
 	regFail, _ := newRegistry(t)
 	whFail := NewWindowHandler(regFail)
 	rFail := gin.New()
@@ -321,7 +321,7 @@ func TestWindowHandlerBranches(t *testing.T) {
 	}
 }
 
-// ---------- Debugger 直连端点 ----------
+// ---------- Debugger direct-attach endpoints ----------
 
 func TestDebuggerDirectAttachEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -348,7 +348,7 @@ func TestDebuggerDirectAttachEndpoints(t *testing.T) {
 		}
 	}
 
-	// POST 版 set_breakpoints
+	// POST version of set_breakpoints
 	w := doJSON(r, "POST", "/debugger/breakpoints", map[string]any{"breakpoints": []any{}})
 	if w.Code != http.StatusNotImplemented {
 		t.Errorf("set breakpoints: expected 501, got %d", w.Code)
@@ -388,7 +388,7 @@ func TestSelectAgentBranches(t *testing.T) {
 	}
 }
 
-// ---------- 纯函数 ----------
+// ---------- pure helpers ----------
 
 func TestAuditPureHelpers(t *testing.T) {
 	// parseRFC3339
@@ -454,7 +454,7 @@ func TestAuditPureHelpers(t *testing.T) {
 		}
 	}
 
-	// WriteAuditLog nil db / 空 kind 不应 panic
+	// WriteAuditLog with nil db / empty kind must not panic
 	WriteAuditLog(nil, "a", "", "t", nil)
 }
 
@@ -515,7 +515,7 @@ func TestRolesPureHelpers(t *testing.T) {
 		t.Error("valid code should pass")
 	}
 
-	// toRoleDTO 空权限 → []
+	// toRoleDTO with empty permissions → []
 	dto := toRoleDTO(models.Role{})
 	if dto.Permissions == nil || len(dto.Permissions) != 0 {
 		t.Errorf("nil permissions should become empty slice, got %v", dto.Permissions)
@@ -533,7 +533,7 @@ func TestMessagesPureHelpers(t *testing.T) {
 		t.Error("all blanks should be empty")
 	}
 
-	// toMessageDTO 零时间 + read 覆盖
+	// toMessageDTO with zero time + read override
 	dto := toMessageDTO(models.Message{Status: "unread"}, true)
 	if dto.Status != "read" || dto.CreatedAt != "" {
 		t.Errorf("unexpected dto: %+v", dto)
@@ -563,7 +563,7 @@ func TestProfilePureHelpers(t *testing.T) {
 		t.Error("no match expected")
 	}
 	if contains(nil, "a") {
-		// nil 切片应返回 false
+		// nil slice should return false
 		t.Error("nil slice should not contain anything")
 	}
 

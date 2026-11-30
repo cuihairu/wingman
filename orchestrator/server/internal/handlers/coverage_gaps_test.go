@@ -14,10 +14,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// ---------- Trigger dispatch 分支 ----------
+// ---------- Trigger dispatch branches ----------
 
-// 直接调用私有 dispatch：param 缺失（agentId 为空）且 registry 无可用 agent →
-// 走 "no available agent" 分支。
+// Call the private dispatch directly: param missing (empty agentId) and no agent
+// available in the registry → takes the "no available agent" branch.
 func TestTriggerDispatchNoAgentParamAndNoAgent(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	reg, _ := newRegistry(t)
@@ -38,7 +38,8 @@ func TestTriggerDispatchNoAgentParamAndNoAgent(t *testing.T) {
 	}
 }
 
-// agent 通道传输错误（SendCommandWithTimeout 返回 err）→ 502 透传错误详情。
+// Transport error on the agent channel (SendCommandWithTimeout returns err) → 502
+// passes the error detail through.
 func TestTriggerDispatchTransportError(t *testing.T) {
 	conn := &handlerMockConn{errs: []error{errors.New("link reset")}}
 	r := setupTriggerRouter(t, conn)
@@ -52,9 +53,10 @@ func TestTriggerDispatchTransportError(t *testing.T) {
 	}
 }
 
-// runtime 拒绝时 error 字段缺失：先回落 message，再回落通用文案。
+// When the runtime rejects and the error field is missing: fall back to message first,
+// then to the generic text.
 func TestTriggerDispatchFailureTextFallbacks(t *testing.T) {
-	// 只有 message → 使用 message
+	// only message → message is used
 	conn := &handlerMockConn{responses: []map[string]any{{
 		"success": false,
 		"message": "meh",
@@ -65,7 +67,7 @@ func TestTriggerDispatchFailureTextFallbacks(t *testing.T) {
 		t.Errorf("message fallback: %d %s", w.Code, w.Body.String())
 	}
 
-	// error/message 均缺失 → 通用文案
+	// both error and message missing → generic text
 	conn2 := &handlerMockConn{responses: []map[string]any{{
 		"success": false,
 	}}}
@@ -76,7 +78,7 @@ func TestTriggerDispatchFailureTextFallbacks(t *testing.T) {
 	}
 }
 
-// create/update/remove 在 dispatch 失败后应直接返回（不再写审计日志）。
+// create/update/remove should return right away after a dispatch failure (no audit log written).
 func TestTriggerMutationsOnDispatchFailure(t *testing.T) {
 	conn := &handlerMockConn{errs: []error{errors.New("down"), errors.New("down")}}
 	r := setupTriggerRouter(t, conn)
@@ -92,7 +94,7 @@ func TestTriggerMutationsOnDispatchFailure(t *testing.T) {
 	}
 }
 
-// update 请求体为非法 JSON → 400。
+// update request body is invalid JSON → 400.
 func TestTriggerUpdateMalformedJSON(t *testing.T) {
 	r := setupTriggerRouter(t, &handlerMockConn{})
 
@@ -105,9 +107,9 @@ func TestTriggerUpdateMalformedJSON(t *testing.T) {
 	}
 }
 
-// ---------- Profile 权限 ----------
+// ---------- Profile permissions ----------
 
-// inactive 用户的权限码解析为 nil → 返回空数组而非 null。
+// An inactive user's permission codes resolve to nil → return an empty array, not null.
 func TestProfilePermissionsInactiveUserEmptyCodes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
@@ -131,7 +133,7 @@ func TestProfilePermissionsInactiveUserEmptyCodes(t *testing.T) {
 
 // ---------- Users ----------
 
-// 角色校验查询失败（db 已关闭）→ 500 failed to validate role。
+// Role validation query fails (db closed) → 500 failed to validate role.
 func TestUserCreateRoleValidationDBError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
@@ -160,10 +162,10 @@ func TestUserCreateRoleValidationDBError(t *testing.T) {
 	}
 }
 
-// ---------- Workflow step status EndTime 快照 ----------
+// ---------- Workflow step status EndTime snapshot ----------
 
-// s1（短 wait）完成后、s2（长 wait）仍在执行时，execution 仍在 running，
-// 查询 s1 应同时命中 StartTime 与 EndTime 快照分支。
+// After s1 (short wait) completes while s2 (long wait) is still running, the execution
+// stays running; querying s1 should hit both the StartTime and EndTime snapshot branches.
 func TestWorkflowStepStatusEndTimeSnapshot(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
@@ -192,7 +194,7 @@ func TestWorkflowStepStatusEndTimeSnapshot(t *testing.T) {
 	readJSON(t, w.Body.Bytes(), &created)
 	id := created.Data.WorkflowID
 
-	// 等 s1 完成（EndTime 非空）而 s2 仍运行（execution 仍在 map 中）
+	// wait for s1 to complete (EndTime non-nil) while s2 still runs (execution still in the map)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		w = doJSON(r, "GET", "/workflows/"+itoa(id)+"/steps/s1", nil)
@@ -207,7 +209,7 @@ func TestWorkflowStepStatusEndTimeSnapshot(t *testing.T) {
 		}
 		readJSON(t, w.Body.Bytes(), &resp)
 		if resp.Data.Status == "completed" && resp.Data.End != nil {
-			return // 命中 EndTime 分支
+			return // EndTime branch hit
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -216,7 +218,8 @@ func TestWorkflowStepStatusEndTimeSnapshot(t *testing.T) {
 
 // ---------- InitAdmin ----------
 
-// 已有用户时 InitAdmin 不应重复创建；bootstrap 密码缺失时只记录日志。
+// With users already present InitAdmin must not create a duplicate; a missing bootstrap
+// password is only logged.
 func TestInitAdminIdempotentAndNoPassword(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
@@ -229,7 +232,7 @@ func TestInitAdminIdempotentAndNoPassword(t *testing.T) {
 	}
 
 	h := NewAuthHandler(db)
-	h.InitAdmin() // 已有用户 → 计数非零，直接跳过
+	h.InitAdmin() // users exist → non-zero count, skipped right away
 
 	var count int64
 	db.Model(&models.User{}).Where("username = ?", "admin").Count(&count)
@@ -237,7 +240,7 @@ func TestInitAdminIdempotentAndNoPassword(t *testing.T) {
 		t.Errorf("admin should not be duplicated, got %d", count)
 	}
 
-	// 空库 + 无 WINGMAN_ADMIN_PASSWORD → 只提示不创建
+	// empty DB + no WINGMAN_ADMIN_PASSWORD → log only, no creation
 	db2 := newDB(t)
 	t.Setenv("WINGMAN_ADMIN_PASSWORD", "")
 	NewAuthHandler(db2).InitAdmin()
@@ -247,15 +250,15 @@ func TestInitAdminIdempotentAndNoPassword(t *testing.T) {
 	}
 }
 
-// ---------- bcrypt 哈希失败分支（密码 > 72 字节） ----------
+// ---------- bcrypt hash failure branch (password > 72 bytes) ----------
 
-// longStrongPassword 满足强度要求但超过 bcrypt 72 字节上限，
-// 触发 HashPassword 错误路径。
+// longStrongPassword satisfies the strength policy but exceeds the bcrypt 72-byte limit,
+// triggering the HashPassword error path.
 func longStrongPassword() string {
 	return "Aa1!" + strings.Repeat("x", 100)
 }
 
-// 空库 + 超长 bootstrap 密码 → HashPassword 失败，仅记录日志不创建 admin。
+// Empty DB + over-long bootstrap password → HashPassword fails; log only, no admin created.
 func TestInitAdminBootstrapHashFailure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
@@ -269,7 +272,8 @@ func TestInitAdminBootstrapHashFailure(t *testing.T) {
 	}
 }
 
-// inactive 的 admin 用户：codes 解析为空数组，仍应注入通配符 *（permissionIDs）。
+// An inactive admin user: codes resolve to an empty array, but the wildcard * should
+// still be injected into permissionIDs.
 func TestProfilePermissionsInactiveAdminWildcard(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
@@ -291,7 +295,7 @@ func TestProfilePermissionsInactiveAdminWildcard(t *testing.T) {
 	}
 }
 
-// 修改密码时新密码超过 bcrypt 上限 → 500 failed to hash password。
+// Password change with a new password over the bcrypt limit → 500 failed to hash password.
 func TestUpdatePasswordHashFailure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
@@ -320,7 +324,7 @@ func TestUpdatePasswordHashFailure(t *testing.T) {
 	}
 }
 
-// 创建用户时密码超过 bcrypt 上限（角色合法）→ 500。
+// User creation with a password over the bcrypt limit (valid role) → 500.
 func TestUserCreateHashFailure(t *testing.T) {
 	r, _, _ := setupHandlerRouter(t)
 
@@ -337,7 +341,7 @@ func TestUserCreateHashFailure(t *testing.T) {
 	}
 }
 
-// 重置密码时新密码超过 bcrypt 上限 → 500。
+// Password reset with a new password over the bcrypt limit → 500.
 func TestUserResetPasswordHashFailure(t *testing.T) {
 	r, db, adminID := setupHandlerRouter(t)
 

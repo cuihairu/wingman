@@ -10,8 +10,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// failTable 注册仅针对指定表的查询失败回调，
-// 用于区分同一 handler 内不同表的查询错误分支。
+// failTable registers a query-failure callback scoped to one table,
+// used to tell apart query error branches of different tables inside the same handler.
 func failTable(db *gorm.DB, table string) {
 	db.Callback().Query().Before("gorm:query").Register("test:fail-"+table, func(tx *gorm.DB) {
 		if tx.Statement.Table == table {
@@ -23,7 +23,7 @@ func failTable(db *gorm.DB, table string) {
 func TestTableScopedQueryFailures(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	// 1) HandleUpdate：用户查询成功，roles 校验查询失败 → 500
+	// 1) HandleUpdate: user query succeeds, roles validation query fails → 500
 	db1 := newDB(t)
 	user := models.User{Username: "tupd", Password: "x", Role: "viewer", Active: true}
 	if err := db1.Create(&user).Error; err != nil {
@@ -38,7 +38,7 @@ func TestTableScopedQueryFailures(t *testing.T) {
 		t.Errorf("update role validation failure: expected 500, got %d %s", w.Code, w.Body.String())
 	}
 
-	// 2) HandleGetPermissions：currentUser 成功，UserPermissionCodes 查 roles 失败 → 空权限兜底
+	// 2) HandleGetPermissions: currentUser succeeds, UserPermissionCodes roles query fails → empty permission fallback
 	db2 := newDB(t)
 	viewer2 := models.User{Username: "permq", Password: "x", Role: "viewer", Active: true}
 	if err := db2.Create(&viewer2).Error; err != nil {
@@ -65,7 +65,7 @@ func TestTableScopedQueryFailures(t *testing.T) {
 		t.Error("viewer should not be admin")
 	}
 
-	// 3) HandleList：messages 查询成功，message_reads 查询失败 → 500
+	// 3) HandleList: messages query succeeds, message_reads query fails → 500
 	db3 := newDB(t)
 	muser := models.User{Username: "reads", Password: "x", Role: "viewer", Active: true}
 	if err := db3.Create(&muser).Error; err != nil {
@@ -83,7 +83,7 @@ func TestTableScopedQueryFailures(t *testing.T) {
 		t.Errorf("load read set failure: expected 500, got %d", w.Code)
 	}
 
-	// 4) rbac.UserPermissionCodes 直接验证错误传播
+	// 4) rbac.UserPermissionCodes directly verifies error propagation
 	db4 := newDB(t)
 	if err := db4.Create(&models.User{Username: "direct", Password: "x", Role: "viewer", Active: true}).Error; err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestTableScopedQueryFailures(t *testing.T) {
 		t.Error("UserPermissionCodes should surface roles query error")
 	}
 
-	// 5) HandleCreateRole：role 写入成功后 permissions 查询失败 → 400
+	// 5) HandleCreateRole: role write succeeds, then permissions query fails → 400
 	db5 := newDB(t)
 	failTable(db5, "permissions")
 	rh5 := NewRoleHandler(db5)

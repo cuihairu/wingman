@@ -13,12 +13,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// 第二轮错误注入：覆盖剩余数据库/文件系统错误分支。
+// Second round of error injection: cover remaining database/filesystem error branches.
 
 func TestLoginDBUpdateFailure(t *testing.T) {
 	t.Setenv("WINGMAN_JWT_SECRET", "0123456789abcdef0123456789abcdef")
 	gin.SetMode(gin.TestMode)
-	// query 不注入（登录查询要成功），update 注入失败
+	// no injection on query (the login query must succeed); inject failure on update
 	db := newDB(t)
 	db.Callback().Update().Before("gorm:update").Register("test:fail-update", func(tx *gorm.DB) {
 		tx.AddError(errBoom)
@@ -35,7 +35,7 @@ func TestLoginDBUpdateFailure(t *testing.T) {
 	r := gin.New()
 	r.POST("/login", ah.HandleLogin)
 	w := doJSON(r, "POST", "/login", map[string]any{"username": "updlogin", "password": "Str0ng!pw"})
-	// last_login 更新失败只记录日志，登录仍应成功
+	// last_login update failure is only logged; login should still succeed
 	if w.Code != http.StatusOK {
 		t.Errorf("login with failing last_login update: expected 200, got %d %s", w.Code, w.Body.String())
 	}
@@ -48,7 +48,7 @@ func TestUsersCreateRoleCheckFailure(t *testing.T) {
 	r := gin.New()
 	r.POST("/users", asAdmin(1), uh.HandleCreate)
 
-	// EnsureRoleExists 查询失败 → 500
+	// EnsureRoleExists query failure → 500
 	w := doJSON(r, "POST", "/users", map[string]any{
 		"username": "rolefail", "password": "Str0ng!pw", "role": "viewer",
 	})
@@ -71,7 +71,8 @@ func TestUsersUpdateRoleCheckFailure(t *testing.T) {
 }
 
 func TestUsersCreateHashFailureSkipped(t *testing.T) {
-	// HashPassword 失败分支不可注入（bcrypt 参数固定），仅验证非法字符路径已覆盖。
+	// The HashPassword failure branch cannot be injected (bcrypt params are fixed);
+	// only verify the invalid-character path is covered.
 	if validUsername("ok_name-1") != true {
 		t.Error("sanity check failed")
 	}
@@ -93,7 +94,7 @@ func TestRolesCreateDBFailure(t *testing.T) {
 func TestRolesDeleteBranches(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	// 内置角色 → 400；被引用 → 409
+	// builtin role → 400; referenced → 409
 	db := newDB(t)
 	if err := db.Exec("INSERT INTO roles (code, name, builtin, created_at, updated_at) VALUES ('viewer','Viewer',1,datetime('now'),datetime('now'))").Error; err != nil {
 		t.Fatal(err)
@@ -107,7 +108,7 @@ func TestRolesDeleteBranches(t *testing.T) {
 		t.Errorf("builtin role: expected 400, got %d", w.Code)
 	}
 
-	// 自定义角色被用户引用 → 409
+	// custom role referenced by a user → 409
 	if err := db.Exec("INSERT INTO roles (code, name, builtin, created_at, updated_at) VALUES ('inuse','In Use',0,datetime('now'),datetime('now'))").Error; err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +120,7 @@ func TestRolesDeleteBranches(t *testing.T) {
 		t.Errorf("role in use: expected 409, got %d", w.Code)
 	}
 
-	// 删除失败 → 500
+	// delete failure → 500
 	failDB := failingDB(t, "delete")
 	if err := failDB.Exec("INSERT INTO roles (code, name, builtin, created_at, updated_at) VALUES ('delfail','Del Fail',0,datetime('now'),datetime('now'))").Error; err != nil {
 		t.Fatal(err)
@@ -135,7 +136,8 @@ func TestRolesDeleteBranches(t *testing.T) {
 
 func TestRolesUpdatePermissionsQueryFailure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	// 先正常建库造角色，再注册 query 失败回调模拟权限查询失败
+	// build the DB and role normally first, then register a query-failure callback to
+	// simulate a permission query failure
 	db := newDB(t)
 	if err := db.Exec("INSERT INTO roles (code, name, builtin, created_at, updated_at) VALUES ('qfail','Q',0,datetime('now'),datetime('now'))").Error; err != nil {
 		t.Fatal(err)
@@ -151,7 +153,7 @@ func TestRolesUpdatePermissionsQueryFailure(t *testing.T) {
 	rh := NewRoleHandler(db)
 	r := gin.New()
 	r.PUT("/roles/:code", asAdmin(1), rh.HandleUpdateRole)
-	// query 注入使 findByCodeParam 的 Preload 查询失败 → 500
+	// query injection makes findByCodeParam's Preload query fail → 500
 	w := doJSON(r, "PUT", "/roles/qfail", map[string]any{"permissions": []string{"scripts:run"}})
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("role load failure: expected 500, got %d %s", w.Code, w.Body.String())
@@ -160,7 +162,7 @@ func TestRolesUpdatePermissionsQueryFailure(t *testing.T) {
 
 func TestMessagesMarkReadCreateFailure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	// 先造数据，再注册 create 失败回调
+	// seed data first, then register a create-failure callback
 	db := newDB(t)
 	user := models.User{Username: "mrk2", Password: "x", Role: "viewer", Active: true}
 	if err := db.Create(&user).Error; err != nil {
@@ -173,13 +175,13 @@ func TestMessagesMarkReadCreateFailure(t *testing.T) {
 	r := gin.New()
 	r.POST("/read/:id", asUser(user), mh.HandleMarkRead)
 
-	// markRead 写入失败 → 500
+	// markRead write failure → 500
 	w := doJSON(r, "POST", "/read/1", nil)
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("mark read create failure: expected 500, got %d", w.Code)
 	}
 
-	// markAll 中 markRead 失败 → 500
+	// markRead failure inside markAll → 500
 	db2 := newDB(t)
 	if err := db2.Create(&models.User{Username: "mrk3", Password: "x", Role: "viewer", Active: true}).Error; err != nil {
 		t.Fatal(err)
@@ -213,8 +215,9 @@ func TestProfilePermissionsQueryFailure(t *testing.T) {
 	dbOK.Callback().Query().Before("gorm:query").Register("test:fail-query", func(tx *gorm.DB) {
 		tx.AddError(errBoom)
 	})
-	// currentUser 也会失败…… handler 先调 currentUser → 401。
-	// 因此该分支（UserPermissionCodes err）经由 401 前置拦截，仍验证响应安全即可。
+	// currentUser also fails... the handler calls currentUser first → 401.
+	// So this branch (UserPermissionCodes err) is intercepted earlier by the 401;
+	// just verify the response stays safe.
 	ph := NewProfileHandler(dbOK)
 	r := gin.New()
 	r.GET("/perms", asUser(user), ph.HandleGetPermissions)
@@ -229,7 +232,7 @@ func TestScriptCreateWriteFileFailure(t *testing.T) {
 	db := newDB(t)
 	reg, _ := newRegistry(t)
 	dir := t.TempDir()
-	// 预先创建同名目录：MkdirAll 成功，WriteFile 失败
+	// pre-create a directory with the same name: MkdirAll succeeds, WriteFile fails
 	if err := os.Mkdir(filepath.Join(dir, "collide.lua"), 0755); err != nil {
 		t.Fatal(err)
 	}

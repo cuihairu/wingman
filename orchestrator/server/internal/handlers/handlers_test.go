@@ -21,7 +21,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// handlerMockConn 满足 agent.AgentConn，可配置返回与计数。
+// handlerMockConn satisfies agent.AgentConn with configurable returns and call counting.
 type handlerMockConn struct {
 	mu        sync.Mutex
 	responses []map[string]any
@@ -31,7 +31,7 @@ type handlerMockConn struct {
 	commands  []handlerMockCommand
 }
 
-// handlerMockCommand 记录一次下发的命令（method + payload），供测试断言透传内容
+// handlerMockCommand records one dispatched command (method + payload) for pass-through assertions
 type handlerMockCommand struct {
 	Method string
 	Data   map[string]any
@@ -76,7 +76,7 @@ func (m *handlerMockConn) callCount() int {
 	return m.calls
 }
 
-// dispatchedCommands 返回已记录的命令快照
+// dispatchedCommands returns a snapshot of the recorded commands
 func (m *handlerMockConn) dispatchedCommands() []handlerMockCommand {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -91,9 +91,11 @@ func newDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	// cache=shared 下多连接并发写会触发 SQLITE_LOCKED（busy_timeout 不覆盖），
-	// 引擎后台 goroutine 与 HTTP 查询并发落库时 UPDATE/SELECT 会静默失败；
-	// 限制单连接让所有操作在同一个 SQLite handle 上串行执行。
+	// Under cache=shared, concurrent writes from multiple connections trigger
+	// SQLITE_LOCKED (not covered by busy_timeout); UPDATE/SELECT silently fail
+	// when the engine's background goroutine and HTTP queries hit the DB
+	// concurrently. Capping at one connection serializes every operation on a
+	// single SQLite handle.
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
 	}
@@ -140,11 +142,11 @@ func TestScriptCreateAndList(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
 	}
-	// 文件应已落盘
+	// File should be on disk
 	if _, err := os.Stat(filepath.Join(dir, "hello.lua")); err != nil {
 		t.Errorf("expected hello.lua created: %v", err)
 	}
-	// 数据库应有记录
+	// Database should have a record
 	var count int64
 	db.Model(&models.Script{}).Count(&count)
 	if count != 1 {
@@ -204,7 +206,7 @@ func TestScriptSaveGetContent(t *testing.T) {
 }
 
 func TestScriptRunRequiresAgent(t *testing.T) {
-	r, _, _ := setupScriptRouter(t) // 无 agent 注册
+	r, _, _ := setupScriptRouter(t) // no agent registered
 	w := doJSON(r, "POST", "/api/scripts/run", map[string]any{"path": "x.lua"})
 	if w.Code != http.StatusBadGateway {
 		t.Errorf("expected 502 no agent, got %d", w.Code)
@@ -215,7 +217,7 @@ func TestScriptRunWithMockAgent(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
 	dir := t.TempDir()
-	// run_script 内联读文件内容下发，预先落盘目标脚本
+	// run_script inlines the file content when dispatching; pre-write the target script
 	if err := os.WriteFile(filepath.Join(dir, "demo.lua"), []byte("print('ok')"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -307,13 +309,13 @@ func TestAgentShutdown(t *testing.T) {
 	if conn.callCount() != 1 {
 		t.Errorf("expected 1 command sent, got %d", conn.callCount())
 	}
-	// 应更新为 offline
+	// Should be updated to offline
 	info, _ := reg.Get("a1")
 	if info.Status != agent.StatusOffline {
 		t.Errorf("expected agent offline after shutdown, got %s", info.Status)
 	}
 
-	// 未连接的 agent → 404
+	// Disconnected agent → 404
 	w = doJSON(r, "POST", "/agents/ghost/shutdown", nil)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("expected 404 for ghost shutdown, got %d", w.Code)
@@ -339,7 +341,7 @@ func TestAgentSetTags(t *testing.T) {
 		t.Errorf("expected 2 tags, got %+v", info.Tags)
 	}
 
-	// 未知 agent → 404
+	// Unknown agent → 404
 	w = doJSON(r, "PUT", "/agents/ghost/tags", map[string]any{"tags": []string{"x"}})
 	if w.Code != http.StatusNotFound {
 		t.Errorf("expected 404, got %d", w.Code)
@@ -361,7 +363,7 @@ func (m *mockHub) BroadcastEvent(eventType string, data interface{}) {
 	m.lastRaw = data
 }
 
-// fieldFromData 从广播 data（gin.H 或 map[string]any）取字段
+// fieldFromData extracts a field from broadcast data (gin.H or map[string]any)
 func fieldFromData(data any, key string) (any, bool) {
 	switch d := data.(type) {
 	case map[string]any:
@@ -402,12 +404,12 @@ func TestScreenshotValidation(t *testing.T) {
 	r := gin.New()
 	r.POST("/screenshot", sh.HandleScreenshot)
 
-	// 缺 image
+	// Missing image
 	w := doJSON(r, "POST", "/screenshot", map[string]any{"width": 100})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("missing image: expected 400, got %d", w.Code)
 	}
-	// 过大
+	// Too large
 	big := make([]byte, maxScreenshotSize+1)
 	for i := range big {
 		big[i] = 'A'
@@ -429,7 +431,7 @@ func TestScreenshotValidation(t *testing.T) {
 func TestAuditListFilters(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
-	// 写入多条审计
+	// Write multiple audit entries
 	WriteAuditLog(db, "alice", "login", "auth.login", map[string]any{"ip": "1.1.1.1"})
 	WriteAuditLog(db, "bob", "script.run", "script.demo", nil)
 	WriteAuditLog(db, "alice", "login_fail", "auth.login", nil)
@@ -438,7 +440,7 @@ func TestAuditListFilters(t *testing.T) {
 	r := gin.New()
 	r.GET("/audit", ah.HandleList)
 
-	// 全量
+	// Full list
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/audit?page=1&size=10", nil))
 	if w.Code != http.StatusOK {
@@ -452,7 +454,7 @@ func TestAuditListFilters(t *testing.T) {
 		t.Errorf("expected total 3, got %d", resp.Total)
 	}
 
-	// 按 actor 过滤
+	// Filter by actor
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/audit?actor=alice", nil))
 	json.Unmarshal(w.Body.Bytes(), &resp)
@@ -460,7 +462,7 @@ func TestAuditListFilters(t *testing.T) {
 		t.Errorf("alice expected 2, got %d", resp.Total)
 	}
 
-	// 按 kinds 过滤
+	// Filter by kinds
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/audit?kinds=login,login_fail", nil))
 	json.Unmarshal(w.Body.Bytes(), &resp)
@@ -555,9 +557,11 @@ func TestFeedbackCreatesMessagesAndMessageActions(t *testing.T) {
 	}
 }
 
-// TestBroadcastMessagePerUserReadState 验证广播消息（recipient='*'）的已读状态
-// 在多用户间相互独立：一个用户标记已读不影响其他用户的未读计数。
-// 回归测试：修复前共享单行 status 字段会导致已读状态污染。
+// TestBroadcastMessagePerUserReadState verifies that read state of broadcast
+// messages (recipient='*') is independent across users: one user marking a
+// message read must not affect other users' unread counts.
+// Regression test: before the fix, a shared single-row status field let read
+// state leak between users.
 func TestBroadcastMessagePerUserReadState(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
@@ -571,7 +575,7 @@ func TestBroadcastMessagePerUserReadState(t *testing.T) {
 		t.Fatalf("create bob: %v", err)
 	}
 
-	// 一条广播消息
+	// One broadcast message
 	broadcast := models.Message{Recipient: "*", Title: "global", Content: "hi", Status: "unread"}
 	if err := db.Create(&broadcast).Error; err != nil {
 		t.Fatalf("create broadcast: %v", err)
@@ -579,7 +583,7 @@ func TestBroadcastMessagePerUserReadState(t *testing.T) {
 
 	mh := NewMessageHandler(db)
 
-	// 为两个用户构造独立 engine 以隔离上下文。
+	// Build an independent engine per user to isolate contexts.
 	rAlice := gin.New()
 	rAlice.GET("/messages/unread-count", asUser(alice), mh.HandleUnreadCount)
 	rAlice.POST("/messages/:id/read", asUser(alice), mh.HandleMarkRead)
@@ -605,17 +609,17 @@ func TestBroadcastMessagePerUserReadState(t *testing.T) {
 		t.Fatalf("bob initial unread = %d, want 1", c)
 	}
 
-	// alice 标记已读
+	// alice marks the message read
 	w := doJSON(rAlice, "POST", "/messages/"+itoa(broadcast.ID)+"/read", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("alice mark read: %d %s", w.Code, w.Body.String())
 	}
 
-	// alice 现在未读为 0
+	// alice now has 0 unread
 	if c := countOf(rAlice); c != 0 {
 		t.Fatalf("alice after read = %d, want 0", c)
 	}
-	// bob 仍然未读为 1（修复前会被污染成 0）
+	// bob still has 1 unread (before the fix this was polluted down to 0)
 	if c := countOf(rBob); c != 1 {
 		t.Fatalf("REGRESSION: bob after alice read = %d, want 1 (broadcast read state polluted)", c)
 	}

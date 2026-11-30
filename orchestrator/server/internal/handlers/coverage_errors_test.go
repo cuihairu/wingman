@@ -29,8 +29,8 @@ func hashForTest(password string) (string, error) {
 	return security.HashPassword(password)
 }
 
-// failingDB 注册指定操作（query/create/update/delete）的失败回调，
-// 用于覆盖 handler 的数据库错误分支。
+// failingDB registers failure callbacks for the given operations (query/create/update/delete),
+// used to cover handler database error branches.
 func failingDB(t *testing.T, ops ...string) *gorm.DB {
 	t.Helper()
 	db := newDB(t)
@@ -50,7 +50,7 @@ func failingDB(t *testing.T, ops ...string) *gorm.DB {
 	return db
 }
 
-// ---------- Agent handler 错误分支 ----------
+// ---------- Agent handler error branches ----------
 
 func TestAgentShutdownCommandError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -65,7 +65,7 @@ func TestAgentShutdownCommandError(t *testing.T) {
 	if w.Code != http.StatusBadGateway {
 		t.Errorf("command error: expected 502, got %d %s", w.Code, w.Body.String())
 	}
-	// 状态不应被置为 offline（命令失败）
+	// status should not be flipped to offline (command failed)
 	if info, ok := reg.Get("a1"); ok && info.Status == agent.StatusOffline {
 		t.Error("agent should stay online on failed shutdown")
 	}
@@ -87,7 +87,7 @@ func TestAgentSetTagsInvalidBody(t *testing.T) {
 	}
 }
 
-// ---------- Audit 时间过滤与查询失败 ----------
+// ---------- Audit time filters and query failure ----------
 
 func TestAuditListTimeFiltersAndQueryError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -127,7 +127,7 @@ func TestAuditListTimeFiltersAndQueryError(t *testing.T) {
 		t.Errorf("invalid paging should fall back, got %d", got)
 	}
 
-	// 查询失败 → 500
+	// query failure → 500
 	failDB := failingDB(t, "query")
 	ahFail := NewAuditHandler(failDB)
 	rFail := gin.New()
@@ -139,7 +139,7 @@ func TestAuditListTimeFiltersAndQueryError(t *testing.T) {
 	}
 }
 
-// ---------- Feedback 校验与创建失败 ----------
+// ---------- Feedback validation and create failure ----------
 
 func TestFeedbackValidationAndFailure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -152,32 +152,32 @@ func TestFeedbackValidationAndFailure(t *testing.T) {
 	r := gin.New()
 	r.POST("/feedback", asUser(user), fh.HandleCreate)
 
-	// 非 JSON body → 400
+	// non-JSON body → 400
 	req := httptestBody("POST", "/feedback", "not-json")
 	w := requestRaw(r, req)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("invalid body: expected 400, got %d", w.Code)
 	}
 
-	// 空 content → 400
+	// blank content → 400
 	w = doJSON(r, "POST", "/feedback", map[string]any{"content": "   "})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("blank content: expected 400, got %d", w.Code)
 	}
 
-	// 缺 content → 400
+	// missing content → 400
 	w = doJSON(r, "POST", "/feedback", map[string]any{"category": "general"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("missing content: expected 400, got %d", w.Code)
 	}
 
-	// 默认值兜底
+	// default value fallback
 	w = doJSON(r, "POST", "/feedback", map[string]any{"content": "hello"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("defaults: %d %s", w.Code, w.Body.String())
 	}
 
-	// 创建失败 → 500
+	// create failure → 500
 	failDB := failingDB(t, "create")
 	fhFail := NewFeedbackHandler(failDB)
 	rFail := gin.New()
@@ -188,7 +188,7 @@ func TestFeedbackValidationAndFailure(t *testing.T) {
 	}
 }
 
-// ---------- Messages 错误与零值分支 ----------
+// ---------- Messages error and zero-value branches ----------
 
 func TestMessagesErrorAndZeroUserBranches(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -202,7 +202,7 @@ func TestMessagesErrorAndZeroUserBranches(t *testing.T) {
 	}
 	mh := NewMessageHandler(db)
 
-	// userID == 0：可见性与 readSet 早退
+	// userID == 0: visibility and readSet early return
 	r0 := gin.New()
 	r0.GET("/messages", asUser(models.User{}), mh.HandleList)
 	w := doJSON(r0, "GET", "/messages", nil)
@@ -210,7 +210,7 @@ func TestMessagesErrorAndZeroUserBranches(t *testing.T) {
 		t.Fatalf("zero-user list: %d", w.Code)
 	}
 
-	// markRead 零值直接返回 nil
+	// markRead returns nil right away on zero values
 	if err := mh.markRead(0, 1); err != nil {
 		t.Errorf("markRead zero user: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestMessagesErrorAndZeroUserBranches(t *testing.T) {
 		t.Errorf("markRead zero message: %v", err)
 	}
 
-	// 查询失败 → 500（列表）
+	// query failure → 500 (list)
 	failDB := failingDB(t, "query")
 	mhFail := NewMessageHandler(failDB)
 	rFail := gin.New()
@@ -235,13 +235,13 @@ func TestMessagesErrorAndZeroUserBranches(t *testing.T) {
 	}
 }
 
-// ---------- Roles 查询失败与空 code ----------
+// ---------- Roles query failure and blank code ----------
 
 func TestRolesErrorBranches(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
 
-	// 查询失败 → 500
+	// query failure → 500
 	failDB := failingDB(t, "query")
 	rhFail := NewRoleHandler(failDB)
 	rFail := gin.New()
@@ -265,12 +265,12 @@ func TestRolesErrorBranches(t *testing.T) {
 	_ = db
 }
 
-// ---------- Users 数据库错误分支 ----------
+// ---------- Users database error branches ----------
 
 func TestUsersDBErrorBranches(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	// 列表查询失败 → 500
+	// list query failure → 500
 	uhList := NewUserHandler(failingDB(t, "query"))
 	r := gin.New()
 	r.GET("/users", asAdmin(1), uhList.HandleList)
@@ -278,7 +278,7 @@ func TestUsersDBErrorBranches(t *testing.T) {
 		t.Errorf("list failure: expected 500, got %d", w.Code)
 	}
 
-	// 单个查询失败（非 NotFound）→ 500
+	// single query failure (not NotFound) → 500
 	uhGet := NewUserHandler(failingDB(t, "query"))
 	r2 := gin.New()
 	r2.GET("/users/:id", asAdmin(1), uhGet.HandleGet)
@@ -286,19 +286,20 @@ func TestUsersDBErrorBranches(t *testing.T) {
 		t.Errorf("get failure: expected 500, got %d", w.Code)
 	}
 
-	// 更新失败 → 500
+	// update failure → 500
 	dbOK := newDB(t)
 	target := models.User{Username: "errupd", Password: "x", Role: "viewer", Active: true}
 	if err := dbOK.Create(&target).Error; err != nil {
 		t.Fatal(err)
 	}
 	failUpd := failingDB(t, "update")
-	// 复制数据到失败库
+	// copy the data into the failing DB
 	if err := failUpd.Create(&target).Error; err != nil {
 		t.Fatal(err)
 	}
-	// failUpd 的 create 回调只注册 update，上面的 create 正常。
-	// 但重新 Create 已带 ID 的记录会冲突，改为在失败库新建用户。
+	// failUpd only registers the update callback, so the create above is fine.
+	// But re-Creating a record that already has an ID would conflict, so create a
+	// fresh user in the failing DB instead.
 	uhUpd := NewUserHandler(failUpd)
 	r3 := gin.New()
 	r3.PUT("/users/:id", asAdmin(1), uhUpd.HandleUpdate)
@@ -307,7 +308,7 @@ func TestUsersDBErrorBranches(t *testing.T) {
 		t.Errorf("update failure: expected 500, got %d", w.Code)
 	}
 
-	// 删除失败 → 500
+	// delete failure → 500
 	failDel := failingDB(t, "delete")
 	del := models.User{Username: "errdel", Password: "x", Role: "viewer", Active: true}
 	if err := failDel.Create(&del).Error; err != nil {
@@ -321,7 +322,7 @@ func TestUsersDBErrorBranches(t *testing.T) {
 		t.Errorf("delete failure: expected 500, got %d", w.Code)
 	}
 
-	// 重置密码更新失败 → 500
+	// reset password update failure → 500
 	failRP := failingDB(t, "update")
 	rp := models.User{Username: "errrp", Password: "x", Role: "viewer", Active: true}
 	if err := failRP.Create(&rp).Error; err != nil {
@@ -336,7 +337,7 @@ func TestUsersDBErrorBranches(t *testing.T) {
 	}
 }
 
-// ---------- Profile 数据库错误分支 ----------
+// ---------- Profile database error branches ----------
 
 func TestProfileDBErrorBranches(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -367,15 +368,16 @@ func TestProfileDBErrorBranches(t *testing.T) {
 	}
 }
 
-// ---------- Script 创建写盘失败 ----------
+// ---------- Script create write-to-disk failure ----------
 
 func TestScriptCreateWriteFailure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
 	reg, _ := newRegistry(t)
-	// 在脚本目录的路径组件上放置一个同名普通文件：MkdirAll 因父组件不是目录
-	// 而失败 → 500。（原用 /proc/wingman-test 假设不可写，Windows 上该路径是
-	// 当前盘相对路径，MkdirAll 实际会成功。）
+	// Place a regular file on a path component of the script dir: MkdirAll fails
+	// because a parent component is not a directory → 500. (Previously used
+	// /proc/wingman-test assuming it is unwritable, but on Windows that path is
+	// drive-relative and MkdirAll actually succeeds.)
 	base := t.TempDir()
 	blocker := filepath.Join(base, "blocker")
 	if err := os.WriteFile(blocker, []byte("x"), 0644); err != nil {
@@ -390,19 +392,19 @@ func TestScriptCreateWriteFailure(t *testing.T) {
 	}
 }
 
-// ---------- Workflow Submit 失败回滚 ----------
+// ---------- Workflow Submit failure rollback ----------
 
 func TestWorkflowCreateSubmitFailureRollback(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
-	reg, hub := newRegistry(t) // 无 agent
+	reg, hub := newRegistry(t) // no agent
 	engine := workflow.NewEngine(db, reg, hub, t.TempDir())
 	wh := NewWorkflowHandler(engine, db)
 
 	r := gin.New()
 	r.POST("/workflows", asAdmin(1), wh.HandleCreate)
 
-	// 非法步骤类型 → validateSteps 失败 → 400 且数据库无残留
+	// invalid step type → validateSteps fails → 400 with no database residue
 	w := doJSON(r, "POST", "/workflows", map[string]any{
 		"name":  "rollback-demo",
 		"steps": []map[string]any{{"id": "s1", "type": "bogus"}},
@@ -431,7 +433,7 @@ func TestWorkflowListQueryFailure(t *testing.T) {
 	}
 }
 
-// ---------- Workflow workers 去重 ----------
+// ---------- Workflow workers dedup ----------
 
 func TestWorkflowGetWorkersDedup(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -458,7 +460,7 @@ func TestWorkflowGetWorkersDedup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// 空 WorkerID 应被跳过
+	// empty WorkerID should be skipped
 	if err := db.Create(&models.StepStatus{WorkflowID: wf.ID, StepID: "s3", Status: "pending"}).Error; err != nil {
 		t.Fatal(err)
 	}

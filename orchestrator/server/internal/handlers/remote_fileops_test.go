@@ -1,8 +1,10 @@
 package handlers
 
-// 文件操作审计上报测试（设计 §15.1 第二版）：票据→会话快照的全链路生命周期
-// （WS 建连入库 / 会话关闭清除）、上报载荷校验、监看/接管的权限矩阵在审计
-// 通道的落点（download 要 view、upload 内联追加 control）、未知票据的降级行。
+// File operation audit report tests (design §15.1 second version): full-chain
+// lifecycle of ticket→session snapshot (stored on WS connect / cleared on
+// session close), report payload validation, where the view/control permission
+// matrix lands on the audit channel (download needs view, upload inlines
+// control), and the fallback row for unknown tickets.
 
 import (
 	"encoding/json"
@@ -22,9 +24,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// asPermissions 注入指定权限码的测试身份（复刻 middleware.PermissionRequired
-// 的 c.Set("permissions", ...) 契约；user_id/username/role 三键齐全才能过
-// middleware.GetCurrentUser 的类型断言，actorName 依赖它）。
+// asPermissions injects a test identity with the given permission codes
+// (replicating middleware.PermissionRequired's c.Set("permissions", ...)
+// contract; all three keys user_id/username/role must be present to pass
+// middleware.GetCurrentUser's type assertions, which actorName relies on).
 func asPermissions(codes ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Set("user_id", uint(7))
@@ -37,8 +40,10 @@ func asPermissions(codes ...string) gin.HandlerFunc {
 	}
 }
 
-// newFileOpsEnv 完整链路环境：mock guacd + 网关 + 票据/WS 路由，返回网关
-// 与 DB 供快照断言。上报路由由各用例按所需权限自行注册（newFileOpsReportRouter）。
+// newFileOpsEnv builds the full-chain environment: mock guacd + gateway +
+// ticket/WS routes, returning the gateway and DB for snapshot assertions.
+// Each case registers its own report route with the permissions it needs
+// (newFileOpsReportRouter).
 func newFileOpsEnv(t *testing.T, guacdAddr string) (*guacMockEnv, *GuacamoleHandler, *gorm.DB) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -67,14 +72,14 @@ func newFileOpsEnv(t *testing.T, guacdAddr string) (*guacMockEnv, *GuacamoleHand
 	return &guacMockEnv{srv: srv, agentID: "guac-agent"}, h, db
 }
 
-// newFileOpsReportRouter 按权限码装配上报路由。
+// newFileOpsReportRouter assembles the report route for the given permission codes.
 func newFileOpsReportRouter(db *gorm.DB, h *GuacamoleHandler, perms []string) *gin.Engine {
 	r := gin.New()
 	r.POST("/api/remote/file-ops", asPermissions(perms...), NewRemoteFileOpsHandler(db, h).HandleReport)
 	return r
 }
 
-// postFileOp 向上报路由发一条载荷，返回响应。
+// postFileOp sends one payload to the report route and returns the response.
 func postFileOp(t *testing.T, r *gin.Engine, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	w := httptest.NewRecorder()
@@ -84,7 +89,7 @@ func postFileOp(t *testing.T, r *gin.Engine, body string) *httptest.ResponseReco
 	return w
 }
 
-// auditFileOpRow 取指定 kind 的审计行（断言恰一行）。
+// auditFileOpRow fetches the audit row of the given kind (asserts exactly one row).
 func auditFileOpRow(t *testing.T, db *gorm.DB, kind string) models.AuditLog {
 	t.Helper()
 	var rows []models.AuditLog
@@ -97,7 +102,7 @@ func auditFileOpRow(t *testing.T, db *gorm.DB, kind string) models.AuditLog {
 	return rows[0]
 }
 
-// auditMeta 解析审计行 meta JSON。
+// auditMeta parses an audit row's meta JSON.
 func auditMeta(t *testing.T, row models.AuditLog) map[string]any {
 	t.Helper()
 	var meta map[string]any
@@ -107,8 +112,9 @@ func auditMeta(t *testing.T, row models.AuditLog) map[string]any {
 	return meta
 }
 
-// fileOpsWaitFor 轮询等待异步会话生命周期事件（入库/清理在读泵 goroutine 里
-// 跑）。10s 上限：共享机器负载高时 goroutine 调度可能显著慢于常规。
+// fileOpsWaitFor polls for asynchronous session lifecycle events (storage/
+// cleanup run in the read-pump goroutine). 10s cap: under heavy shared-machine
+// load, goroutine scheduling can be markedly slower than usual.
 func fileOpsWaitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -121,8 +127,10 @@ func fileOpsWaitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("condition not met in time: %s", what)
 }
 
-// TestFileOpSessionSnapshotLifecycle 全链路：WS 建连后票据可反解出会话快照，
-// 会话关闭后快照清除（上报窗口与会话生命周期一致，不留可复用的归因键）。
+// TestFileOpSessionSnapshotLifecycle full chain: after WS connect the ticket
+// resolves back to a session snapshot; once the session closes the snapshot is
+// cleared (the report window matches the session lifecycle, leaving no
+// reusable attribution key).
 func TestFileOpSessionSnapshotLifecycle(t *testing.T) {
 	m := startMockGuacd(t, guacRealSSHArgs)
 	env, h, _ := newFileOpsEnv(t, m.ln.Addr().String())
@@ -132,8 +140,9 @@ func TestFileOpSessionSnapshotLifecycle(t *testing.T) {
 		t.Fatalf("snapshot must not exist before WS connect (stored only after session established)")
 	}
 
-	// 不能用 dialAndWaitHandshake：它在 defer 里关 WS，而快照的存续窗口依赖
-	// 客户端保持连接——关早了 [Store, Delete] 窗口会从轮询眼下溜走
+	// Cannot use dialAndWaitHandshake: it closes the WS in a defer, while the
+	// snapshot's lifetime depends on the client staying connected — closing
+	// too early lets the [Store, Delete] window slip past the polling
 	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}
 	wsURL := "ws" + strings.TrimPrefix(env.srv.URL, "http") + "/api/remote/guacamole?ticket=" + ticket
 	conn, _, err := dialer.Dial(wsURL, nil)
@@ -149,7 +158,7 @@ func TestFileOpSessionSnapshotLifecycle(t *testing.T) {
 		t.Fatalf("first frame should be tunnel uuid, got %q", string(first))
 	}
 
-	// 快照入库在 desktop.connect 审计之后——轮询等落点，不做即时断言
+	// Snapshot storage happens after the desktop.connect audit — poll for the landing point instead of asserting immediately
 	fileOpsWaitFor(t, "snapshot exists while session open", func() bool {
 		_, ok := h.ResolveFileOpSession(ticket)
 		return ok
@@ -162,7 +171,7 @@ func TestFileOpSessionSnapshotLifecycle(t *testing.T) {
 		t.Errorf("snapshot ReadOnly should follow ticket (absent=false), got true")
 	}
 
-	// 客户端断开 → 读泵退出 → closeSession 删快照
+	// Client disconnect → read pump exits → closeSession deletes the snapshot
 	_ = conn.Close()
 	fileOpsWaitFor(t, "snapshot cleanup after session close", func() bool {
 		_, ok := h.ResolveFileOpSession(ticket)
@@ -170,12 +179,13 @@ func TestFileOpSessionSnapshotLifecycle(t *testing.T) {
 	})
 }
 
-// TestFileOpsReportValidation 载荷校验：坏 JSON、非法 action（含 list 不审计）、
-// 非法 result、空/超长 path、负 sizeBytes、越界 attempts 均 400 且不落审计。
+// TestFileOpsReportValidation payload validation: bad JSON, invalid action
+// (including list, which is not audited), invalid result, empty/oversized
+// path, negative sizeBytes, out-of-range attempts — all 400 and no audit row.
 func TestFileOpsReportValidation(t *testing.T) {
-	_, h, db := newFileOpsEnv(t, "127.0.0.1:1") // guacd 不可达：本组用例不走 WS
+	_, h, db := newFileOpsEnv(t, "127.0.0.1:1") // guacd unreachable: this group never uses WS
 	r := newFileOpsReportRouter(db, h, []string{"desktop:view"})
-	longPath := strings.Repeat("好", 4097)
+	longPath := strings.Repeat("好", 4097) // i18n-keep
 
 	for _, tc := range []struct{ name, body string }{
 		{"broken json", `{`},
@@ -200,8 +210,9 @@ func TestFileOpsReportValidation(t *testing.T) {
 	}
 }
 
-// TestFileOpsDownloadReportHappyPathAudit view 身份上报下载成功：200 + 审计
-// 行，meta 会话/agent/协议取服务端快照而非请求体。
+// TestFileOpsDownloadReportHappyPathAudit: reporting a successful download
+// with a view identity returns 200 plus an audit row; the meta session/agent/
+// protocol come from the server-side snapshot, not the request body.
 func TestFileOpsDownloadReportHappyPathAudit(t *testing.T) {
 	_, h, db := newFileOpsEnv(t, "127.0.0.1:1")
 	h.opSessions.Store("tk-snap", GuacFileOpSession{
@@ -226,9 +237,9 @@ func TestFileOpsDownloadReportHappyPathAudit(t *testing.T) {
 	}
 }
 
-// TestFileOpsUploadReportRequiresControl 权限矩阵在审计通道的落点：
-// upload 上报要 desktop:control（view-only 一律 403 且不落审计），
-// download 上报 view 即可。
+// TestFileOpsUploadReportRequiresControl: where the permission matrix lands
+// on the audit channel — upload reports require desktop:control (view-only
+// identities get 403 and no audit row), download reports suffice with view.
 func TestFileOpsUploadReportRequiresControl(t *testing.T) {
 	_, h, db := newFileOpsEnv(t, "127.0.0.1:1")
 	h.opSessions.Store("tk-snap", GuacFileOpSession{
@@ -257,11 +268,13 @@ func TestFileOpsUploadReportRequiresControl(t *testing.T) {
 	}
 }
 
-// TestFileOpsReportUnknownTicketFallsBackToNoSession 票据反解失败（进程重启/
-// 会话已关）落 no_session 降级行而非拒绝——上报本身仍值得留痕。
+// TestFileOpsReportUnknownTicketFallsBackToNoSession: ticket resolution
+// failure (process restart / session already closed) lands a no_session
+// fallback row rather than a rejection — the report itself is still worth
+// recording.
 func TestFileOpsReportUnknownTicketFallsBackToNoSession(t *testing.T) {
 	_, h, db := newFileOpsEnv(t, "127.0.0.1:1")
-	r := newFileOpsReportRouter(db, h, nil) // 无 permissions 注入：download 不靠 handler 内联校验
+	r := newFileOpsReportRouter(db, h, nil) // no permissions injected: download does not rely on inline handler checks
 
 	w := postFileOp(t, r, `{"ticket":"tk-gone","action":"download","path":"/a.log","result":"fail","error":"sftp gone"}`)
 	if w.Code != http.StatusOK {
@@ -279,7 +292,7 @@ func TestFileOpsReportUnknownTicketFallsBackToNoSession(t *testing.T) {
 	}
 }
 
-// TestFileOpsReportErrorTextTruncated 失败原因超长时截断落库。
+// TestFileOpsReportErrorTextTruncated: oversized failure reasons are truncated before storage.
 func TestFileOpsReportErrorTextTruncated(t *testing.T) {
 	_, h, db := newFileOpsEnv(t, "127.0.0.1:1")
 	r := newFileOpsReportRouter(db, h, []string{"desktop:view"})
@@ -296,7 +309,7 @@ func TestFileOpsReportErrorTextTruncated(t *testing.T) {
 	}
 }
 
-// TestCurrentActorHasPermission 通配与精确码匹配；缺 permissions/类型不符拒绝。
+// TestCurrentActorHasPermission: wildcard and exact code matching; missing permissions or wrong types are rejected.
 func TestCurrentActorHasPermission(t *testing.T) {
 	build := func(perms any) *gin.Context {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())

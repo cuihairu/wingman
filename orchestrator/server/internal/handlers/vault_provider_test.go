@@ -1,9 +1,12 @@
 package handlers
 
-// VaultProvider 切换验收（根 todo.md 验收①：只改配置换实现，不改任何业务
-// 代码，原功能语义由新实现接管）。stub 语义故意与 local 全不同（unlock
-// 永远成功、status 恒解锁、lookup 出固定凭据），同一批 handler/同一调用
-// 方在切换前后行为跟着 provider 走，即为「业务面零改动可切换」的实测留证。
+// VaultProvider switch acceptance (root todo.md acceptance item 1: swapping the
+// implementation is config-only, with no business code changed; the original
+// semantics are taken over by the new implementation). The stub's semantics are
+// deliberately unlike local's (unlock always succeeds, status always unlocked,
+// lookup returns fixed credentials): the same handlers and the same caller
+// follow the active provider across the switch, which is the measured proof
+// that switching works with zero business-layer changes.
 
 import (
 	"net/http"
@@ -15,7 +18,7 @@ import (
 
 const stubName = "test-stub"
 
-// stubProvider 内存假实现（无落库、无加密）。
+// stubProvider in-memory fake implementation (no persistence, no encryption).
 type stubProvider struct{}
 
 func (stubProvider) Name() string { return stubName }
@@ -49,13 +52,13 @@ func TestVaultProviderSwitchByConfig(t *testing.T) {
 	h := NewVaultHandler(db)
 	const uid = uint(109)
 
-	// local 语义基线：未配置时 unlock 409
+	// local semantics baseline: unlock returns 409 while unconfigured
 	if code, _ := vaultDo(t, h, uid, "POST", "/unlock", `{"masterPassword":"whatever1"}`); code != http.StatusConflict {
 		t.Fatalf("local unlock before setup should 409, got %d", code)
 	}
 
-	// 切换 = 换激活（生产里由 WINGMAN_VAULT_PROVIDER 驱动），业务代码零改动：
-	// stub 语义即时接管同一批端点
+	// Switching = re-activating (driven by WINGMAN_VAULT_PROVIDER in production) with zero business-code changes:
+	// the stub semantics immediately take over the same set of endpoints
 	if err := vault.Activate(stubName, vault.Options{}); err != nil {
 		t.Fatalf("activate stub: %v", err)
 	}
@@ -70,19 +73,19 @@ func TestVaultProviderSwitchByConfig(t *testing.T) {
 		t.Fatalf("stub unlock should accept any password, got %d", code)
 	}
 
-	// 适配层职责不随 provider 走：形状校验仍在本层（坏协议 400）、审计照记
+	// Adapter-layer duties do not follow the provider: shape validation stays in this layer (bad protocol 400), auditing still happens
 	if code, _ := vaultDo(t, h, uid, "PUT", "/credentials",
 		`{"agentId":"a1","protocol":"ftp","password":"x"}`); code != http.StatusBadRequest {
 		t.Fatalf("handler-side validation must survive switch, got %d", code)
 	}
 
-	// 票据取用同走激活 provider：同一调用方拿到 stub 凭据
+	// Ticket lookup also goes through the active provider: the same caller receives the stub credentials
 	user, pass, _, err := VaultLookupSaved(uid, "ag1", "ssh", 22)
 	if err != nil || user != "stub-user" || pass != "stub-pass" {
 		t.Fatalf("stub lookup: %q %q %v", user, pass, err)
 	}
 
-	// 切回 local：语义复原（stub 不落库，local 视角回到未配置）
+	// Switch back to local: semantics restored (the stub persists nothing, so from local's view it is unconfigured again)
 	vaultActivate(t, db, nil)
 	if code, resp := vaultDo(t, h, uid, "GET", "/status", ""); code != 200 ||
 		resp["data"].(map[string]any)["configured"] != false {
@@ -94,7 +97,7 @@ func TestVaultProviderSwitchByConfig(t *testing.T) {
 }
 
 func TestVaultProviderNotConfiguredReports500(t *testing.T) {
-	// 未装配 provider（启动装配缺位的兜底语义）：显式报未配置，不悄悄回退
+	// No provider wired (fallback semantics for missing startup wiring): report unconfigured explicitly instead of silently falling back
 	h := &VaultHandler{db: newDB(t), pick: func() vault.Provider { return nil }}
 
 	code, resp := vaultDo(t, h, 110, "GET", "/status", "")

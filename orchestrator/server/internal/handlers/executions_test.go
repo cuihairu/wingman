@@ -17,8 +17,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// execScriptRouter 同时挂 run_script 写入路径与 executions 只读查询，
-// 供执行生命周期（创建 → 终态 → 可查）用例复用。
+// execScriptRouter mounts both the run_script write path and the read-only executions
+// queries, for reuse by execution lifecycle cases (create → terminal state → queryable).
 func execScriptRouter(t *testing.T) (*gin.Engine, *agent.Registry, *gorm.DB, string) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -42,8 +42,8 @@ func writeDemoScript(t *testing.T, dir string) {
 	}
 }
 
-// run_script 成功 → Execution 记录应创建并在终态落库（running → succeeded +
-// finishedAt + Result 摘要），随后列表/详情可查到。
+// run_script success → an Execution record should be created and persisted in a terminal
+// state (running → succeeded + finishedAt + Result summary), then be findable in list/detail.
 func TestRunScriptWritesExecutionLifecycle(t *testing.T) {
 	r, reg, db, dir := execScriptRouter(t)
 	writeDemoScript(t, dir)
@@ -69,9 +69,10 @@ func TestRunScriptWritesExecutionLifecycle(t *testing.T) {
 	if e.AgentID != "a1" || e.ScriptPath != filepath.Join(dir, "demo.lua") || e.TimeoutSec != 30 {
 		t.Errorf("unexpected execution fields: %+v", e)
 	}
-	// finished ≥ started（非严格大于）：mock 响应瞬时完成时两者可能落在
-	// Windows 时钟同一 tick（同族 engine_exec_record_test.go 实测
-	// started==finished 精确相等），断言起点是两个字段都已记录且顺序不倒挂。
+	// finished >= started (not strictly greater): when the mock response completes
+	// instantly both may land on the same Windows clock tick (engine_exec_record_test.go
+	// observed started==finished exactly), so the baseline assertion is that both fields
+	// are recorded and the order is not inverted.
 	if e.StartedAt == nil || e.FinishedAt == nil || e.FinishedAt.Before(*e.StartedAt) {
 		t.Errorf("startedAt/finishedAt not recorded properly: %+v", e)
 	}
@@ -79,7 +80,7 @@ func TestRunScriptWritesExecutionLifecycle(t *testing.T) {
 		t.Errorf("result should embed agent response, got %s", e.Result)
 	}
 
-	// 列表可见（status 过滤命中）
+	// visible in the list (status filter hits)
 	w = doJSON(r, "GET", "/api/executions?status=succeeded", nil)
 	var list struct {
 		Success bool                   `json:"success"`
@@ -104,7 +105,7 @@ func TestRunScriptWritesExecutionLifecycle(t *testing.T) {
 		t.Errorf("result view = %v, want {status: succeeded, ...}", view.Result)
 	}
 
-	// 详情
+	// detail
 	w = doJSON(r, "GET", fmt.Sprintf("/api/executions/%d", view.ID), nil)
 	var detail struct {
 		Success bool                 `json:"success"`
@@ -118,7 +119,7 @@ func TestRunScriptWritesExecutionLifecycle(t *testing.T) {
 	}
 }
 
-// run_script 失败路径（命令错误 / success=false）→ Execution 落 failed + 错误文本。
+// run_script failure paths (command error / success=false) → Execution persisted as failed + error text.
 func TestRunScriptExecutionFailedTerminalStates(t *testing.T) {
 	cases := []struct {
 		name string
@@ -150,7 +151,7 @@ func TestRunScriptExecutionFailedTerminalStates(t *testing.T) {
 			if e.FinishedAt == nil || strings.Contains(e.Result, `"status":"succeeded"`) {
 				t.Errorf("unexpected terminal record: %+v", e)
 			}
-			// 错误文本应进入 Result 摘要
+			// error text should land in the Result summary
 			wantText := "boom"
 			if tc.name == "agent-rejected" {
 				wantText = "agent says no"
@@ -159,7 +160,7 @@ func TestRunScriptExecutionFailedTerminalStates(t *testing.T) {
 				t.Errorf("result should carry error text %q, got %s", wantText, e.Result)
 			}
 
-			// failed 状态过滤可查
+			// failed status filter finds it
 			w = doJSON(r, "GET", "/api/executions?status=failed", nil)
 			if !strings.Contains(w.Body.String(), `"total":1`) {
 				t.Errorf("failed filter should hit the record: %s", w.Body.String())
@@ -168,7 +169,7 @@ func TestRunScriptExecutionFailedTerminalStates(t *testing.T) {
 	}
 }
 
-// Execution 查询：分页/过滤/详情/错误分支。
+// Execution queries: pagination/filters/detail/error branches.
 func TestExecutionsQueryBranchAndFilters(t *testing.T) {
 	r, _, db, _ := execScriptRouter(t)
 	now := time.Now()
@@ -184,12 +185,12 @@ func TestExecutionsQueryBranchAndFilters(t *testing.T) {
 		})
 	}
 
-	// 全量
+	// all rows
 	w := doJSON(r, "GET", "/api/executions", nil)
 	if !strings.Contains(w.Body.String(), `"total":3`) {
 		t.Errorf("all: %s", w.Body.String())
 	}
-	// agentId / status 过滤
+	// agentId / status filters
 	w = doJSON(r, "GET", "/api/executions?agentId=a1", nil)
 	if !strings.Contains(w.Body.String(), `"total":2`) {
 		t.Errorf("agentId filter: %s", w.Body.String())
@@ -198,20 +199,20 @@ func TestExecutionsQueryBranchAndFilters(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"executionId":"exec-2"`) {
 		t.Errorf("status filter: %s", w.Body.String())
 	}
-	// 非法分页参数收敛到默认
+	// invalid paging params clamp to defaults
 	w = doJSON(r, "GET", "/api/executions?page=0&pageSize=1000", nil)
 	if !strings.Contains(w.Body.String(), `"page":1`) || !strings.Contains(w.Body.String(), `"pageSize":20`) {
 		t.Errorf("page clamp: %s", w.Body.String())
 	}
 
-	// 详情错误分支
+	// detail error branches
 	if w = doJSON(r, "GET", "/api/executions/99999", nil); w.Code != http.StatusNotFound {
 		t.Errorf("detail 404: got %d", w.Code)
 	}
 	if w = doJSON(r, "GET", "/api/executions/abc", nil); w.Code != http.StatusBadRequest {
 		t.Errorf("detail 400: got %d", w.Code)
 	}
-	// 未登录 → 401（handler 挂在 AuthRequired 之后，与 routes.go 注册一致）
+	// unauthenticated → 401 (handler mounted after AuthRequired, matching routes.go registration)
 	r2 := gin.New()
 	eh := NewExecutionHandler(db)
 	r2.Use(middleware.AuthRequired())
@@ -221,8 +222,9 @@ func TestExecutionsQueryBranchAndFilters(t *testing.T) {
 	}
 }
 
-// batch run_script 落逐台 Execution（fan-out 后串行落库；offline 未下发不建行，
-// 与单发 selectAgent 失败不建行语义一致）。
+// batch run_script persists an Execution per agent (rows written serially after fan-out;
+// an offline agent is not dispatched and gets no row, matching the single-send
+// selectAgent-failure semantics).
 func TestBatchRunScriptWritesExecutions(t *testing.T) {
 	env := setupBatchEnv(t)
 	name := env.writeScript(t, "batch.lua")
@@ -231,7 +233,7 @@ func TestBatchRunScriptWritesExecutions(t *testing.T) {
 	b2 := env.addAgent("b2")
 	b2.errs = []error{errBoom}
 	env.addAgent("b3")
-	env.registry.Unregister("b3") // 离线：不下发、不建行
+	env.registry.Unregister("b3") // offline: no dispatch, no row
 
 	w := doJSON(env.r, "POST", "/api/agents/batch/run-script",
 		map[string]any{"agentIds": []string{"b1", "b2", "b3"}, "path": name})

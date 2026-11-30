@@ -27,7 +27,7 @@ func newTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	// 单连接串行化，规避 cache=shared 多连接并发的 SQLITE_LOCKED
+	// Serialize on a single connection to avoid SQLITE_LOCKED from concurrent connections under cache=shared
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
 	}
@@ -70,7 +70,7 @@ func TestParseBearerToken(t *testing.T) {
 		want string
 	}{
 		{"Bearer abc", "abc"},
-		{"bearer abc", ""}, // 大小写敏感
+		{"bearer abc", ""}, // case-sensitive
 		{"Basic abc", ""},
 		{"Bearer", ""},
 		{"Bearer a b", "a b"},
@@ -88,11 +88,11 @@ func TestParseBearerToken(t *testing.T) {
 func TestAuthRequiredRejectsMissingOrMalformed(t *testing.T) {
 	t.Setenv("WINGMAN_JWT_SECRET", testSecret)
 
-	// 无 Authorization 头
+	// No Authorization header
 	if w := perform(AuthRequired(), nil); w.Code != http.StatusUnauthorized {
 		t.Errorf("missing header: got %d", w.Code)
 	}
-	// 非 Bearer 格式
+	// Non-Bearer format
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(AuthRequired())
@@ -106,7 +106,7 @@ func TestAuthRequiredRejectsMissingOrMalformed(t *testing.T) {
 			t.Errorf("header %q: got %d, want 401", header, w.Code)
 		}
 	}
-	// 无效 token
+	// Invalid token
 	req := httptest.NewRequest("GET", "/x", nil)
 	req.Header.Set("Authorization", "Bearer garbage")
 	w := httptest.NewRecorder()
@@ -152,7 +152,7 @@ func TestGetCurrentUserDefaultsWhenMissing(t *testing.T) {
 		t.Errorf("expected zero values, got %d %s %s", id, name, role)
 	}
 
-	// 类型不匹配的上下文值也应回退为零值
+	// Context values of the wrong type should also fall back to zero values
 	c.Set("user_id", "not-a-uint")
 	c.Set("username", 42)
 	c.Set("role", 1.5)
@@ -166,7 +166,7 @@ func TestGetCurrentUserDefaultsWhenMissing(t *testing.T) {
 func TestRoleRequired(t *testing.T) {
 	handler := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) }
 
-	// 无 role 上下文 → 403
+	// No role in context -> 403
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(RoleRequired("admin"))
@@ -177,7 +177,7 @@ func TestRoleRequired(t *testing.T) {
 		t.Errorf("no role: got %d, want 403", w.Code)
 	}
 
-	// role 为非字符串 → 403
+	// Non-string role -> 403
 	r2 := gin.New()
 	r2.Use(func(c *gin.Context) { c.Set("role", 123) }, RoleRequired("admin"))
 	r2.GET("/x", handler)
@@ -187,7 +187,7 @@ func TestRoleRequired(t *testing.T) {
 		t.Errorf("non-string role: got %d, want 403", w.Code)
 	}
 
-	// 角色不匹配 → 403
+	// Role mismatch -> 403
 	r3 := gin.New()
 	r3.Use(func(c *gin.Context) { c.Set("role", "viewer") }, RoleRequired("admin"))
 	r3.GET("/x", handler)
@@ -197,7 +197,7 @@ func TestRoleRequired(t *testing.T) {
 		t.Errorf("wrong role: got %d, want 403", w.Code)
 	}
 
-	// 角色匹配 → 200
+	// Role matches -> 200
 	r4 := gin.New()
 	r4.Use(func(c *gin.Context) { c.Set("role", "operator") }, RoleRequired("admin", "operator"))
 	r4.GET("/x", handler)
@@ -240,26 +240,26 @@ func TestPermissionRequiredVariants(t *testing.T) {
 		return w.Code
 	}
 
-	// admin 角色（含大小写与空白）→ 放行
+	// admin role (including case and whitespace variants) -> allowed
 	if code := get(mk(1, "admin")); code != http.StatusOK {
 		t.Errorf("admin: got %d", code)
 	}
 	if code := get(mk(1, "  ADMIN  ")); code != http.StatusOK {
 		t.Errorf("ADMIN (case/space): got %d", code)
 	}
-	// 无 user_id → 403
+	// No user_id -> 403
 	if code := get(mk(0, "viewer")); code != http.StatusForbidden {
 		t.Errorf("no user id: got %d", code)
 	}
-	// operator 有 scripts:run → 200
+	// operator has scripts:run -> 200
 	if code := get(mk(operator.ID, "operator")); code != http.StatusOK {
 		t.Errorf("operator: got %d", code)
 	}
-	// viewer 无 scripts:run → 403
+	// viewer lacks scripts:run -> 403
 	if code := get(mk(viewer.ID, "viewer")); code != http.StatusForbidden {
 		t.Errorf("viewer: got %d", code)
 	}
-	// 未激活用户 → 403
+	// Inactive user -> 403
 	if code := get(mk(inactive.ID, "operator")); code != http.StatusForbidden {
 		t.Errorf("inactive: got %d", code)
 	}
@@ -280,7 +280,7 @@ func TestPermissionRequiredUsesCachedPermissions(t *testing.T) {
 	r.Use(func(c *gin.Context) {
 		c.Set("user_id", uint(99))
 		c.Set("role", "viewer")
-		// 预置请求级缓存：包含通配权限
+		// Pre-seed the request-level cache: it includes the wildcard permission
 		c.Set("permissions", []string{"*"})
 	}, PermissionRequired(db, "anything:weird"))
 	r.GET("/x", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
@@ -323,7 +323,7 @@ func TestResolvePermissionCodesAdminRoleInDB(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest("GET", "/x", nil)
 	c.Set("user_id", admin.ID)
-	c.Set("role", "user") // claims 角色不是 admin，但 DB 角色是 → 通配
+	c.Set("role", "user") // the claims role is not admin, but the DB role is -> wildcard
 
 	codes, err := resolvePermissionCodes(c, db, admin.ID)
 	if err != nil {
@@ -333,7 +333,7 @@ func TestResolvePermissionCodesAdminRoleInDB(t *testing.T) {
 		t.Errorf("expected wildcard, got %v", codes)
 	}
 
-	// 数据库中角色不存在（Role.Code 无匹配）→ 空 codes
+	// Role missing from the DB (no Role.Code match) -> empty codes
 	ghost := models.User{Username: "ghost", Password: "x", Role: "no-such-role", Active: true}
 	db.Create(&ghost)
 	c2, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -389,7 +389,7 @@ func TestPermissionRequiredPluckError(t *testing.T) {
 	if err := db.Create(&viewer).Error; err != nil {
 		t.Fatal(err)
 	}
-	// 删除 permissions 表，使权限码查询失败
+	// Drop the permissions table so the permission-code query fails
 	if err := db.Migrator().DropTable("permissions"); err != nil {
 		t.Fatalf("drop table: %v", err)
 	}
@@ -415,7 +415,7 @@ func TestPermissionRequiredRoleQueryError(t *testing.T) {
 	if err := db.Create(&viewer).Error; err != nil {
 		t.Fatal(err)
 	}
-	// 删除 roles 表，使角色查询失败
+	// Drop the roles table so the role query fails
 	if err := db.Migrator().DropTable("roles"); err != nil {
 		t.Fatalf("drop table: %v", err)
 	}
@@ -440,7 +440,7 @@ func TestPermissionRequiredRoleQueryError(t *testing.T) {
 func TestCORSDefaultsAndEnv(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	// 默认来源
+	// Default origins
 	t.Setenv("WINGMAN_CORS_ORIGINS", "")
 	r := gin.New()
 	r.Use(CORS())
@@ -456,7 +456,7 @@ func TestCORSDefaultsAndEnv(t *testing.T) {
 		t.Errorf("default origin not allowed: %v", w.Header())
 	}
 
-	// 非允许来源 → 无 CORS 头（预检被拒）
+	// Disallowed origin -> no CORS headers (preflight rejected)
 	req = httptest.NewRequest("OPTIONS", "/x", nil)
 	req.Header.Set("Origin", "http://evil.example")
 	req.Header.Set("Access-Control-Request-Method", "GET")
@@ -466,7 +466,7 @@ func TestCORSDefaultsAndEnv(t *testing.T) {
 		t.Errorf("disallowed origin must not get CORS headers: %v", w.Header())
 	}
 
-	// 环境变量来源
+	// Origins from the environment variable
 	t.Setenv("WINGMAN_CORS_ORIGINS", "https://custom.example")
 	r2 := gin.New()
 	r2.Use(CORS())
@@ -507,7 +507,7 @@ func TestRateLimiterCheckBlocksAfterMaxAttempts(t *testing.T) {
 	if rl.Check("c1") {
 		t.Error("still-blocked client should remain blocked")
 	}
-	// 其他 client 不受影响
+	// Other clients are unaffected
 	if !rl.Check("c2") {
 		t.Error("other client should be allowed")
 	}
@@ -517,7 +517,7 @@ func TestRateLimiterWindowReset(t *testing.T) {
 	rl := &RateLimiter{clients: make(map[string]*clientInfo)}
 	rl.Check("c1")
 
-	// 手动把窗口回拨，模拟窗口过期
+	// Manually rewind the window to simulate expiration
 	rl.mu.Lock()
 	rl.clients["c1"].lastReset = time.Now().Add(-windowDuration - time.Second)
 	rl.mu.Unlock()
@@ -544,7 +544,7 @@ func TestRateLimiterRecordSuccess(t *testing.T) {
 	if attempts != 0 {
 		t.Errorf("expected attempts reset to 0, got %d", attempts)
 	}
-	// 未知 client 不应 panic
+	// Unknown client must not panic
 	rl.RecordSuccess("ghost")
 }
 
@@ -555,7 +555,7 @@ func TestRateLimitMiddleware(t *testing.T) {
 	r.Use(RateLimitMiddleware(rl))
 	r.GET("/x", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
 
-	// 消耗完配额
+	// Exhaust the quota
 	for i := 0; i < maxAttempts; i++ {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest("GET", "/x", nil))
@@ -616,12 +616,12 @@ func TestRateLimiterBlockRemaining(t *testing.T) {
 	if rem := rl.BlockRemaining("c1"); rem != 0 {
 		t.Errorf("client within quota should not be blocked, remaining = %v", rem)
 	}
-	rl.Check("c1") // 触发封禁
+	rl.Check("c1") // trigger the block
 	rem := rl.BlockRemaining("c1")
 	if rem <= 0 || rem > blockDuration {
 		t.Errorf("blocked remaining = %v, want in (0, %v]", rem, blockDuration)
 	}
-	// 解封后归零
+	// Back to zero once the block expires
 	rl.mu.Lock()
 	rl.clients["c1"].blockUntil = time.Now().Add(-time.Second)
 	rl.mu.Unlock()
@@ -646,20 +646,20 @@ func TestCleanupRemovesStaleClients(t *testing.T) {
 
 	rl := NewRateLimiter()
 
-	// stale：超过 1 小时未活动且不在封锁期
+	// stale: inactive for over an hour and not in a block window
 	rl.mu.Lock()
 	rl.clients["stale"] = &clientInfo{
 		attempts:   1,
 		lastReset:  time.Now().Add(-2 * time.Hour),
 		blockUntil: time.Now().Add(-time.Hour),
 	}
-	// blocked：未到封锁截止期，不应清理
+	// blocked: block deadline not reached yet, should not be cleaned
 	rl.clients["blocked"] = &clientInfo{
 		attempts:   6,
 		lastReset:  time.Now().Add(-2 * time.Hour),
 		blockUntil: time.Now().Add(time.Hour),
 	}
-	// fresh：最近活动，不应清理
+	// fresh: recently active, should not be cleaned
 	rl.clients["fresh"] = &clientInfo{lastReset: time.Now()}
 	rl.mu.Unlock()
 

@@ -58,7 +58,7 @@ func TestSetMessageNotifierInvokedOnEnqueue(t *testing.T) {
 // CreateTeamNamed: the creator becomes the leader; name/description are readable back via GetTeamInfo.
 func TestCreateTeamNamedSemantics(t *testing.T) {
 	tm := NewTeamManager()
-	team := tm.CreateTeamNamed("夜间小队", "挂机协同", "alice", "") // i18n-keep
+	team := tm.CreateTeamNamed("夜间小队", "挂机协同", "alice", "")                            // i18n-keep
 	if team.Name != "夜间小队" || team.Description != "挂机协同" || team.LeaderID != "alice" { // i18n-keep
 		t.Fatalf("unexpected team: %+v", team)
 	}

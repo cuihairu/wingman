@@ -13,15 +13,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// TestIntegrationAuthAndPermissionFlow 端到端集成测试：
-// 覆盖 unit 测试（asUser）绕过的真实中间件链——
-// JWT 签发 → AuthRequired 校验 → PermissionRequired 鉴权 → handler。
+// TestIntegrationAuthAndPermissionFlow is an end-to-end integration test:
+// it covers the real middleware chain bypassed by unit tests (asUser) —
+// JWT issuance → AuthRequired validation → PermissionRequired authorization → handler.
 func TestIntegrationAuthAndPermissionFlow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("WINGMAN_JWT_SECRET", "0123456789abcdef0123456789abcdef")
 	db := newDB(t)
 
-	// 创建真实用户（bcrypt 哈希密码）
+	// Create a real user (bcrypt-hashed password)
 	adminPw, _ := security.HashPassword("admin123")
 	viewerPw, _ := security.HashPassword("viewer123")
 	admin := models.User{Username: "itadmin", Password: adminPw, Role: "admin", Active: true}
@@ -33,7 +33,7 @@ func TestIntegrationAuthAndPermissionFlow(t *testing.T) {
 		t.Fatalf("create viewer: %v", err)
 	}
 
-	// 装配真实路由（与 main.go 同构的子集）
+	// Assemble real routes (subset isomorphic to main.go)
 	authHandler := NewAuthHandler(db)
 	profileHandler := NewProfileHandler(db)
 	userHandler := NewUserHandler(db)
@@ -80,27 +80,27 @@ func TestIntegrationAuthAndPermissionFlow(t *testing.T) {
 	adminToken := login("itadmin", "admin123")
 	viewerToken := login("itviewer", "viewer123")
 
-	// 1. admin 带 token 访问 profile → 200
+	// 1. admin accesses profile with token → 200
 	if w := get("/api/v1/profile", adminToken); w.Code != http.StatusOK {
 		t.Errorf("admin profile: got %d, want 200 (%s)", w.Code, w.Body.String())
 	}
 
-	// 2. viewer 带 token 访问 profile → 200（任何已认证用户）
+	// 2. viewer accesses profile with token → 200 (any authenticated user)
 	if w := get("/api/v1/profile", viewerToken); w.Code != http.StatusOK {
 		t.Errorf("viewer profile: got %d, want 200", w.Code)
 	}
 
-	// 3. 无 token 访问 profile → 401
+	// 3. profile without token → 401
 	if w := get("/api/v1/profile", ""); w.Code != http.StatusUnauthorized {
 		t.Errorf("no token profile: got %d, want 401", w.Code)
 	}
 
-	// 4. 畸形 token → 401
+	// 4. Malformed token → 401
 	if w := get("/api/v1/profile", "garbage.token.here"); w.Code != http.StatusUnauthorized {
 		t.Errorf("bad token profile: got %d, want 401", w.Code)
 	}
 
-	// 5. 错误格式 Authorization（无 Bearer 前缀）→ 401
+	// 5. Malformed Authorization header (no Bearer prefix) → 401
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest("GET", "/api/v1/profile", nil)
 	req.Header.Set("Authorization", adminToken)
@@ -109,17 +109,17 @@ func TestIntegrationAuthAndPermissionFlow(t *testing.T) {
 		t.Errorf("raw token (no Bearer): got %d, want 401", w.Code)
 	}
 
-	// 6. admin 访问 /admin/users（PermissionRequired admin 旁路）→ 200
+	// 6. admin accesses /admin/users (PermissionRequired admin bypass) → 200
 	if w := get("/api/admin/users", adminToken); w.Code != http.StatusOK {
 		t.Errorf("admin users: got %d, want 200 (%s)", w.Code, w.Body.String())
 	}
 
-	// 7. viewer 访问 /admin/users（无 users:manage 权限）→ 403
+	// 7. viewer accesses /admin/users (no users:manage permission) → 403
 	if w := get("/api/admin/users", viewerToken); w.Code != http.StatusForbidden {
 		t.Errorf("viewer users: got %d, want 403", w.Code)
 	}
 
-	// 8. viewer 的 profile 响应携带正确用户名
+	// 8. viewer's profile response carries the correct username
 	w = get("/api/v1/profile", viewerToken)
 	var prof map[string]any
 	json.Unmarshal(w.Body.Bytes(), &prof)

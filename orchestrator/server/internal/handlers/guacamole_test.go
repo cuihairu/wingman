@@ -31,13 +31,15 @@ func TestGuacEncode(t *testing.T) {
 	}
 }
 
-// ---------- guacParseArgs：真实 guacd args 响应形状 ----------
+// ---------- guacParseArgs: real guacd args response shapes ----------
 
 func TestGuacParseArgs(t *testing.T) {
-	// guacd 1.5.x 对 select rdp 的真实响应形状：首段是协议版本名
-	// （VERSION_x_y_z），connect 必须按位回应——版本段不可跳过，否则
-	// 参数整体少一位，guacd 以 "Client did not return the expected number
-	// of arguments" 拒连（e2e 实测回归护栏）。
+	// Real guacd 1.5.x response shape for select rdp: the first segment is the
+	// protocol version name (VERSION_x_y_z), and connect must respond
+	// positionally — the version segment cannot be skipped, otherwise all
+	// arguments shift down by one and guacd rejects with "Client did not
+	// return the expected number of arguments" (observed in e2e; regression
+	// guard).
 	rdp := "4.args,13.VERSION_1_5_0,8.hostname,4.port,6.domain,8.username,8.password," +
 		"8.security,11.ignore-cert,11.color-depth,5.width,6.height,9.read-only;"
 	got := guacParseArgs(rdp)
@@ -60,11 +62,13 @@ func TestGuacParseArgs(t *testing.T) {
 	}
 }
 
-// ---------- connect 参数按位组装（协议正确性核心） ----------
+// ---------- connect positional assembly (core of protocol correctness) ----------
 
 func TestGuacConnectValuesAlignedToArgs(t *testing.T) {
-	// guacd 的 args 名单含版本段与未提供的参数：版本位回显占位，
-	// 其余缺省位必须为空串，总个数与名单等长
+	// guacd's args list includes the version segment and parameters not being
+	// provided: the version slot is echoed back as placeholder, every other
+	// unset slot must be an empty string, and the total count must match the
+	// list length
 	argNames := guacParseArgs("4.args,13.VERSION_1_5_0,8.hostname,4.port,8.username,8.password,6.domain,11.color-depth,9.read-only,5.width,6.height;")
 	table := guacParamTable("rdp", "10.0.0.5", 3389,
 		map[string]string{"username": "admin", "password": "secret"}, 1920, 1080, true)
@@ -83,7 +87,7 @@ func TestGuacConnectValuesAlignedToArgs(t *testing.T) {
 		t.Fatalf("connect values (%d) must align with args names (%d)", len(values), len(argNames))
 	}
 
-	// 整条指令可见格式：值里不含 "name=" 前缀（cockpit 版缺陷回归护栏）
+	// Visible format of the whole instruction: values carry no "name=" prefix (regression guard for the cockpit-variant defect)
 	line := guacEncode("connect", values...)
 	if strings.Contains(line, "hostname=") || strings.Contains(line, "password=") {
 		t.Errorf("connect values must be bare values, not name=value: %s", line)
@@ -91,7 +95,7 @@ func TestGuacConnectValuesAlignedToArgs(t *testing.T) {
 }
 
 func TestGuacApplyVersionArg(t *testing.T) {
-	// 真实 guacd 1.5.5 ssh 名单（39 段，首段版本）→ connect 39 值
+	// Real guacd 1.5.5 ssh list (39 segments, leading version) → 39 connect values
 	sshArgs := "4.args,13.VERSION_1_5_0,8.hostname,8.host-key,4.port,8.username,8.password," +
 		"9.font-name,9.font-size,11.enable-sftp,19.sftp-root-directory,21.sftp-disable-download," +
 		"19.sftp-disable-upload,11.private-key,10.passphrase,12.color-scheme,7.command," +
@@ -118,7 +122,7 @@ func TestGuacApplyVersionArg(t *testing.T) {
 	if values[1] != "127.0.0.1" || values[3] != "2222" || values[4] != "test" || values[5] != "test" {
 		t.Errorf("positional values wrong: %v", values[:6])
 	}
-	// 空名单/无版本段名单：不 panic、不注入
+	// Empty list / list without version segment: no panic, no injection
 	safe := map[string]string{}
 	guacApplyVersionArg(nil, safe)
 	if len(safe) != 0 {
@@ -135,8 +139,9 @@ func TestGuacParamTablePerProtocol(t *testing.T) {
 	if rdp["security"] != "any" || rdp["ignore-cert"] != "true" || rdp["color-depth"] != "32" {
 		t.Errorf("rdp defaults missing: %v", rdp)
 	}
-	// 音频必须显式禁用：官方 guacd 镜像音频编码器缺失，RDP 音频流会触发
-	// guac_audio_assign_encoder NULL crash（e2e 实测）
+	// Audio must be explicitly disabled: the official guacd image lacks audio
+	// encoders, and an RDP audio stream triggers a guac_audio_assign_encoder
+	// NULL crash (observed in e2e)
 	if rdp["disable-audio"] != "true" {
 		t.Errorf("rdp must disable audio: %v", rdp)
 	}
@@ -156,20 +161,20 @@ func TestGuacParamTablePerProtocol(t *testing.T) {
 	}
 }
 
-// ---------- guacIsInternal（ping 拦截判定） ----------
+// ---------- guacIsInternal (ping interception decision) ----------
 
 func TestGuacIsInternal(t *testing.T) {
 	cases := []struct {
 		frame string
 		want  bool
 	}{
-		{"0.,12.abc123def456;", true}, // 空 opcode（uuid/ping 家族）
-		{"0.5.ping;", true},           // INTERNAL_DATA ping（空 opcode 单元素）
-		{"4.size,3.256;", false},      // 正常指令
-		{"6.select,3.rdp;", false},    // 正常指令
-		{"size,3.256;", false},        // 无长度前缀
-		{".ping;", false},             // 空长度段
-		{"1a.size,3.256;", false},     // 非数字长度
+		{"0.,12.abc123def456;", true}, // empty opcode (uuid/ping family)
+		{"0.5.ping;", true},           // INTERNAL_DATA ping (empty opcode, single element)
+		{"4.size,3.256;", false},      // normal instruction
+		{"6.select,3.rdp;", false},    // normal instruction
+		{"size,3.256;", false},        // no length prefix
+		{".ping;", false},             // empty length segment
+		{"1a.size,3.256;", false},     // non-numeric length
 	}
 	for _, tc := range cases {
 		if got := guacIsInternal([]byte(tc.frame)); got != tc.want {
@@ -178,7 +183,7 @@ func TestGuacIsInternal(t *testing.T) {
 	}
 }
 
-// ---------- 票据双通道提取 ----------
+// ---------- Ticket dual-channel extraction ----------
 
 func TestGuacTicketFromRequest(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/remote/guacamole?ticket=abc123", nil)
@@ -197,7 +202,7 @@ func TestGuacTicketFromRequest(t *testing.T) {
 		t.Errorf("no ticket should be empty, got %q", got)
 	}
 
-	// query 优先于 subprotocol
+	// query takes precedence over subprotocol
 	req4 := httptest.NewRequest(http.MethodGet, "/api/remote/guacamole?ticket=q", nil)
 	req4.Header.Set("Sec-WebSocket-Protocol", "s")
 	if got := guacTicketFromRequest(req4); got != "q" {
@@ -205,7 +210,7 @@ func TestGuacTicketFromRequest(t *testing.T) {
 	}
 }
 
-// ---------- REST 票据 handler 的拒绝路径 ----------
+// ---------- Rejection paths of the REST ticket handler ----------
 
 func newGuacTestHandler(t *testing.T) (*GuacamoleHandler, *gin.Engine) {
 	t.Helper()
@@ -223,7 +228,7 @@ func newGuacTestHandler(t *testing.T) (*GuacamoleHandler, *gin.Engine) {
 func TestHandleTicketCreateValidation(t *testing.T) {
 	_, r := newGuacTestHandler(t)
 
-	// 非法协议
+	// Invalid protocol
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/remote/tickets",
 		strings.NewReader(`{"agentId":"a1","protocol":"telnet"}`))
@@ -236,10 +241,10 @@ func TestHandleTicketCreateValidation(t *testing.T) {
 	}
 }
 
-// ---------- 阶段二：文件传输 / 录制参数（设计 §15/§16） ----------
+// ---------- Phase two: file transfer / recording params (design §15/§16) ----------
 
 func TestGuacApplyFileTransfer(t *testing.T) {
-	// SSH：SFTP 恒开（§15——鉴权仍在 SSH 凭证层）
+	// SSH: SFTP always on (§15 — auth still lives at the SSH credential layer)
 	ssh := map[string]string{}
 	guacApplyFileTransfer("ssh", ssh, "/wingman-drive")
 	if ssh["enable-sftp"] != "true" {
@@ -249,14 +254,14 @@ func TestGuacApplyFileTransfer(t *testing.T) {
 		t.Errorf("ssh must not carry drive params: %v", ssh)
 	}
 
-	// RDP：虚拟盘双参数，drive-path 取配置注入
+	// RDP: virtual drive dual params, drive-path injected from config
 	rdp := map[string]string{}
 	guacApplyFileTransfer("rdp", rdp, "/data/drive")
 	if rdp["enable-drive"] != "true" || rdp["drive-path"] != "/data/drive" {
 		t.Errorf("rdp drive params wrong: %v", rdp)
 	}
 
-	// VNC：RFB 无文件通道，零注入
+	// VNC: RFB has no file channel, zero injection
 	vnc := map[string]string{}
 	guacApplyFileTransfer("vnc", vnc, "/wingman-drive")
 	if len(vnc) != 0 {
@@ -265,18 +270,18 @@ func TestGuacApplyFileTransfer(t *testing.T) {
 }
 
 func TestGuacRecordingName(t *testing.T) {
-	// 常规 agentID 原样保留
+	// Normal agentID kept verbatim
 	if got := guacRecordingName("agent-01", "sess1234"); got != "agent-01-sess1234.mjs" {
 		t.Errorf("plain agent id: got %q", got)
 	}
-	// 路径注入字符全部清洗为下划线（录像名进入共享卷文件系统）
+	// Path injection characters all sanitized to underscores (recording names enter the shared-volume filesystem)
 	if got := guacRecordingName("../../etc", "s"); got != ".._.._etc-s.mjs" {
 		t.Errorf("path chars must be sanitized: got %q", got)
 	}
 	if got := guacRecordingName("a/b\\c:d", "s"); got != "a_b_c_d-s.mjs" {
 		t.Errorf("separators must be sanitized: got %q", got)
 	}
-	// 清洗后无分隔符残留即安全（"___" 是合法文件名，无需兜底）
+	// No separator left after sanitizing is safe ("___" is a legal filename, no extra fallback needed)
 	if got := guacRecordingName("///", "s"); got != "___-s.mjs" {
 		t.Errorf("all-sanitized id must have no separators: got %q", got)
 	}
@@ -294,19 +299,19 @@ func TestGuacApplyRecording(t *testing.T) {
 	if table["create-recording-path"] != "true" {
 		t.Errorf("create-recording-path must be true: %v", table)
 	}
-	// 安全默认：永不录制按键内容（§16——录像出现明文口令是泄漏源）
+	// Safe default: never record keystrokes (§16 — plaintext passwords appearing in recordings are a leak source)
 	if table["recording-include-keys"] != "false" {
 		t.Errorf("recording-include-keys must stay false: %v", table)
 	}
-	// 鼠标轨迹保留（排障关键信息）
+	// Mouse trajectory is kept (key troubleshooting information)
 	if table["recording-exclude-mouse"] != "false" {
 		t.Errorf("recording-exclude-mouse must stay false: %v", table)
 	}
 }
 
 func TestHandleTicketCreateRecordValidation(t *testing.T) {
-	// 未配置录制（recordingPath/recordingDir 双空）：record=true 400，
-	// 且错误信息指引两个环境变量
+	// Recording not configured (both recordingPath/recordingDir empty):
+	// record=true returns 400 and the error message points at the two env vars
 	_, r := newGuacTestHandler(t)
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/remote/tickets",

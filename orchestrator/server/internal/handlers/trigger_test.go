@@ -58,7 +58,7 @@ func TestTriggerListSuccess(t *testing.T) {
 }
 
 func TestTriggerListEmptyNormalizes(t *testing.T) {
-	// runtime 返回空列表或缺失字段 → 统一为空数组而非 null
+	// runtime returns an empty list or a missing field -> normalized to an empty array instead of null
 	conn := &handlerMockConn{responses: []map[string]any{{
 		"success": true,
 		"data":    map[string]any{},
@@ -75,7 +75,7 @@ func TestTriggerListEmptyNormalizes(t *testing.T) {
 }
 
 func TestTriggerListAgentNotConnected(t *testing.T) {
-	r := setupTriggerRouter(t, nil) // 无 agent
+	r := setupTriggerRouter(t, nil) // no agent connected
 
 	w := doJSON(r, "GET", "/agents/ghost/triggers", nil)
 	if w.Code != http.StatusBadGateway {
@@ -132,7 +132,7 @@ func TestTriggerToggleMissingTrigger(t *testing.T) {
 	}}}
 	r := setupTriggerRouter(t, conn)
 
-	// runtime 明确报告 not found → 404（而非笼统 502）
+	// runtime explicitly reports not found -> 404 (instead of a blanket 502)
 	w := doJSON(r, "POST", "/agents/a1/triggers/toggle", map[string]any{"id": "99"})
 	if w.Code != http.StatusNotFound {
 		t.Errorf("expected 404 for missing trigger, got %d", w.Code)
@@ -145,7 +145,7 @@ func TestTriggerToggleMissingTrigger(t *testing.T) {
 func TestTriggerToggleValidation(t *testing.T) {
 	r := setupTriggerRouter(t, &handlerMockConn{})
 
-	// 缺 id → 400
+	// Missing id -> 400
 	w := doJSON(r, "POST", "/agents/a1/triggers/toggle", nil)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("missing id: expected 400, got %d", w.Code)
@@ -179,7 +179,7 @@ func TestTriggerCreateSuccess(t *testing.T) {
 		t.Errorf("unexpected create response: %+v", resp.Data)
 	}
 
-	// 命令应为 trigger.add 且 config 原样透传
+	// The command should be trigger.add with the config passed through as-is
 	cmds := conn.dispatchedCommands()
 	if len(cmds) != 1 || cmds[0].Method != "trigger.add" {
 		t.Fatalf("expected trigger.add command, got %+v", cmds)
@@ -193,12 +193,12 @@ func TestTriggerCreateSuccess(t *testing.T) {
 func TestTriggerCreateValidation(t *testing.T) {
 	r := setupTriggerRouter(t, &handlerMockConn{})
 
-	// 空 body → 400
+	// Empty body -> 400
 	w := doJSON(r, "POST", "/agents/a1/triggers", nil)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("empty body: expected 400, got %d", w.Code)
 	}
-	// 缺 name → 400
+	// Missing name -> 400
 	w = doJSON(r, "POST", "/agents/a1/triggers", map[string]any{"cooldown": 100})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("missing name: expected 400, got %d", w.Code)
@@ -233,13 +233,13 @@ func TestTriggerUpdateSuccess(t *testing.T) {
 }
 
 func TestTriggerUpdateValidationAndNotFound(t *testing.T) {
-	// 非数字 id → 400（避免 runtime std::stoull 抛异常）
+	// Non-numeric id -> 400 (avoids runtime std::stoull throwing)
 	r := setupTriggerRouter(t, &handlerMockConn{})
 	if w := doJSON(r, "PUT", "/agents/a1/triggers/abc", map[string]any{"name": "x"}); w.Code != http.StatusBadRequest {
 		t.Errorf("invalid id: expected 400, got %d", w.Code)
 	}
 
-	// runtime 报 not found → 404
+	// runtime reports not found -> 404
 	conn := &handlerMockConn{responses: []map[string]any{{
 		"success": false,
 		"error":   "Trigger not found",

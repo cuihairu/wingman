@@ -29,13 +29,13 @@ func TestAuditLargeSizeAndLANRegion(t *testing.T) {
 	r := gin.New()
 	r.GET("/audit", ah.HandleList)
 
-	// size > 200 → 截断
+	// size > 200 → capped
 	w := doJSON(r, "GET", "/audit?page=1&size=9999", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("large size: %d", w.Code)
 	}
 
-	// WriteAuditLog 内网 IP → meta 带 ip_region=LAN
+	// WriteAuditLog with a private IP → meta carries ip_region=LAN
 	WriteAuditLog(db, "alice", "login_lan", "auth.login", map[string]any{"ip": "192.168.0.5"})
 	var rows []models.AuditLog
 	if err := db.Where("kind = ?", "login_lan").Find(&rows).Error; err != nil || len(rows) != 1 {
@@ -47,7 +47,7 @@ func TestAuditLargeSizeAndLANRegion(t *testing.T) {
 }
 
 func TestLoginTokenGenerationFailure(t *testing.T) {
-	// 不设置 WINGMAN_JWT_SECRET → GenerateToken 失败 → 500
+	// WINGMAN_JWT_SECRET unset → GenerateToken fails → 500
 	gin.SetMode(gin.TestMode)
 	db := newDB(t)
 	user := models.User{Username: "notoken", Password: hashOrFatal(t, "Str0ng!pw"), Role: "viewer", Active: true}
@@ -92,7 +92,7 @@ func TestScriptCreateNonLuaExtension(t *testing.T) {
 	sh := NewScriptHandler(db, t.TempDir(), reg)
 	r := gin.New()
 	r.POST("/scripts", asAdmin(1), sh.HandleCreate)
-	// name 自带非 .lua 扩展 → Resolve 拒绝 → 400
+	// name carries a non-.lua extension → Resolve rejects → 400
 	w := doJSON(r, "POST", "/scripts", map[string]any{"name": "notes.txt"})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("non-lua extension: expected 400, got %d %s", w.Code, w.Body.String())
@@ -102,7 +102,7 @@ func TestScriptCreateNonLuaExtension(t *testing.T) {
 func TestUsersCreateWithExplicitActiveAndDBFailure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	// 显式 active=false
+	// explicit active=false
 	r, db, _ := setupHandlerRouter(t)
 	w := doJSON(r, "POST", "/api/admin/users", map[string]any{
 		"username": "inactive1", "password": "Str0ng!pw", "active": false,
@@ -123,7 +123,7 @@ func TestUsersCreateWithExplicitActiveAndDBFailure(t *testing.T) {
 		t.Error("active=false should persist")
 	}
 
-	// Create 返回非唯一错误 → 500（query 正常，仅 create 失败）
+	// Create returns a non-unique error → 500 (query fine, only create fails)
 	failDB := newDB(t)
 	if err := rbac.Seed(failDB); err != nil {
 		t.Fatal(err)
@@ -155,7 +155,7 @@ func TestWorkflowStepStatusRunningTimes(t *testing.T) {
 	if err := db.Create(&wf).Error; err != nil {
 		t.Fatal(err)
 	}
-	// 无 StepStatus 行 → 404
+	// no StepStatus row → 404
 	w := doJSON(r, "GET", "/steps/1/s1", nil)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("missing step status: expected 404, got %d", w.Code)

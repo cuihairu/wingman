@@ -12,9 +12,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// 脚本版本管理（146）：内容即版本——创建/保存维护 models.Script.Sha256，
-// run_script 下发 payload 携带 contentSha256，Execution 记录落 scriptSha256，
-// 列表对存量空行懒回填。run_script 的 runtime 侧忽略未知字段，向后兼容。
+// Script version management (146): content is the version — create/save
+// maintain models.Script.Sha256, the run_script dispatch payload carries
+// contentSha256, the Execution record persists scriptSha256, and the list
+// lazily backfills legacy rows with empty values. run_script's runtime side
+// ignores unknown fields, staying backward compatible.
 
 func TestScriptVersionLifecycle(t *testing.T) {
 	env := setupBatchEnv(t)
@@ -27,7 +29,7 @@ func TestScriptVersionLifecycle(t *testing.T) {
 	r.GET("/scripts", asAdmin(1), sh.HandleList)
 	r.POST("/run", asAdmin(1), sh.HandleRun)
 
-	// 创建：行 sha256 = 模板内容指纹
+	// Create: row sha256 = template content fingerprint
 	w := doJSON(r, "POST", "/create", map[string]any{"name": "demo", "description": "ver"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
@@ -44,13 +46,13 @@ func TestScriptVersionLifecycle(t *testing.T) {
 		t.Errorf("create sha256 mismatch: %s vs %s", row.Sha256, scripts.Sha256Of(content))
 	}
 
-	// 列表：sha256 可见
+	// List: sha256 visible
 	w = doJSON(r, "GET", "/scripts", nil)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"sha256":"`+row.Sha256+`"`) {
 		t.Errorf("list should carry sha256, got %d %s", w.Code, w.Body.String())
 	}
 
-	// 保存新内容：版本指纹随内容更新
+	// Save new content: version fingerprint updates with the content
 	newContent := "-- v2\nprint('v2')\n"
 	w = doJSON(r, "POST", "/save", map[string]any{"path": "demo.lua", "content": newContent})
 	if w.Code != http.StatusOK {
@@ -64,7 +66,7 @@ func TestScriptVersionLifecycle(t *testing.T) {
 		t.Errorf("save should update sha256: %s vs %s", row2.Sha256, scripts.Sha256Of([]byte(newContent)))
 	}
 
-	// 运行：payload 携带 contentSha256，执行记录落 scriptSha256
+	// Run: payload carries contentSha256, execution record persists scriptSha256
 	w = doJSON(r, "POST", "/run", map[string]any{"path": "demo.lua", "agentId": "ver-target"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("run: %d %s", w.Code, w.Body.String())
@@ -92,7 +94,7 @@ func TestScriptListBackfillsLegacyRows(t *testing.T) {
 	r := gin.New()
 	r.GET("/scripts", asAdmin(1), sh.HandleList)
 
-	// 存量行：无 sha256 列值（升级前创建）
+	// Legacy row: no sha256 column value (created before the upgrade)
 	content := "-- legacy\n"
 	path := filepath.Join(env.dir, "legacy.lua")
 	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
@@ -115,7 +117,7 @@ func TestScriptListBackfillsLegacyRows(t *testing.T) {
 		t.Error("backfill should persist sha256 on the row")
 	}
 
-	// 文件已删除的行：跳过不动行，不报错
+	// Row whose file was deleted: skipped untouched, no error
 	env.db.Create(&models.Script{Name: "ghost", Path: "ghost.lua"})
 	if w := doJSON(r, "GET", "/scripts", nil); w.Code != http.StatusOK {
 		t.Errorf("list with ghost row should still 200, got %d", w.Code)

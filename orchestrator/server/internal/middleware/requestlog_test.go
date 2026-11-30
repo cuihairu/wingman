@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// 请求日志应按 "[INFO] 时间 | 状态码 | 耗时 | 方法 路径" 格式输出。
+// Request logs must follow the "[INFO] time | status | latency | method path" format.
 func TestRequestLogFormatterOutput(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -48,7 +48,7 @@ func TestRequestLogFormatterOutput(t *testing.T) {
 	}
 }
 
-// 格式化器本身对固定输入应产生确定输出（时间/耗时以外字段精确匹配）。
+// The formatter itself must produce deterministic output for fixed input (every field except time/latency is matched exactly).
 func TestRequestLogFormatterFields(t *testing.T) {
 	out := RequestLogFormatter(gin.LogFormatterParams{
 		StatusCode: 200,

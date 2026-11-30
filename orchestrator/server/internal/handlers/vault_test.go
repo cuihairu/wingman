@@ -1,9 +1,11 @@
 package handlers
 
-// 密钥保险箱 handler 测试：生命周期（setup/unlock/lock/status）、条目管理
-// （元数据列表不含密文、留空保旧值、删除幂等）、导出须显式确认、票据
-// useSaved 注入。解锁会话收敛在 provider 实例内：各用例经 vaultActivate
-// 激活 per-test 本地实现（重激活即全锁），互不污染。
+// Secret vault handler tests: lifecycle (setup/unlock/lock/status), entry
+// management (metadata list carries no ciphertext, blank keeps old values,
+// idempotent delete), export requires explicit confirmation, and ticket
+// useSaved injection. Unlock sessions are contained in the provider instance:
+// each test activates a per-test local implementation via vaultActivate
+// (re-activation locks everything), so tests do not pollute each other.
 
 import (
 	"encoding/json"
@@ -21,7 +23,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// vaultJSONCtx 构造带登录态与 JSON body 的测试上下文。
+// vaultJSONCtx builds a test context carrying a logged-in identity and a JSON body.
 func vaultJSONCtx(t *testing.T, userID uint, method, body string) (*gin.Context, *httptest.ResponseRecorder) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -41,7 +43,7 @@ func vaultJSONCtx(t *testing.T, userID uint, method, body string) (*gin.Context,
 	return c, w
 }
 
-// vaultDo 便捷链：handler 调用 + 状态码断言 + JSON 解码。
+// vaultDo convenience chain: handler invocation + status assertion + JSON decode.
 func vaultDo(t *testing.T, h *VaultHandler, userID uint, method, path, body string) (int, map[string]any) {
 	t.Helper()
 	dispatch := map[string]func(*gin.Context){
@@ -58,9 +60,9 @@ func vaultDo(t *testing.T, h *VaultHandler, userID uint, method, path, body stri
 		t.Fatalf("no handler for %s %s", method, path)
 	}
 	if method == http.MethodGet && path == "/export" {
-		// export 读 query，走带 query 的构造
+		// export reads the query string, so build with a query attached
 		c, w := vaultJSONCtx(t, userID, http.MethodGet, "")
-		c.Request.URL.RawQuery = body // body 复用为 query 串
+		c.Request.URL.RawQuery = body // body is reused as the query string
 		dispatch(c)
 		return vaultDecode(t, w)
 	}
@@ -86,7 +88,7 @@ func vaultDeleteDo(t *testing.T, h *VaultHandler, userID uint, id string) (int, 
 	return vaultDecode(t, w)
 }
 
-// vaultSetup 已配置并解锁的保险箱（setup 即解锁）。
+// vaultSetup creates a configured and unlocked vault (setup implies unlock).
 func vaultSetup(t *testing.T, h *VaultHandler, userID uint, master string) {
 	t.Helper()
 	code, resp := vaultDo(t, h, userID, "POST", "/setup",
@@ -96,8 +98,9 @@ func vaultSetup(t *testing.T, h *VaultHandler, userID uint, master string) {
 	}
 }
 
-// vaultActivate 为单个用例激活 per-test 本地实现（会话态在 provider 实例
-// 内，重激活即全锁）。cfg 为 provider 配置节（如 SESSION_TTL 覆盖）。
+// vaultActivate activates a per-test local implementation for a single test
+// (session state lives inside the provider instance; re-activation locks
+// everything). cfg is the provider config section (e.g. a SESSION_TTL override).
 func vaultActivate(t *testing.T, db *gorm.DB, cfg map[string]string) {
 	t.Helper()
 	if err := vault.Activate(vault.LocalName, vault.Options{DB: db, Config: cfg}); err != nil {
@@ -105,7 +108,7 @@ func vaultActivate(t *testing.T, db *gorm.DB, cfg map[string]string) {
 	}
 }
 
-// ---------- 主口令生命周期 ----------
+// ---------- Master password lifecycle ----------
 
 func TestVaultSetupUnlockLockLifecycle(t *testing.T) {
 	db := newDB(t)
@@ -113,7 +116,7 @@ func TestVaultSetupUnlockLockLifecycle(t *testing.T) {
 	h := NewVaultHandler(db)
 	const uid = uint(101)
 
-	// 未配置：status 报未配置；unlock 409
+	// Unconfigured: status reports unconfigured; unlock returns 409
 	code, resp := vaultDo(t, h, uid, "GET", "/status", "")
 	if code != 200 || resp["data"].(map[string]any)["configured"] != false {
 		t.Fatalf("initial status: %d %v", code, resp)
@@ -122,12 +125,12 @@ func TestVaultSetupUnlockLockLifecycle(t *testing.T) {
 		t.Fatalf("unlock before setup: %d %v", code, resp)
 	}
 
-	// 弱口令拒绝
+	// Weak passwords are rejected
 	if code, _ = vaultDo(t, h, uid, "POST", "/setup", `{"masterPassword":"short"}`); code != http.StatusBadRequest {
 		t.Fatalf("short master should 400, got %d", code)
 	}
 
-	// setup 成功即解锁
+	// A successful setup implies unlocked
 	vaultSetup(t, h, uid, "master-pass-1")
 	code, resp = vaultDo(t, h, uid, "GET", "/status", "")
 	data := resp["data"].(map[string]any)
@@ -138,12 +141,12 @@ func TestVaultSetupUnlockLockLifecycle(t *testing.T) {
 		t.Fatalf("unlockedUntil should be present: %v", data)
 	}
 
-	// 重复 setup 409
+	// A second setup returns 409
 	if code, _ = vaultDo(t, h, uid, "POST", "/setup", `{"masterPassword":"master-pass-2"}`); code != http.StatusConflict {
 		t.Fatalf("second setup should 409, got %d", code)
 	}
 
-	// lock → 锁定；错口令 401；对口令解锁
+	// lock -> locked; wrong password 401; correct password unlocks
 	vaultDo(t, h, uid, "POST", "/lock", "")
 	if code, resp = vaultDo(t, h, uid, "GET", "/status", ""); resp["data"].(map[string]any)["unlocked"] != false {
 		t.Fatalf("locked status: %d %v", code, resp)
@@ -161,33 +164,33 @@ func TestVaultSetupUnlockLockLifecycle(t *testing.T) {
 
 func TestVaultUnlockTTLExpiryAutoLocks(t *testing.T) {
 	db := newDB(t)
-	// 短空闲 TTL：顺带覆盖「配置节 → provider → status」的整条链路
-	// （取整秒口径的配置值，autoLockAfterS 才有非 0 的断言意义）
+	// Short idle TTL: also covers the full config section -> provider -> status chain
+	// (use a whole-second config value so autoLockAfterS is a meaningful non-zero assertion)
 	vaultActivate(t, db, map[string]string{"SESSION_TTL": "2s"})
 	h := NewVaultHandler(db)
 	const uid = uint(102)
 	if code, _ := vaultDo(t, h, uid, "POST", "/setup", `{"masterPassword":"master-pass-1"}`); code != http.StatusOK {
 		t.Fatalf("setup: %d", code)
 	}
-	// 配置节生效（与解锁态无关，无时序依赖）：自动锁定时长反映配置
+	// The config section takes effect (independent of the unlock state, no timing dependency): the auto-lock duration reflects the config
 	code, resp := vaultDo(t, h, uid, "GET", "/status", "")
 	data := resp["data"].(map[string]any)
 	if code != 200 || data["configured"] != true || data["autoLockAfterS"] != float64(2) {
 		t.Fatalf("status should reflect SESSION_TTL: %d %v", code, data)
 	}
-	time.Sleep(2500 * time.Millisecond) // TTL 余量充足；到期判定单调安全
+	time.Sleep(2500 * time.Millisecond) // ample TTL margin; expiry check is monotonic-safe
 	code, resp = vaultDo(t, h, uid, "GET", "/status", "")
 	data = resp["data"].(map[string]any)
 	if code != 200 || data["unlocked"] != false || data["unlockedUntil"] != nil {
 		t.Fatalf("expired session should auto-lock: %d %v", code, data)
 	}
-	// 懒清理已丢会话：取用通道立刻 423（票据注入的数据源同路径）
+	// Lazy cleanup already dropped the session: the lookup path returns 423 immediately (same path as the ticket-injection data source)
 	if _, _, _, err := VaultLookupSaved(uid, "ag1", "ssh", 22); VaultErrStatus(err) != http.StatusLocked {
 		t.Fatalf("lookup after expiry must be locked: %v", err)
 	}
 }
 
-// ---------- 条目管理 ----------
+// ---------- Entry management ----------
 
 func TestVaultUpsertListDeleteFlow(t *testing.T) {
 	db := newDB(t)
@@ -195,35 +198,35 @@ func TestVaultUpsertListDeleteFlow(t *testing.T) {
 	h := NewVaultHandler(db)
 	const uid = uint(103)
 
-	// 未解锁：PUT/DELETE 一律 423
+	// While locked: PUT/DELETE always 423
 	if code, _ := vaultDo(t, h, uid, "PUT", "/credentials",
 		`{"agentId":"ag1","protocol":"ssh","password":"pw"}`); code != http.StatusLocked {
 		t.Fatalf("upsert while locked should 423, got %d", code)
 	}
 	vaultSetup(t, h, uid, "master-pass-1")
 
-	// 新条目必须有秘密字段
+	// A new entry must carry a secret field
 	if code, _ := vaultDo(t, h, uid, "PUT", "/credentials",
 		`{"agentId":"ag1","protocol":"ssh","username":"bob"}`); code != http.StatusBadRequest {
 		t.Fatalf("new entry without secret should 400, got %d", code)
 	}
-	// 协议白名单
+	// Protocol allowlist
 	if code, _ := vaultDo(t, h, uid, "PUT", "/credentials",
 		`{"agentId":"ag1","protocol":"ftp","password":"pw"}`); code != http.StatusBadRequest {
 		t.Fatalf("bad protocol should 400, got %d", code)
 	}
 
 	code, resp := vaultDo(t, h, uid, "PUT", "/credentials",
-		`{"agentId":"ag1","protocol":"ssh","label":"工作机","username":"bob","password":"secret-pw"}`)
+		`{"agentId":"ag1","protocol":"ssh","label":"工作机","username":"bob","password":"secret-pw"}`) // i18n-keep
 	if code != 200 {
 		t.Fatalf("save: %d %v", code, resp)
 	}
 	entry := resp["data"].(map[string]any)
-	if entry["label"] != "工作机" || entry["hasPassword"] != true || entry["port"] != float64(22) {
+	if entry["label"] != "工作机" || entry["hasPassword"] != true || entry["port"] != float64(22) { // i18n-keep
 		t.Fatalf("saved entry meta: %v", entry)
 	}
 
-	// 列表：元数据可见，密文与明文密码都不出现
+	// List: metadata visible, neither ciphertext nor plaintext password appears
 	c, w := vaultJSONCtx(t, uid, http.MethodGet, "")
 	h.HandleList(c)
 	body := w.Body.String()
@@ -241,7 +244,7 @@ func TestVaultUpsertListDeleteFlow(t *testing.T) {
 	}
 	credID := fmt.Sprintf("%.0f", got["id"])
 
-	// 删除须解锁 + 归属校验（他人 ID 404）
+	// Delete requires unlocked state + ownership check (someone else's ID returns 404)
 	if code, _ := vaultDeleteDo(t, h, 999, credID); code != http.StatusLocked {
 		t.Fatalf("delete while locked should 423, got %d", code)
 	}
@@ -265,24 +268,24 @@ func TestVaultUpsertKeepsSecretsWhenOmitted(t *testing.T) {
 	vaultSetup(t, h, uid, "master-pass-1")
 
 	vaultDo(t, h, uid, "PUT", "/credentials",
-		`{"agentId":"ag1","protocol":"rdp","port":3389,"label":"旧标签","username":"bob","password":"secret-pw"}`)
-	// 改标签（秘密字段留空）：元数据更新、密文保留
+		`{"agentId":"ag1","protocol":"rdp","port":3389,"label":"旧标签","username":"bob","password":"secret-pw"}`) // i18n-keep
+	// Relabel (secret fields blank): metadata updates, ciphertext preserved
 	code, resp := vaultDo(t, h, uid, "PUT", "/credentials",
-		`{"agentId":"ag1","protocol":"rdp","port":3389,"label":"新标签","username":"bob"}`)
+		`{"agentId":"ag1","protocol":"rdp","port":3389,"label":"新标签","username":"bob"}`) // i18n-keep
 	if code != 200 {
 		t.Fatalf("relabel: %d %v", code, resp)
 	}
-	if entry := resp["data"].(map[string]any); entry["label"] != "新标签" || entry["hasPassword"] != true {
+	if entry := resp["data"].(map[string]any); entry["label"] != "新标签" || entry["hasPassword"] != true { // i18n-keep
 		t.Fatalf("relabel entry: %v", entry)
 	}
-	// 密文确实还在（经取用通道验证，而非仅看 hasPassword 位）
+	// The ciphertext really survived (verified via the lookup path, not just the hasPassword bit)
 	user, pass, _, err := VaultLookupSaved(uid, "ag1", "rdp", 3389)
 	if err != nil || user != "bob" || pass != "secret-pw" {
 		t.Fatalf("secret must survive relabel: %q %q %v", user, pass, err)
 	}
 }
 
-// ---------- 取用（票据注入的数据源） ----------
+// ---------- Lookup (data source for ticket injection) ----------
 
 func TestVaultLookupSavedPortFallbackAndErrors(t *testing.T) {
 	db := newDB(t)
@@ -290,7 +293,7 @@ func TestVaultLookupSavedPortFallbackAndErrors(t *testing.T) {
 	h := NewVaultHandler(db)
 	const uid = uint(105)
 
-	// 锁定态：errVaultLocked
+	// Locked state: errVaultLocked
 	if _, _, _, err := VaultLookupSaved(uid, "ag1", "ssh", 22); VaultErrStatus(err) != http.StatusLocked {
 		t.Fatalf("locked lookup: %v", err)
 	}
@@ -298,20 +301,20 @@ func TestVaultLookupSavedPortFallbackAndErrors(t *testing.T) {
 	vaultDo(t, h, uid, "PUT", "/credentials",
 		`{"agentId":"ag1","protocol":"ssh","username":"bob","password":"secret-pw"}`)
 
-	// 显式 22 与归一后的默认端口是同一条；非默认端口查不到回退默认条目
+	// Explicit 22 and the normalized default port hit the same entry; a non-default port falls back to the default entry
 	for _, port := range []int{22, 2222} {
 		user, pass, _, err := VaultLookupSaved(uid, "ag1", "ssh", port)
 		if err != nil || user != "bob" || pass != "secret-pw" {
 			t.Fatalf("lookup port %d: %q %q %v", port, user, pass, err)
 		}
 	}
-	// 不同协议无条目
+	// No entry for a different protocol
 	if _, _, _, err := VaultLookupSaved(uid, "ag1", "vnc", 5900); VaultErrStatus(err) != http.StatusNotFound {
 		t.Fatalf("missing entry should 404, got %v", err)
 	}
 }
 
-// ---------- 导出 ----------
+// ---------- Export ----------
 
 func TestVaultExportRequiresConfirmAndNeverPlaintext(t *testing.T) {
 	db := newDB(t)
@@ -323,15 +326,15 @@ func TestVaultExportRequiresConfirmAndNeverPlaintext(t *testing.T) {
 		`{"agentId":"ag1","protocol":"ssh","username":"bob","password":"secret-pw"}`)
 	vaultDo(t, h, uid, "POST", "/lock", "")
 
-	// 缺 confirm：400（隐私默认——导出必须明示）
+	// Missing confirm: 400 (privacy by default - export must be explicit)
 	if code, _ := vaultDo(t, h, uid, "GET", "/export", ""); code != http.StatusBadRequest {
 		t.Fatalf("export without confirm should 400, got %d", code)
 	}
-	// confirm 但未解锁：423
+	// confirm while locked: 423
 	if code, _ := vaultDo(t, h, uid, "GET", "/export", "confirm=true"); code != http.StatusLocked {
 		t.Fatalf("export while locked should 423, got %d", code)
 	}
-	// 解锁 + confirm：密文束，永不含明文
+	// Unlocked + confirm: ciphertext bundle, never plaintext
 	vaultDo(t, h, uid, "POST", "/unlock", `{"masterPassword":"master-pass-1"}`)
 	c, w := vaultJSONCtx(t, uid, http.MethodGet, "")
 	c.Request.URL.RawQuery = "confirm=true"
@@ -363,7 +366,7 @@ func TestVaultExportRequiresConfirmAndNeverPlaintext(t *testing.T) {
 	}
 }
 
-// ---------- 换主口令 ----------
+// ---------- Master password change ----------
 
 func TestVaultChangePasswordKeepsEntries(t *testing.T) {
 	db := newDB(t)
@@ -374,7 +377,7 @@ func TestVaultChangePasswordKeepsEntries(t *testing.T) {
 	vaultDo(t, h, uid, "PUT", "/credentials",
 		`{"agentId":"ag1","protocol":"ssh","username":"bob","password":"secret-pw"}`)
 
-	// 当前口令错误 → 401
+	// Wrong current password -> 401
 	if code, _ := vaultDo(t, h, uid, "POST", "/change-password",
 		`{"currentPassword":"wrong-pass-x","newPassword":"master-pass-2"}`); code != http.StatusUnauthorized {
 		t.Fatalf("wrong current should 401, got %d", code)
@@ -383,7 +386,7 @@ func TestVaultChangePasswordKeepsEntries(t *testing.T) {
 		`{"currentPassword":"master-pass-1","newPassword":"master-pass-2"}`); code != 200 {
 		t.Fatalf("change password: %d", code)
 	}
-	// 换口令后：旧口令解锁失败、新口令成功、已存条目照常解密
+	// After the change: the old password fails to unlock, the new one succeeds, stored entries still decrypt
 	vaultDo(t, h, uid, "POST", "/lock", "")
 	if code, _ := vaultDo(t, h, uid, "POST", "/unlock", `{"masterPassword":"master-pass-1"}`); code != http.StatusUnauthorized {
 		t.Fatalf("old password should 401 after change, got %d", code)
@@ -397,7 +400,7 @@ func TestVaultChangePasswordKeepsEntries(t *testing.T) {
 	}
 }
 
-// ---------- 票据 useSaved 注入（guacamole.go ↔ vault.go 接线） ----------
+// ---------- Ticket useSaved injection (guacamole.go <-> vault.go wiring) ----------
 
 func TestGuacTicketUseSavedInjectsVaultCredential(t *testing.T) {
 	db := newDB(t)
@@ -411,7 +414,7 @@ func TestGuacTicketUseSavedInjectsVaultCredential(t *testing.T) {
 	vh := NewVaultHandler(db)
 	const uid = uint(108)
 
-	// 未存凭据 + useSaved：404
+	// No saved credential + useSaved: 404
 	vaultSetup(t, vh, uid, "master-pass-1")
 	body := `{"agentId":"ag1","protocol":"ssh","readOnly":true,"useSaved":true}`
 	c, w := vaultJSONCtx(t, uid, http.MethodPost, body)
@@ -420,7 +423,7 @@ func TestGuacTicketUseSavedInjectsVaultCredential(t *testing.T) {
 		t.Fatalf("useSaved without entry should 404, got %d %s", w.Code, w.Body.String())
 	}
 
-	// 存一条（agent/协议对应，端口走默认归一）
+	// Save one entry (matching agent/protocol; the port goes through default normalization)
 	vaultDo(t, vh, uid, "PUT", "/credentials",
 		`{"agentId":"ag1","protocol":"ssh","username":"bob","password":"secret-pw"}`)
 
@@ -445,7 +448,7 @@ func TestGuacTicketUseSavedInjectsVaultCredential(t *testing.T) {
 		t.Fatalf("vault injection missing: %v", tk.Params)
 	}
 
-	// 现场显式值优先于已存值（fill-missing 语义）
+	// Explicit request values win over saved ones (fill-missing semantics)
 	c, w = vaultJSONCtx(t, uid, http.MethodPost,
 		`{"agentId":"ag1","protocol":"ssh","readOnly":true,"useSaved":true,"username":"alice"}`)
 	guac.HandleTicketCreate(c)
@@ -463,7 +466,7 @@ func TestGuacTicketUseSavedInjectsVaultCredential(t *testing.T) {
 		t.Fatalf("explicit must win username, saved fills password: %v", tk2.Params)
 	}
 
-	// 审计只记来源枚举，不记凭据
+	// The audit log records only the source enum, never credentials
 	var logs []models.AuditLog
 	db.Where("kind = ?", "desktop.ticket").Find(&logs)
 	if len(logs) == 0 {

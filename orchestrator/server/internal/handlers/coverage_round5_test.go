@@ -1,9 +1,9 @@
 package handlers
 
-// 覆盖率收口第五轮（2026-09-22）：batch/script/tagstore 最后一批未覆盖分支。
-// 缺口清单见 go tool cover -func（收口前：batch.go stop/trigger 校验与失败分支、
-// runBatch 空目标、commandErrorText 四分支、ReadInline 失败 400/500、
-// tagstore nil-db 分支）。
+// Coverage sweep round 5 (2026-09-22): the last uncovered branches in batch/script/tagstore.
+// Gap list from go tool cover -func (before the sweep: batch.go stop/trigger validation and
+// failure branches, runBatch empty targets, commandErrorText's four branches, ReadInline
+// failure 400/500, tagstore nil-db branch).
 
 import (
 	"errors"
@@ -19,7 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// ---------- runBatch / commandErrorText 纯函数 ----------
+// ---------- runBatch / commandErrorText pure helpers ----------
 
 func TestRunBatchEmptyTargets(t *testing.T) {
 	called := false
@@ -58,13 +58,13 @@ func TestCommandErrorTextPriority(t *testing.T) {
 	}
 }
 
-// ---------- HandleBatchRunScript：ReadInline 失败分支 ----------
+// ---------- HandleBatchRunScript: ReadInline failure branch ----------
 
-// Resolve 只做字符串校验不查文件存在性：不存在的 .lua 能过 Resolve，
-// 在 ReadInline 处 ENOENT → 500（区别于 TooLarge 的 400）。
+// Resolve only validates the string and does not check file existence: a missing .lua
+// passes Resolve and hits ENOENT at ReadInline → 500 (distinct from TooLarge's 400).
 func TestBatchRunScriptMissingFile500(t *testing.T) {
 	env := setupBatchEnv(t)
-	env.addAgent("a1") // targets 非空才会走到 ReadInline
+	env.addAgent("a1") // targets must be non-empty to reach ReadInline
 	w := doJSON(env.r, "POST", "/api/agents/batch/run-script", map[string]any{
 		"agentIds": []string{"a1"},
 		"path":     "no-such-script.lua",
@@ -96,7 +96,7 @@ func TestBatchRunScriptOversize400(t *testing.T) {
 	}
 }
 
-// ---------- HandleBatchStopScript：校验与失败分支 ----------
+// ---------- HandleBatchStopScript: validation and failure branches ----------
 
 func TestBatchStopScriptValidationErrors(t *testing.T) {
 	env := setupBatchEnv(t)
@@ -107,7 +107,7 @@ func TestBatchStopScriptValidationErrors(t *testing.T) {
 	}
 
 	w = doJSON(env.r, "POST", "/api/agents/batch/stop-script", map[string]any{
-		"executionId": "exec-1", // executionId 合法、选择器为空 → parseBatchSelector 400
+		"executionId": "exec-1", // executionId valid, selector empty → parseBatchSelector 400
 	})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("empty selector should 400, got %d: %s", w.Code, w.Body.String())
@@ -118,11 +118,11 @@ func TestBatchStopScriptOfflineAndSendError(t *testing.T) {
 	env := setupBatchEnv(t)
 	env.addAgent("s-online")
 	conn := env.addAgent("s-broken")
-	// Register 后显式转 offline（Register 默认 online）
+	// explicitly flip to offline after Register (Register defaults to online)
 	env.registry.Register("s-offline", "s-offline-host", "10.0.0.9", &handlerMockConn{})
 	env.registry.UpdateStatus("s-offline", "offline", nil)
 
-	// broken：第一次调用返回 transport error
+	// broken: first call returns a transport error
 	conn.errs = []error{errors.New("transport dead")}
 
 	w := doJSON(env.r, "POST", "/api/agents/batch/stop-script", map[string]any{
@@ -148,7 +148,7 @@ func TestBatchStopScriptOfflineAndSendError(t *testing.T) {
 	}
 }
 
-// ---------- HandleBatchTrigger：校验与失败分支 ----------
+// ---------- HandleBatchTrigger: validation and failure branches ----------
 
 func TestBatchTriggerValidationErrors(t *testing.T) {
 	env := setupBatchEnv(t)
@@ -159,7 +159,7 @@ func TestBatchTriggerValidationErrors(t *testing.T) {
 	}
 
 	w = doJSON(env.r, "POST", "/api/agents/batch/trigger", map[string]any{
-		"name": "", // 选择器合法但 name 必填
+		"name": "", // selector valid but name is required
 	})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("empty name should 400, got %d: %s", w.Code, w.Body.String())
@@ -210,11 +210,11 @@ func TestBatchTriggerPerAgentFailures(t *testing.T) {
 	}
 }
 
-// ---------- HandleRun：ReadInline 失败 500 分支 ----------
+// ---------- HandleRun: ReadInline failure 500 branch ----------
 
 func TestScriptHandleRunMissingFile500(t *testing.T) {
 	env := setupBatchEnv(t)
-	env.addAgent("run-target") // HandleRun 先选在线 agent 再读文件
+	env.addAgent("run-target") // HandleRun picks an online agent before reading the file
 	sh := NewScriptHandler(env.db, env.dir, env.registry)
 
 	r := gin.New()
@@ -229,7 +229,7 @@ func TestScriptHandleRunMissingFile500(t *testing.T) {
 	}
 }
 
-// ---------- tagstore：nil db 分支 ----------
+// ---------- tagstore: nil db branch ----------
 
 func TestTagStoreNilDB(t *testing.T) {
 	store := agentstore.NewAgentTagStore(nil)

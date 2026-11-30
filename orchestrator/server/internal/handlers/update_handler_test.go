@@ -100,8 +100,9 @@ func stableLatest(t *testing.T, r *gin.Engine) map[string]any {
 	return updateManifest(t, "/api/v1/update/latest", doUpdateGet(r, t, "/api/v1/update/latest"))
 }
 
-// TestUpdatePublishThenLatestDownload 发布 → 公开 latest → 公开下载：
-// sha256/size 由服务端实测，下载响应带 X-Release-Sha256 供客户端校验。
+// TestUpdatePublishThenLatestDownload publish -> fetch latest -> public download:
+// sha256/size are measured server-side and the download response carries
+// X-Release-Sha256 for client-side verification.
 func TestUpdatePublishThenLatestDownload(t *testing.T) {
 	r, _, _, _ := setupUpdateRouter(t)
 
@@ -144,7 +145,7 @@ func TestUpdatePublishThenLatestDownload(t *testing.T) {
 	if m["url"] != pub.URL {
 		t.Fatalf("url mismatch: %v vs %s", m["url"], pub.URL)
 	}
-	// fileName 必须回传上传时的原始名（含扩展名），客户端据此落盘。
+	// fileName must echo the original uploaded name (with extension); the client relies on it to persist the file.
 	if m["fileName"] != "wingman-setup-1.2.3.exe" {
 		t.Fatalf("manifest fileName: %v", m["fileName"])
 	}
@@ -161,8 +162,8 @@ func TestUpdatePublishThenLatestDownload(t *testing.T) {
 	}
 }
 
-// TestUpdatePublishValidation 缺 file / 坏版本号 / 缺 target / 不安全
-// 文件名一律 400。
+// TestUpdatePublishValidation missing file / bad version / missing target /
+// unsafe file name all yield 400.
 func TestUpdatePublishValidation(t *testing.T) {
 	r, _, _, _ := setupUpdateRouter(t)
 
@@ -181,8 +182,9 @@ func TestUpdatePublishValidation(t *testing.T) {
 		{"missing platform", map[string]string{
 			"version": "1.0.0", "channel": "stable", "arch": "amd64",
 		}, "setup.exe"},
-		// mime/multipart 已把 "../evil.exe" 归一成 "evil.exe"，穿越名到不了
-		// 校验；正则面留给首字符非法的名字（multipart 归一不会救它）
+		// mime/multipart already normalizes "../evil.exe" into "evil.exe", so a
+		// traversal name never reaches validation; the regex surface is left for
+		// names with an invalid first character (multipart normalization won't rescue those)
 		{"unsafe file name", base, ".hidden-setup.exe"},
 	}
 	for _, tc := range cases {
@@ -193,9 +195,10 @@ func TestUpdatePublishValidation(t *testing.T) {
 	}
 }
 
-// TestUpdatePublishTraversalNeutralized 穿越文件名 "../evil.exe" 发布：
-// multipart 归一成 basename 后 201 落盘，制品必须落在
-// <dir>/<channel>/<platform>-<arch>/ 内（不得借路径分量逃出 UpdatesDir）。
+// TestUpdatePublishTraversalNeutralized publishing with traversal name "../evil.exe":
+// multipart normalizes it to the basename and stores it with 201; the artifact
+// must land inside <dir>/<channel>/<platform>-<arch>/ (it must not escape
+// UpdatesDir via path components).
 func TestUpdatePublishTraversalNeutralized(t *testing.T) {
 	r, _, _, dir := setupUpdateRouter(t)
 
@@ -206,7 +209,7 @@ func TestUpdatePublishTraversalNeutralized(t *testing.T) {
 		t.Fatalf("publish sanitized name: %d %s", w.Code, w.Body.String())
 	}
 
-	// 递归收集 UpdatesDir 全部文件：唯一制品必须在两层的 target 子目录里
+	// Recursively walk everything in UpdatesDir: the single artifact must sit in a two-level target subdirectory
 	var inside int
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -233,8 +236,8 @@ func TestUpdatePublishTraversalNeutralized(t *testing.T) {
 	}
 }
 
-// TestUpdatePublishDuplicateConflict 同 target+version 二次发布 409
-// （版本不可变：已分发制品的 sha256 必须与 DB 记录一致）。
+// TestUpdatePublishDuplicateConflict republishing the same target+version yields 409
+// (versions are immutable: a distributed artifact's sha256 must match the DB record).
 func TestUpdatePublishDuplicateConflict(t *testing.T) {
 	r, _, _, _ := setupUpdateRouter(t)
 
@@ -250,7 +253,7 @@ func TestUpdatePublishDuplicateConflict(t *testing.T) {
 	}
 }
 
-// TestUpdateLatestEmpty 无发布记录 → 404（客户端据此判定无可更新）。
+// TestUpdateLatestEmpty no release records -> 404 (the client reads this as "nothing to update").
 func TestUpdateLatestEmpty(t *testing.T) {
 	r, _, _, _ := setupUpdateRouter(t)
 	rec := doUpdateGet(r, t, "/api/v1/update/latest")
@@ -259,8 +262,8 @@ func TestUpdateLatestEmpty(t *testing.T) {
 	}
 }
 
-// TestUpdateLatestSemverOrdering 版本比较为语义化比较而非字典序：
-// 1.10.0 > 1.9.0；同三元组正式版 > 预发布（2.0.0 > 2.0.0-beta.1）。
+// TestUpdateLatestSemverOrdering version comparison is semantic, not lexicographic:
+// 1.10.0 > 1.9.0; for the same triple a release beats a prerelease (2.0.0 > 2.0.0-beta.1).
 func TestUpdateLatestSemverOrdering(t *testing.T) {
 	r, _, _, _ := setupUpdateRouter(t)
 
@@ -275,8 +278,8 @@ func TestUpdateLatestSemverOrdering(t *testing.T) {
 	if got := stableLatest(t, r)["version"]; got != "1.10.0" {
 		t.Fatalf("numeric ordering: want 1.10.0 got %v", got)
 	}
-	// 同 channel 内预发布参与排序（beta 通道隔离交给 channel 过滤）：
-	// 2.0.0-beta.1 > 1.10.0，同三元组正式版 2.0.0 > 2.0.0-beta.1
+	// Within a channel prereleases participate in ordering (beta-channel isolation is left to channel filtering):
+	// 2.0.0-beta.1 > 1.10.0; for the same triple the release 2.0.0 > 2.0.0-beta.1
 	pub("2.0.0-beta.1")
 	if got := stableLatest(t, r)["version"]; got != "2.0.0-beta.1" {
 		t.Fatalf("higher prerelease wins: got %v", got)
@@ -287,7 +290,7 @@ func TestUpdateLatestSemverOrdering(t *testing.T) {
 	}
 }
 
-// TestUpdateLatestTargetFilter channel/platform/arch 过滤互不串数据。
+// TestUpdateLatestTargetFilter channel/platform/arch filters never leak data across targets.
 func TestUpdateLatestTargetFilter(t *testing.T) {
 	r, _, _, _ := setupUpdateRouter(t)
 
@@ -308,7 +311,7 @@ func TestUpdateLatestTargetFilter(t *testing.T) {
 	}
 }
 
-// TestUpdateDownloadUnknown 未知 ID → 404。
+// TestUpdateDownloadUnknown unknown ID -> 404.
 func TestUpdateDownloadUnknown(t *testing.T) {
 	r, _, _, _ := setupUpdateRouter(t)
 	rec := doUpdateGet(r, t, "/api/v1/update/download/999")
@@ -317,7 +320,7 @@ func TestUpdateDownloadUnknown(t *testing.T) {
 	}
 }
 
-// TestUpdateListAndAudit 列表返回全部记录；发布落审计（update.publish）。
+// TestUpdateListAndAudit the list returns all records; publishing writes an audit entry (update.publish).
 func TestUpdateListAndAudit(t *testing.T) {
 	r, _, db, _ := setupUpdateRouter(t)
 
@@ -347,8 +350,8 @@ func TestUpdateListAndAudit(t *testing.T) {
 	}
 }
 
-// TestUpdateArtifactMissingOnDisk DB 有记录但制品文件被清 → 下载 404
-// （不暴露 500/panic，客户端按"暂不可更新"处理）。
+// TestUpdateArtifactMissingOnDisk a DB record whose artifact file was wiped -> download 404
+// (no 500/panic exposed; the client treats it as "no update available for now").
 func TestUpdateArtifactMissingOnDisk(t *testing.T) {
 	r, _, _, dir := setupUpdateRouter(t)
 
@@ -361,14 +364,14 @@ func TestUpdateArtifactMissingOnDisk(t *testing.T) {
 		t.Fatalf("baseline download: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// 清空 UpdatesDir 全部制品（模拟磁盘清理）
+	// Wipe every artifact in UpdatesDir (simulates disk cleanup)
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatalf("remove artifacts: %v", err)
 	}
 	if rec := doUpdateGet(r, t, url); rec.Code != http.StatusNotFound {
 		t.Fatalf("missing artifact download: %d %s", rec.Code, rec.Body.String())
 	}
-	// manifest 仍可查询（DB 记录独立于磁盘），客户端拿 url 再试
+	// The manifest is still queryable (DB records are independent of disk); the client retries with the url
 	if rec := doUpdateGet(r, t, "/api/v1/update/latest"); rec.Code != http.StatusOK {
 		t.Fatalf("latest after artifact loss: %d %s", rec.Code, rec.Body.String())
 	}
