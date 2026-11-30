@@ -1,14 +1,14 @@
-// Package assets 提供 Go server 侧的模板图片资产存储。
+// Package assets provides template image asset storage on the Go server side.
 //
-// 资产（模板图片等脚本配套文件）经 Dashboard/HTTP API 上传落盘于
-// <AssetsDir>/<name>，元数据（sha256/大小/时间）落 <AssetsDir>/.meta/<name>.json
-// sidecar；下发走 agent 通道 asset.sync 命令（handlers.AssetHandler，
-// Dispatcher Reuse，见 docs/architecture-decisions.md「Agent Groups &
-// Batch Operations」）。
+// Assets (template images and other script companion files) uploaded via the Dashboard/HTTP API
+// are stored at <AssetsDir>/<name>, with metadata (sha256/size/time) in a
+// <AssetsDir>/.meta/<name>.json sidecar; delivery goes over the agent channel via the asset.sync
+// command (handlers.AssetHandler, Dispatcher Reuse, see docs/architecture-decisions.md
+// "Agent Groups & Batch Operations").
 //
-// 上限与 internal/scripts.MaxInlineScriptSize 同口径（1MB）：帧协议上限
-// 16MB，内联 base64 后仍留足余量；超大资产应走 URL 拉取分发（A4 演进，
-// 当前不启用）。
+// The size limit matches internal/scripts.MaxInlineScriptSize (1MB): the frame protocol limit
+// is 16MB, leaving ample headroom after inline base64; oversized assets should be distributed
+// via URL fetch (A4 evolution, currently disabled).
 package assets
 
 import (
@@ -25,23 +25,23 @@ import (
 	"time"
 )
 
-// MaxAssetSize 单资产内容上限（字节）。
+// MaxAssetSize maximum content size of a single asset (bytes).
 const MaxAssetSize = 1 << 20
 
 var (
-	// ErrAssetTooLarge 资产内容超过 MaxAssetSize。
+	// ErrAssetTooLarge asset content exceeds MaxAssetSize.
 	ErrAssetTooLarge = errors.New("asset too large")
-	// ErrAssetNotFound 资产不存在。
+	// ErrAssetNotFound asset does not exist.
 	ErrAssetNotFound = errors.New("asset not found")
-	// ErrInvalidName 资产名非法（空/路径穿越/控制字符等）。
+	// ErrInvalidName invalid asset name (empty/path traversal/control characters, etc.).
 	ErrInvalidName = errors.New("invalid asset name")
 )
 
-// namePattern 资产名白名单：字母数字与 . _ -（不含路径分隔符，防穿越）。
+// namePattern asset name allowlist: alphanumerics and . _ - (no path separators, to prevent traversal).
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
-// SanitizeName 校验并返回资产名（同时用于上传与下发 payload 校验，
-// 两端规则一致）。非法名返回 ErrInvalidName。
+// SanitizeName validates and returns an asset name (used for both upload and delivery payload
+// validation, with identical rules on both ends). Invalid names return ErrInvalidName.
 func SanitizeName(name string) (string, error) {
 	if !namePattern.MatchString(name) || strings.Contains(name, "..") {
 		return "", fmt.Errorf("%w: %q", ErrInvalidName, name)
@@ -49,7 +49,7 @@ func SanitizeName(name string) (string, error) {
 	return name, nil
 }
 
-// Meta 资产元数据（sidecar JSON 与 API 返回共用）。
+// Meta asset metadata (shared by the sidecar JSON and API responses).
 type Meta struct {
 	Name       string    `json:"name"`
 	Size       int64     `json:"size"`
@@ -57,19 +57,19 @@ type Meta struct {
 	UploadedAt time.Time `json:"uploadedAt"`
 }
 
-// Store 资产存储（目录内元数据 sidecar + 内容文件，无 DB 依赖）。
-// 并发安全（Save/List/Get/Delete 互斥）。
+// Store asset storage (metadata sidecars + content files in a directory, no DB dependency).
+// Concurrency-safe (Save/List/Get/Delete are mutually exclusive).
 type Store struct {
 	mu  sync.Mutex
 	dir string
 }
 
-// NewStore 在 dir 下初始化资产存储（目录惰性创建，Save 时落盘）。
+// NewStore initializes asset storage under dir (directories are created lazily, on Save).
 func NewStore(dir string) *Store {
 	return &Store{dir: dir}
 }
 
-// Dir 返回存储根目录。
+// Dir returns the storage root directory.
 func (s *Store) Dir() string { return s.dir }
 
 func (s *Store) metaDir() string { return filepath.Join(s.dir, ".meta") }
@@ -82,8 +82,8 @@ func (s *Store) metaPath(name string) string {
 	return filepath.Join(s.metaDir(), name+".json")
 }
 
-// Save 写入资产内容（原子：临时文件 + rename），计算 sha256 并落元数据
-// sidecar。同名覆盖（sha256 随内容更新，即隐式版本号）。
+// Save writes asset content (atomically: temp file + rename), computes sha256 and persists the
+// metadata sidecar. Same-name saves overwrite (sha256 changes with content, i.e. an implicit version).
 func (s *Store) Save(name string, content []byte) (Meta, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -137,7 +137,7 @@ func (s *Store) Save(name string, content []byte) (Meta, error) {
 	return meta, nil
 }
 
-// List 返回全部资产元数据（按名称排序；sidecar 缺失/损坏的条目跳过）。
+// List returns metadata for all assets (sorted by name; entries with missing/corrupt sidecars are skipped).
 func (s *Store) List() ([]Meta, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -166,7 +166,7 @@ func (s *Store) List() ([]Meta, error) {
 	return out, nil
 }
 
-// Get 返回资产内容与元数据；不存在返回 ErrAssetNotFound。
+// Get returns asset content and metadata; returns ErrAssetNotFound if absent.
 func (s *Store) Get(name string) ([]byte, Meta, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -187,7 +187,7 @@ func (s *Store) Get(name string) ([]byte, Meta, error) {
 	return content, meta, nil
 }
 
-// Delete 移除资产内容与元数据 sidecar；不存在返回 ErrAssetNotFound。
+// Delete removes asset content and the metadata sidecar; returns ErrAssetNotFound if absent.
 func (s *Store) Delete(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

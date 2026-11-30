@@ -48,15 +48,15 @@ func toMessageDTO(message models.Message, read bool) messageDTO {
 	}
 }
 
-// readExistsSubquery 返回针对当前用户在 message_reads 表的 EXISTS 子查询。
-// 调用方将其嵌入 Where 子句以判定 per-user 已读状态。
+// readExistsSubquery returns an EXISTS subquery against message_reads for the current user.
+// Callers embed it in a Where clause to determine the per-user read state.
 func (h *MessageHandler) readExistsSubquery(userID uint) *gorm.DB {
 	return h.db.Model(&models.MessageRead{}).
 		Select("1").
 		Where("message_id = messages.id AND user_id = ?", userID)
 }
 
-// visibleQuery 返回当前用户可见的消息基础查询（直发本人 + 广播；admin 看全部）。
+// visibleQuery returns the base query for messages visible to the current user (direct to them + broadcasts; admin sees all).
 func (h *MessageHandler) visibleQuery(userID uint, username, role string) *gorm.DB {
 	query := h.db.Model(&models.Message{})
 	if strings.EqualFold(role, "admin") {
@@ -65,14 +65,14 @@ func (h *MessageHandler) visibleQuery(userID uint, username, role string) *gorm.
 	return query.Where("recipient = ? OR recipient = ?", username, "*")
 }
 
-// HandleList 列出站内消息
-// @Summary      列出站内消息（per-user 已读状态）
-// @Description  分页返回当前用户可见的消息（直发本人 + 广播；admin 看全部）
+// HandleList lists in-app messages
+// @Summary      List in-app messages (with per-user read state)
+// @Description  Returns a paginated list of messages visible to the current user (direct to them + broadcasts; admin sees all)
 // @Tags         messages
 // @Produce      json
 // @Security     BearerAuth
-// @Param        page       query  int     false  "页码"                  default(1)
-// @Param        pageSize   query  int     false  "每页条数（最大 100）"   default(20)
+// @Param        page       query  int     false  "Page number"             default(1)
+// @Param        pageSize   query  int     false  "Items per page (max 100)" default(20)
 // @Param        status     query  string  false  "read|unread|all"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      401  {object}  ErrorResponse
@@ -88,7 +88,7 @@ func (h *MessageHandler) HandleList(c *gin.Context) {
 
 	query := h.visibleQuery(userID, username, role).Order("created_at desc")
 
-	// 按 per-user 已读状态过滤（覆盖广播消息共享单行的场景）。
+	// Filter by per-user read state (covers broadcast messages sharing a single row).
 	if status := strings.TrimSpace(c.Query("status")); status != "" && !strings.EqualFold(status, "all") {
 		readExists := h.readExistsSubquery(userID)
 		if strings.EqualFold(status, "read") {
@@ -121,9 +121,9 @@ func (h *MessageHandler) HandleList(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items, "total": total})
 }
 
-// HandleUnreadCount 未读消息数
-// @Summary      未读消息数（per-user）
-// @Description  返回当前用户可见且未读的消息条数
+// HandleUnreadCount returns the unread message count
+// @Summary      Unread message count (per-user)
+// @Description  Returns the number of visible messages the current user has not read
 // @Tags         messages
 // @Produce      json
 // @Security     BearerAuth
@@ -139,13 +139,13 @@ func (h *MessageHandler) HandleUnreadCount(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"count": count})
 }
 
-// HandleMarkRead 标记单条消息已读
-// @Summary      标记消息已读
-// @Description  为当前用户幂等写入 message_reads 记录（广播消息按用户隔离）
+// HandleMarkRead marks a single message as read
+// @Summary      Mark a message as read
+// @Description  Idempotently writes a message_reads record for the current user (broadcast messages are isolated per user)
 // @Tags         messages
 // @Produce      json
 // @Security     BearerAuth
-// @Param        id  path  int  true  "消息 ID"
+// @Param        id  path  int  true  "message ID"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -166,9 +166,9 @@ func (h *MessageHandler) HandleMarkRead(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-// HandleMarkAllRead 标记全部可见消息已读
-// @Summary      全部标记已读
-// @Description  将当前用户所有可见的未读消息写入已读记录
+// HandleMarkAllRead marks all visible messages as read
+// @Summary      Mark all as read
+// @Description  Writes read records for every visible unread message of the current user
 // @Tags         messages
 // @Produce      json
 // @Security     BearerAuth
@@ -179,7 +179,7 @@ func (h *MessageHandler) HandleMarkRead(c *gin.Context) {
 func (h *MessageHandler) HandleMarkAllRead(c *gin.Context) {
 	userID, username, role := middleware.GetCurrentUser(c)
 
-	// 找出当前用户所有未读（可见且无 message_reads 记录）的消息 ID。
+	// Collect the IDs of all unread messages for the current user (visible with no message_reads record).
 	var ids []uint
 	if err := h.visibleQuery(userID, username, role).
 		Where("NOT EXISTS (?)", h.readExistsSubquery(userID)).
@@ -197,8 +197,8 @@ func (h *MessageHandler) HandleMarkAllRead(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-// markRead 幂等地为 (userID, messageID) 写入一条 MessageRead 记录。
-// 不再更新 Message.Status，避免广播消息单行被多用户共享时的已读状态污染。
+// markRead idempotently writes a MessageRead record for (userID, messageID).
+// Message.Status is no longer updated, to avoid polluting the read state of a broadcast message shared by multiple users.
 func (h *MessageHandler) markRead(userID uint, messageID uint) error {
 	if userID == 0 || messageID == 0 {
 		return nil
@@ -208,7 +208,7 @@ func (h *MessageHandler) markRead(userID uint, messageID uint) error {
 		FirstOrCreate(&record).Error
 }
 
-// loadReadSet 返回给定消息中当前用户已读的 messageID 集合。
+// loadReadSet returns the set of messageIDs the current user has read among the given messages.
 func (h *MessageHandler) loadReadSet(userID uint, rows []models.Message) (map[uint]struct{}, error) {
 	readSet := make(map[uint]struct{}, len(rows))
 	if userID == 0 || len(rows) == 0 {

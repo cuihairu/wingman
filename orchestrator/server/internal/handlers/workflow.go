@@ -23,89 +23,90 @@ func NewWorkflowHandler(engine *workflow.Engine, db *gorm.DB) *WorkflowHandler {
 	}
 }
 
-// CreateWorkflowRequest 创建工作流请求体
+// CreateWorkflowRequest is the workflow creation request body.
 type CreateWorkflowRequest struct {
-	// 工作流名称
+	// Workflow name.
 	Name string `json:"name" binding:"required" example:"monitor"`
-	// 工作流描述
-	Description string `json:"description" example:"单步监控流水线"`
-	// 步骤列表（type: script/wait/condition/screenshot；通过 dependsOn 声明依赖）
+	// Workflow description.
+	Description string `json:"description" example:"single-step monitoring pipeline"`
+	// Step list (type: script/wait/condition/screenshot; dependencies declared via dependsOn).
 	Steps []models.WorkflowStep `json:"steps" binding:"required"`
-	// 跨步骤共享上下文（步骤间传参）
+	// Context shared across steps (parameter passing between steps).
 	SharedContext map[string]any `json:"sharedContext"`
 }
 
-// ListWorkflowsResponse 工作流列表响应
+// ListWorkflowsResponse is the workflow list response.
 type ListWorkflowsResponse struct {
 	Success bool              `json:"success" example:"true"`
 	Data    []models.Workflow `json:"data"`
 }
 
-// WorkflowDetailData 工作流详情数据
+// WorkflowDetailData is the workflow detail payload.
 type WorkflowDetailData struct {
-	// 工作流 ID
+	// Workflow ID.
 	ID uint `json:"id" example:"1"`
-	// 名称
+	// Name.
 	Name string `json:"name" example:"monitor"`
-	// 描述
-	Description string `json:"description" example:"单步监控流水线"`
-	// 状态：pending/running/completed/failed/cancelled
+	// Description.
+	Description string `json:"description" example:"single-step monitoring pipeline"`
+	// Status: pending/running/completed/failed/cancelled.
 	Status string `json:"status" example:"completed"`
-	// 步骤定义列表
+	// Step definition list.
 	Steps []models.WorkflowStep `json:"steps"`
-	// 共享上下文快照
+	// Shared context snapshot.
 	SharedContext map[string]any `json:"sharedContext"`
-	// 各步骤实时状态（stepId → 状态）
+	// Live status of each step (stepId → status).
 	StepStatus map[string]any `json:"stepStatus"`
-	// 创建时间（毫秒）
+	// Creation time (milliseconds).
 	CreatedTime int64 `json:"createdTime" example:"1712937600000"`
-	// 开始时间（毫秒，未开始为 0）
+	// Start time (milliseconds, 0 if not started).
 	StartTime int64 `json:"startTime" example:"1712937610000"`
-	// 结束时间（毫秒，未结束为 0）
+	// End time (milliseconds, 0 if not finished).
 	EndTime int64 `json:"endTime" example:"1712937620000"`
 }
 
-// WorkflowDetailResponse 工作流详情响应
+// WorkflowDetailResponse is the workflow detail response.
 type WorkflowDetailResponse struct {
 	Success bool               `json:"success" example:"true"`
 	Data    WorkflowDetailData `json:"data"`
 }
 
-// WorkerEntry 工作流 worker（去重后的 agent）
+// WorkerEntry is a workflow worker (deduplicated agent).
 type WorkerEntry struct {
 	// Agent ID
 	WorkerID string `json:"workerId" example:"agent-001"`
-	// 该 worker 承担的首个步骤 ID
+	// ID of the first step handled by this worker.
 	StepID string `json:"stepId" example:"s1"`
-	// 步骤状态
+	// Step status.
 	Status string `json:"status" example:"completed"`
-	// 开始时间（毫秒）
+	// Start time (milliseconds).
 	StartTime int64 `json:"startTime" example:"1712937610000"`
-	// 结束时间（毫秒）
+	// End time (milliseconds).
 	EndTime int64 `json:"endTime" example:"1712937620000"`
 }
 
-// WorkerListResponse 工作流 worker 列表响应
+// WorkerListResponse is the workflow worker list response.
 type WorkerListResponse struct {
 	Success bool          `json:"success" example:"true"`
 	Data    []WorkerEntry `json:"data"`
 }
 
-// StepStatusResponse 单步状态响应（DB 记录与引擎内存快照合并）
+// StepStatusResponse is the single-step status response (DB record merged with the
+// engine's in-memory snapshot).
 type StepStatusResponse struct {
 	Success bool              `json:"success" example:"true"`
 	Data    models.StepStatus `json:"data"`
 }
 
-// HandleList 工作流列表
-// @Summary      工作流列表
-// @Description  返回所有工作流记录（含状态：pending/running/completed/failed/cancelled）；任何登录用户可读
+// HandleList lists workflows.
+// @Summary      Workflow list
+// @Description  Returns all workflow records (including status: pending/running/completed/failed/cancelled); readable by any logged-in user
 // @Tags         workflows
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200  {object}  ListWorkflowsResponse
 // @Failure      401  {object}  ErrorResponse
-// @Failure      500  {object}  ErrorResponse "数据库查询失败"
+// @Failure      500  {object}  ErrorResponse "Database query failed"
 // @Router       /workflows [get]
 func (h *WorkflowHandler) HandleList(c *gin.Context) {
 	workflows, err := h.engine.ListWorkflows()
@@ -120,13 +121,14 @@ func (h *WorkflowHandler) HandleList(c *gin.Context) {
 	})
 }
 
-// HandleListTemplates 返回内置工作流模板目录（只读，所有登录用户可访问）
-// @Summary      工作流模板库
-// @Description  内置模板目录：单步监控/并行采集/串行流水线/fan-out/独立步骤类型 wait-condition-screenshot；可直接作为创建工作流的 steps 骨架
+// HandleListTemplates returns the built-in workflow template catalog (read-only,
+// accessible to all logged-in users).
+// @Summary      Workflow template catalog
+// @Description  Built-in templates: single-step monitoring / parallel collection / serial pipeline / fan-out / standalone step types wait-condition-screenshot; usable directly as the steps skeleton for creating a workflow
 // @Tags         workflows
 // @Produce      json
 // @Security     BearerAuth
-// @Success      200  {object}  map[string]interface{} "data 为模板数组（name/description/steps）"
+// @Success      200  {object}  map[string]interface{} "data is the template array (name/description/steps)"
 // @Failure      401  {object}  ErrorResponse
 // @Router       /workflow-templates [get]
 func (h *WorkflowHandler) HandleListTemplates(c *gin.Context) {
@@ -137,17 +139,17 @@ func (h *WorkflowHandler) HandleListTemplates(c *gin.Context) {
 	})
 }
 
-// HandleGet 工作流详情
-// @Summary      工作流详情
-// @Description  返回工作流定义、步骤状态与共享上下文快照（运行中与已结束均可查询）
+// HandleGet returns workflow details.
+// @Summary      Workflow details
+// @Description  Returns the workflow definition, step statuses, and shared context snapshot (both running and finished workflows can be queried)
 // @Tags         workflows
 // @Produce      json
 // @Security     BearerAuth
-// @Param        id  path  int  true  "工作流 ID"  example(1)
+// @Param        id  path  int  true  "Workflow ID"  example(1)
 // @Success      200  {object}  WorkflowDetailResponse
-// @Failure      400  {object}  ErrorResponse "id 非数字"
+// @Failure      400  {object}  ErrorResponse "id is not a number"
 // @Failure      401  {object}  ErrorResponse
-// @Failure      404  {object}  ErrorResponse "工作流不存在"
+// @Failure      404  {object}  ErrorResponse "Workflow not found"
 // @Router       /workflows/{id} [get]
 func (h *WorkflowHandler) HandleGet(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
@@ -179,19 +181,19 @@ func (h *WorkflowHandler) HandleGet(c *gin.Context) {
 	})
 }
 
-// HandleCreate 创建并提交工作流
-// @Summary      创建工作流
-// @Description  校验步骤定义（依赖关系/worker 存在性）后提交引擎调度，调度失败时回滚 DB 记录；需要 workflows:run 权限
+// HandleCreate creates and submits a workflow.
+// @Summary      Create a workflow
+// @Description  Validates the step definitions (dependency relations / worker existence) then submits to the engine; rolls back the DB record if scheduling fails; requires workflows:run permission
 // @Tags         workflows
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  CreateWorkflowRequest  true  "工作流定义"
-// @Success      200  {object}  map[string]interface{} "data.workflowId 为新建工作流 ID"
-// @Failure      400  {object}  ErrorResponse "步骤校验失败或请求体格式错误"
+// @Param        request  body  CreateWorkflowRequest  true  "Workflow definition"
+// @Success      200  {object}  map[string]interface{} "data.workflowId is the new workflow ID"
+// @Failure      400  {object}  ErrorResponse "Step validation failed or malformed request body"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
-// @Failure      500  {object}  ErrorResponse "序列化或 DB 写入失败"
+// @Failure      500  {object}  ErrorResponse "Serialization or DB write failed"
 // @Router       /workflows [post]
 func (h *WorkflowHandler) HandleCreate(c *gin.Context) {
 	var req CreateWorkflowRequest
@@ -202,8 +204,10 @@ func (h *WorkflowHandler) HandleCreate(c *gin.Context) {
 	h.handleCreateParsed(c, req)
 }
 
-// handleCreateParsed 处理已完成请求体绑定的创建请求（提取为独立方法以便测试
-// 直接构造含不可序列化值的请求，覆盖 SetSteps/SetContext 的序列化失败分支）。
+// handleCreateParsed handles a creation request whose body has already been bound
+// (extracted as a separate method so tests can directly construct requests with
+// non-serializable values and cover the SetSteps/SetContext serialization-failure
+// branches).
 func (h *WorkflowHandler) handleCreateParsed(c *gin.Context, req CreateWorkflowRequest) {
 	wf := &models.Workflow{
 		Name:        req.Name,
@@ -227,7 +231,8 @@ func (h *WorkflowHandler) handleCreateParsed(c *gin.Context, req CreateWorkflowR
 	}
 
 	if err := h.engine.Submit(wf); err != nil {
-		// 回滚刚创建的无效工作流，避免数据库残留永远 pending 的坏记录。
+		// Roll back the just-created invalid workflow so no bad record stuck in
+		// pending remains in the database.
 		h.db.Unscoped().Delete(&models.StepStatus{}, "workflow_id = ?", wf.ID)
 		h.db.Unscoped().Delete(wf)
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
@@ -249,15 +254,15 @@ func (h *WorkflowHandler) handleCreateParsed(c *gin.Context, req CreateWorkflowR
 	})
 }
 
-// HandleCancel 取消工作流
-// @Summary      取消工作流
-// @Description  取消运行中的工作流（通知引擎中止后续步骤）并写审计日志；需要 workflows:run 权限
+// HandleCancel cancels a workflow.
+// @Summary      Cancel a workflow
+// @Description  Cancels a running workflow (notifies the engine to stop subsequent steps) and writes an audit log; requires workflows:run permission
 // @Tags         workflows
 // @Produce      json
 // @Security     BearerAuth
-// @Param        id  path  int  true  "工作流 ID"  example(1)
+// @Param        id  path  int  true  "Workflow ID"  example(1)
 // @Success      200  {object}  SuccessResponse
-// @Failure      400  {object}  ErrorResponse "id 非数字或工作流不可取消"
+// @Failure      400  {object}  ErrorResponse "id is not a number or the workflow cannot be cancelled"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
 // @Router       /workflows/{id}/cancel [post]
@@ -282,15 +287,15 @@ func (h *WorkflowHandler) HandleCancel(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-// HandleGetWorkers 工作流 worker 列表
-// @Summary      工作流 worker 列表
-// @Description  汇总步骤状态中按 workerId 去重的 worker（agent）信息；任何登录用户可读
+// HandleGetWorkers lists workflow workers.
+// @Summary      Workflow worker list
+// @Description  Aggregates worker (agent) information deduplicated by workerId from step statuses; readable by any logged-in user
 // @Tags         workflows
 // @Produce      json
 // @Security     BearerAuth
-// @Param        id  path  int  true  "工作流 ID"  example(1)
+// @Param        id  path  int  true  "Workflow ID"  example(1)
 // @Success      200  {object}  WorkerListResponse
-// @Failure      400  {object}  ErrorResponse "id 非数字"
+// @Failure      400  {object}  ErrorResponse "id is not a number"
 // @Failure      401  {object}  ErrorResponse
 // @Router       /workflows/{id}/workers [get]
 func (h *WorkflowHandler) HandleGetWorkers(c *gin.Context) {
@@ -322,18 +327,18 @@ func (h *WorkflowHandler) HandleGetWorkers(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": workers})
 }
 
-// HandleGetStepStatus 单步实时状态
-// @Summary      工作流步骤状态
-// @Description  合并 DB 记录与引擎内存快照，返回单步的实时执行状态（status/message/workerId/起止时间）；任何登录用户可读
+// HandleGetStepStatus returns the live status of a single step.
+// @Summary      Workflow step status
+// @Description  Merges the DB record with the engine's in-memory snapshot to return a step's live execution status (status/message/workerId/start and end times); readable by any logged-in user
 // @Tags         workflows
 // @Produce      json
 // @Security     BearerAuth
-// @Param        id      path  int     true  "工作流 ID"   example(1)
-// @Param        stepId  path  string  true  "步骤 ID"     example(s1)
+// @Param        id      path  int     true  "Workflow ID"  example(1)
+// @Param        stepId  path  string  true  "Step ID"      example(s1)
 // @Success      200  {object}  StepStatusResponse
-// @Failure      400  {object}  ErrorResponse "id 非数字"
+// @Failure      400  {object}  ErrorResponse "id is not a number"
 // @Failure      401  {object}  ErrorResponse
-// @Failure      404  {object}  ErrorResponse "步骤状态记录不存在"
+// @Failure      404  {object}  ErrorResponse "Step status record not found"
 // @Router       /workflows/{id}/steps/{stepId}/status [get]
 func (h *WorkflowHandler) HandleGetStepStatus(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)

@@ -13,9 +13,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// TokenStore per-agent 注册 token 的 DB 存取（A3-P2 安全演进，
-// docs/agent-token-auth-design.md §6.2）。明文只在 Create 返回一次，
-// 库内仅存 sha256 哈希；校验走 constant-time 比对（与 P1 env 白名单同口径）。
+// TokenStore DB access for per-agent registration tokens (A3-P2 security evolution,
+// docs/agent-token-auth-design.md §6.2). The plaintext is returned only once by Create;
+// only sha256 hashes are stored, and verification uses constant-time comparison
+// (same approach as the P1 env allowlist).
 type TokenStore struct {
 	db *gorm.DB
 }
@@ -25,11 +26,12 @@ func NewTokenStore(db *gorm.DB) *TokenStore {
 	return &TokenStore{db: db}
 }
 
-// TokenPrefix 明文 token 前缀，沿用 P1 的 wt_ 形态。
+// TokenPrefix plaintext token prefix, keeping the wt_ form from P1.
 const TokenPrefix = "wt_"
 
-// Create 签发新 token：明文只在返回值中出现一次（调用方负责交给创建者），
-// 库内落 sha256 哈希。agentID 非空时 token 与该 agent 绑定。
+// Create issues a new token: the plaintext appears only in the return value (the caller is
+// responsible for handing it to the creator); a sha256 hash is persisted. When agentID is
+// non-empty the token is bound to that agent.
 func (s *TokenStore) Create(label, agentID, actor string) (string, *models.AgentToken, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -51,9 +53,10 @@ func (s *TokenStore) Create(label, agentID, actor string) (string, *models.Agent
 	return plain, rec, nil
 }
 
-// Verify 校验明文 token：未吊销记录中 constant-time 哈希比对，命中后再查
-// agentId 绑定（绑定非空且不匹配 → 拒绝）。命中即刷新 LastSeenAt。
-// 库内无任何有效 token 时返回 false——是否启用 DB 源由调用方（listener）判断。
+// Verify checks a plaintext token: constant-time hash comparison against non-revoked records;
+// on a match, the agentId binding is checked (non-empty binding that does not match → reject).
+// A match refreshes LastSeenAt. Returns false when no valid token exists in the DB — whether
+// to enable the DB source is decided by the caller (listener).
 func (s *TokenStore) Verify(token, agentID string) (*models.AgentToken, bool) {
 	if token == "" {
 		return nil, false
@@ -76,10 +79,11 @@ func (s *TokenStore) Verify(token, agentID string) (*models.AgentToken, bool) {
 	return &rec, true
 }
 
-// VerifyHMAC challenge-response 校验（§6.1）：agent 以 sha256hex(token) 为
-// HMAC-SHA256 密钥对 nonce 求签，密钥与库内 TokenHash 列同值——服务端无需
-// 持有明文即可验签。逐条有效记录 constant-time 比对，命中后查 agentId 绑定
-// 并刷新 LastSeenAt（与 Verify 同收尾口径）。
+// VerifyHMAC challenge-response verification (§6.1): the agent signs the nonce with
+// HMAC-SHA256 using sha256hex(token) as the key, identical to the stored TokenHash column —
+// the server verifies without holding the plaintext. Constant-time comparison against each
+// valid record; on a match, checks the agentId binding and refreshes LastSeenAt (same
+// finishing behavior as Verify).
 func (s *TokenStore) VerifyHMAC(macHex, nonceHex, agentID string) (*models.AgentToken, bool) {
 	if macHex == "" || nonceHex == "" {
 		return nil, false
@@ -103,7 +107,7 @@ func (s *TokenStore) VerifyHMAC(macHex, nonceHex, agentID string) (*models.Agent
 	return nil, false
 }
 
-// Revoke 吊销 token（幂等：已吊销返回 false 不报错）。
+// Revoke revokes a token (idempotent: an already-revoked token returns false without error).
 func (s *TokenStore) Revoke(id uint) (bool, error) {
 	res := s.db.Model(&models.AgentToken{}).
 		Where("id = ? AND revoked_at IS NULL", id).
@@ -111,16 +115,17 @@ func (s *TokenStore) Revoke(id uint) (bool, error) {
 	return res.RowsAffected > 0, res.Error
 }
 
-// List 返回全部 token（不含哈希；AgentToken.TokenHash json:"-" 序列化即隐去）。
+// List returns all tokens (without hashes; AgentToken.TokenHash is hidden from JSON by json:"-").
 func (s *TokenStore) List() ([]models.AgentToken, error) {
 	var out []models.AgentToken
 	err := s.db.Order("created_at desc").Find(&out).Error
 	return out, err
 }
 
-// AnyExists 是否存在任何 token 记录（含已吊销）；listener 以此判断 DB 源
-// 是否启用。注意口径是「签发记录」而非「有效 token」——吊销最后一个 token
-// 后鉴权必须保持开启（fail-closed），否则会出现「吊销即开门」的安全退化。
+// AnyExists reports whether any token record exists (including revoked ones); the listener
+// uses it to decide whether the DB source is enabled. Note the criterion is "issued records",
+// not "valid tokens" — after the last token is revoked, auth must stay enabled (fail-closed),
+// otherwise revocation would open the door — a security regression.
 func (s *TokenStore) AnyExists() (bool, error) {
 	var n int64
 	err := s.db.Model(&models.AgentToken{}).Count(&n).Error

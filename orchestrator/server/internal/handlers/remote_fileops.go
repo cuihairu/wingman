@@ -1,14 +1,20 @@
 package handlers
 
-// 远程文件操作审计上报（设计 §15.1 第二版）。SFTP 浏览器的下载/上传动作
-// 本身走 guacd 对象流（网关不解析内容），本 handler 接收前端的事后上报并
-// 落审计——列表高频不审计（与 agents 列表同策略），删除/重命名不存在
-// （Guacamole 1.5.x 对象流只有 get/put，见 §15.1 协议边界）。
+// Remote file operation audit reporting (design §15.1, second revision). The
+// SFTP browser's download/upload actions themselves flow through the guacd
+// object stream (the gateway does not parse the content); this handler receives
+// the frontend's after-the-fact report and records an audit entry — the
+// high-frequency list action is not audited (same policy as the agents list),
+// and delete/rename do not exist (Guacamole 1.5.x object streams only support
+// get/put; see the §15.1 protocol boundary).
 //
-// 信任模型：上报是客户端 best-effort，因此会话/agent/操作者一律由服务端
-// 按票据 ID 反解（GuacamoleHandler.ResolveFileOpSession），请求体里的同类
-// 字段即使伪造也只进「无会话」降级行，不能污染既有会话的审计链。票据在
-// WS 建连时已消费，但快照独立存续到会话关闭，上报窗口内必然可查。
+// Trust model: reporting is client best-effort, so session/agent/operator are
+// always resolved by the server from the ticket ID
+// (GuacamoleHandler.ResolveFileOpSession); forged counterparts in the request
+// body can only land in the "no session" degraded row and cannot pollute the
+// audit chain of an existing session. The ticket is consumed when the WS
+// connection is established, but the snapshot survives independently until the
+// session closes, so it is always queryable within the reporting window.
 
 import (
 	"net/http"
@@ -19,46 +25,50 @@ import (
 	"gorm.io/gorm"
 )
 
-// fileOpReport 前端上报载荷。
+// fileOpReport is the frontend report payload.
 type fileOpReport struct {
-	// Ticket 消费过的一次性连接票据（会话反查键）
+	// Ticket is a consumed one-time connection ticket (session lookup key)
 	Ticket string `json:"ticket"`
-	// Action 动作：download / upload（list 不审计，收到即 400）
+	// Action is the operation: download / upload (list is not audited; receiving it yields 400)
 	Action string `json:"action"`
-	// Path 远端绝对路径（含文件名；服务端只做长度/可读性约束，不解释语义）
+	// Path is the remote absolute path (including the file name; the server only
+	// enforces length/readability constraints and does not interpret semantics)
 	Path string `json:"path"`
-	// Result "ok" / "fail"
+	// Result is "ok" / "fail"
 	Result string `json:"result"`
-	// SizeBytes 文件字节数（可选，客户端已知时上报）
+	// SizeBytes is the file size in bytes (optional, reported when the client knows it)
 	SizeBytes *int64 `json:"sizeBytes,omitempty"`
-	// Attempts 实际尝试次数（重试后成功时 >1；1~5）
+	// Attempts is the actual attempt count (>1 when a retry succeeded; 1~5)
 	Attempts int `json:"attempts,omitempty"`
-	// Error 最终失败原因（result=fail 时可选上报，截断落库）
+	// Error is the final failure reason (optionally reported when result=fail, truncated before storage)
 	Error string `json:"error,omitempty"`
 }
 
-// RemoteFileOpsHandler 文件操作审计上报。
+// RemoteFileOpsHandler handles file operation audit reporting.
 type RemoteFileOpsHandler struct {
 	db   *gorm.DB
 	guac *GuacamoleHandler
 }
 
-// NewRemoteFileOpsHandler 构造。db/guac 任一缺失时路由层不挂载本 handler。
+// NewRemoteFileOpsHandler is the constructor. If db/guac is missing, the route
+// layer does not mount this handler.
 func NewRemoteFileOpsHandler(db *gorm.DB, guac *GuacamoleHandler) *RemoteFileOpsHandler {
 	return &RemoteFileOpsHandler{db: db, guac: guac}
 }
 
-// HandleReport 接收文件操作上报并落审计。权限：路由层要求 desktop:view；
-// upload 是写动作，与上传入口仅接管渲染的 UI 约束对齐，handler 内联追加
-// desktop:control 校验（监看会话的上传上报一律 403）。
+// HandleReport receives a file operation report and writes an audit entry.
+// Permissions: the route layer requires desktop:view; because upload is a write
+// action, aligned with the UI constraint that the upload entry only takes over
+// rendering, the handler additionally checks desktop:control inline (upload
+// reports from observer sessions always get 403).
 //
-// @Summary      上报远程文件操作（审计）
-// @Description  SFTP 浏览器下载/上传的事后审计上报；会话/agent/操作者由服务端按票据反解，请求体不采信同类字段；list 动作不审计直接拒绝
+// @Summary      Report a remote file operation (audit)
+// @Description  After-the-fact audit reporting for SFTP browser downloads/uploads; the session/agent/operator are resolved by the server from the ticket, counterparts in the request body are not trusted; list actions are not audited and are rejected outright
 // @Tags         remote
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  fileOpReport  true  "操作载荷（action: download/upload，result: ok/fail）"
+// @Param        request  body  fileOpReport  true  "operation payload (action: download/upload, result: ok/fail)"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
@@ -92,9 +102,11 @@ func (fh *RemoteFileOpsHandler) HandleReport(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "attempts must be 0 (not reported) or within 1..5"})
 		return
 	}
-	// 监看（只读动作上报）不要求 control；上传是写动作，与 §15.1 权限矩阵
-	// 对齐：无 desktop:control 的上报一律拒绝，防止监看者伪造上传审计或
-	// 通过上报通道探测写权限
+	// Observer (read-only action reporting) does not require control; upload is
+	// a write action, so per the §15.1 permission matrix reports without
+	// desktop:control are always rejected — this prevents observers from
+	// forging upload audits or probing write permissions through the report
+	// channel
 	if req.Action == "upload" && !currentActorHasPermission(c, "desktop:control") {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": "upload report requires desktop:control permission"})
 		return
@@ -108,9 +120,11 @@ func (fh *RemoteFileOpsHandler) HandleReport(c *gin.Context) {
 		"action": req.Action,
 		"result": req.Result,
 	}
-	// 服务端可信字段优先：票据能反解出会话则以快照为准，否则落降级行
-	// （no_session 标记，报表可区分「真上报」与「不可归因」——快照存续到
-	// 会话关闭，不可归因基本只发生在进程重启后）
+	// Server-trusted fields take priority: if the ticket resolves to a session,
+	// the snapshot is authoritative; otherwise a degraded row is written
+	// (flagged no_session so reports can distinguish genuine reports from
+	// unattributable ones — the snapshot survives until the session closes, so
+	// unattributable entries basically only occur after a process restart)
 	if snap, ok := fh.guac.ResolveFileOpSession(req.Ticket); ok {
 		meta["session"] = snap.SessionID
 		meta["agent"] = snap.AgentID
@@ -119,7 +133,8 @@ func (fh *RemoteFileOpsHandler) HandleReport(c *gin.Context) {
 	} else {
 		meta["no_session"] = true
 	}
-	// 客户端自报的补充字段：两个分支都保留（取证有价值），可信度低于上面
+	// Client-reported supplementary fields: retained in both branches (valuable
+	// for forensics), but less trustworthy than the fields above
 	if req.SizeBytes != nil {
 		meta["sizeBytes"] = *req.SizeBytes
 	}
@@ -134,8 +149,9 @@ func (fh *RemoteFileOpsHandler) HandleReport(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-// currentActorHasPermission 判断当前请求者是否持有指定权限码。admin 的
-// permissions 是通配 ["*"]（middleware.PermissionRequired 注入）。
+// currentActorHasPermission reports whether the current requester holds the
+// given permission code. The admin permissions value is the wildcard ["*"]
+// (injected by middleware.PermissionRequired).
 func currentActorHasPermission(c *gin.Context, code string) bool {
 	raw, ok := c.Get("permissions")
 	if !ok {
@@ -153,7 +169,8 @@ func currentActorHasPermission(c *gin.Context, code string) bool {
 	return false
 }
 
-// truncateAuditText 审计 meta 文本截断（防失败原因里带超长错误串撑爆行）。
+// truncateAuditText truncates audit meta text (guards against an oversized
+// error string in the failure reason blowing up the row).
 func truncateAuditText(s string, max int) string {
 	if utf8.RuneCountInString(s) <= max {
 		return s

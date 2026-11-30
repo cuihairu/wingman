@@ -11,11 +11,13 @@ import (
 	"gorm.io/gorm"
 )
 
-// LocalProvider 默认实现（models/vault.go 头注释的加密结构）：用户主口令
-// 经 PBKDF2 派生 KEK 包裹 per-user DEK，凭据以 DEK 加密落 server 主库，
-// DEK 只在解锁期间驻留本进程内存（空闲 TTL 自动锁回）。自托管零外部依赖。
-// 加密原语（PBKDF2 / AES-256-GCM）在 internal/security——本类型是它们唯一
-// 的接线处（会话口径与密钥策略不散落到调用方）。
+// LocalProvider is the default implementation (encryption structure described in the header
+// comment of models/vault.go): the user's master password derives a KEK via PBKDF2 that wraps
+// a per-user DEK; credentials are encrypted with the DEK in the server's main DB, and the DEK
+// resides in this process's memory only while unlocked (automatic lock on idle TTL). Self-hosted
+// with zero external dependencies. The cryptographic primitives (PBKDF2 / AES-256-GCM) live in
+// internal/security — this type is their only wiring point (session semantics and key policy
+// are not scattered into callers).
 type LocalProvider struct {
 	db  *gorm.DB
 	ttl time.Duration
@@ -24,27 +26,30 @@ type LocalProvider struct {
 	sessions map[uint]*localSession
 }
 
-// localSession 一枚解锁态（DEK + 空闲到期时刻）。
+// localSession is one unlocked state (DEK + idle expiry).
 type localSession struct {
 	dek       []byte
 	expiresAt time.Time
 }
 
-// LocalName 本地加密实现注册名（WINGMAN_VAULT_PROVIDER 默认值）。
+// LocalName is the registration name of the local encrypted implementation (the default value
+// of WINGMAN_VAULT_PROVIDER).
 const LocalName = "local"
 
-// MinMasterLen 主口令最小长度（弱口令防御第一层；KDF 轮数扛离线爆破）。
+// MinMasterLen is the minimum master password length (first layer of weak-password defense;
+// the KDF round count resists offline brute force).
 const MinMasterLen = 8
 
-// defaultSessionTTL 解锁驻留时长（空闲计时：每次取用/管理刷新）。到期自动
-// 锁回 =「锁定保险箱」的自动化身；手动 lock 随时可用。经配置节
-// SESSION_TTL 覆盖。
+// defaultSessionTTL is the unlock residency duration (idle timing: refreshed on each use or
+// management operation). Expiry auto-locks = the automated equivalent of "lock vault"; manual
+// lock is always available. Overridden by SESSION_TTL in the config section.
 const defaultSessionTTL = 30 * time.Minute
 
 func init() { Register(LocalName, NewLocal) }
 
-// NewLocal 构造本地实现。Config 节：SESSION_TTL 覆盖空闲锁回时长
-// （time.ParseDuration，须 > 0；非法值报错——配置错误启动即炸，不静默用默认）。
+// NewLocal constructs the local implementation. Config section: SESSION_TTL overrides the idle
+// lock duration (time.ParseDuration, must be > 0; an invalid value is an error — a config error
+// fails at startup rather than silently falling back to the default).
 func NewLocal(opts Options) (Provider, error) {
 	if opts.DB == nil {
 		return nil, fmt.Errorf("local vault requires db")
@@ -60,12 +65,13 @@ func NewLocal(opts Options) (Provider, error) {
 	return &LocalProvider{db: opts.DB, ttl: ttl, sessions: map[uint]*localSession{}}, nil
 }
 
-// Name 实现 Provider。
+// Name implements Provider.
 func (p *LocalProvider) Name() string { return LocalName }
 
-// ---------- 解锁会话（实例内，进程重启天然全锁） ----------
+// ---------- Unlock sessions (instance-local; a process restart naturally locks everything) ----------
 
-// keepAlive 取用并刷新空闲 TTL；过期懒清理。未解锁返回 nil。
+// keepAlive uses and refreshes the idle TTL; expired sessions are lazily cleaned up. Returns
+// nil when not unlocked.
 func (p *LocalProvider) keepAlive(userID uint) []byte {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -74,23 +80,23 @@ func (p *LocalProvider) keepAlive(userID uint) []byte {
 		return nil
 	}
 	if time.Now().After(s.expiresAt) {
-		delete(p.sessions, userID) // 过期懒清理
+		delete(p.sessions, userID) // lazy cleanup on expiry
 		return nil
 	}
 	s.expiresAt = time.Now().Add(p.ttl)
 	return s.dek
 }
 
-// storeSession 登记解锁态。
+// storeSession registers an unlocked state.
 func (p *LocalProvider) storeSession(userID uint, dek []byte) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.sessions[userID] = &localSession{dek: dek, expiresAt: time.Now().Add(p.ttl)}
 }
 
-// ---------- 状态 / 主口令生命周期 ----------
+// ---------- Status / master password lifecycle ----------
 
-// Status 实现 Provider。
+// Status implements Provider.
 func (p *LocalProvider) Status(userID uint) (MasterStatus, error) {
 	var master models.VaultMaster
 	configed := p.db.Where("user_id = ?", userID).First(&master).Error == nil
@@ -106,7 +112,7 @@ func (p *LocalProvider) Status(userID uint) (MasterStatus, error) {
 	return st, nil
 }
 
-// Setup 实现 Provider。
+// Setup implements Provider.
 func (p *LocalProvider) Setup(userID uint, masterPassword string) (time.Time, error) {
 	if len(masterPassword) < MinMasterLen {
 		return time.Time{}, ErrWeakMaster
@@ -137,16 +143,17 @@ func (p *LocalProvider) Setup(userID uint, masterPassword string) (time.Time, er
 	}).Error; err != nil {
 		return time.Time{}, fmt.Errorf("save master: %w", err)
 	}
-	// 设置即解锁：用户刚证明知道主口令，不必立刻再输一遍
+	// Setup unlocks: the user just proved knowledge of the master password, no need to enter
+	// it again immediately
 	p.storeSession(userID, dek)
 	return time.Now().Add(p.ttl), nil
 }
 
-// Unlock 实现 Provider。
+// Unlock implements Provider.
 func (p *LocalProvider) Unlock(userID uint, masterPassword string) (time.Time, error) {
 	var master models.VaultMaster
 	if p.db.Where("user_id = ?", userID).First(&master).Error != nil {
-		return time.Time{}, ErrNotConfigured // 未配置前不存在「解锁」，先 setup
+		return time.Time{}, ErrNotConfigured // no "unlock" before setup; run setup first
 	}
 	kek, err := security.VaultDeriveKey(masterPassword, master.KDFSalt, master.KDFIterations)
 	if err != nil {
@@ -154,15 +161,16 @@ func (p *LocalProvider) Unlock(userID uint, masterPassword string) (time.Time, e
 	}
 	dek, err := security.VaultUnwrapKey(kek, master.WrappedKey)
 	if err != nil {
-		// GCM 认证失败 = 口令错（或密文被篡改，AEAD 下不可区分）
+		// GCM authentication failure = wrong password (or tampered ciphertext, indistinguishable
+		// under AEAD)
 		return time.Time{}, ErrWrongMaster
 	}
 	p.storeSession(userID, dek)
 	return time.Now().Add(p.ttl), nil
 }
 
-// ChangePassword 实现 Provider。换口令只重包裹 DEK（DEK 不变 → 已存密文
-// 全部继续有效），盐一并换新。
+// ChangePassword implements Provider. Changing the password only re-wraps the DEK (the DEK is
+// unchanged, so all stored ciphertext remains valid); the salt is rotated as well.
 func (p *LocalProvider) ChangePassword(userID uint, currentPassword, newPassword string) error {
 	if len(newPassword) < MinMasterLen {
 		return ErrWeakMaster
@@ -197,11 +205,11 @@ func (p *LocalProvider) ChangePassword(userID uint, currentPassword, newPassword
 	if err := p.db.Save(&master).Error; err != nil {
 		return fmt.Errorf("save master: %w", err)
 	}
-	p.storeSession(userID, dek) // 换口令即续解锁（刚证明过新口令）
+	p.storeSession(userID, dek) // changing the password extends the unlock (new password just proven)
 	return nil
 }
 
-// Lock 实现 Provider（幂等）。
+// Lock implements Provider (idempotent).
 func (p *LocalProvider) Lock(userID uint) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -210,9 +218,9 @@ func (p *LocalProvider) Lock(userID uint) bool {
 	return was
 }
 
-// ---------- 凭据条目 ----------
+// ---------- Credential entries ----------
 
-// entryMetaOf 落库行 → 元数据视图。
+// entryMetaOf maps a stored row to the metadata view.
 func entryMetaOf(cr models.RemoteCredential) EntryMeta {
 	return EntryMeta{
 		ID: cr.ID, AgentID: cr.AgentID, Protocol: cr.Protocol, Port: cr.Port,
@@ -223,7 +231,7 @@ func entryMetaOf(cr models.RemoteCredential) EntryMeta {
 	}
 }
 
-// List 实现 Provider。
+// List implements Provider.
 func (p *LocalProvider) List(userID uint) ([]EntryMeta, error) {
 	var creds []models.RemoteCredential
 	if err := p.db.Where("user_id = ?", userID).Order("updated_at DESC").Find(&creds).Error; err != nil {
@@ -236,7 +244,8 @@ func (p *LocalProvider) List(userID uint) ([]EntryMeta, error) {
 	return out, nil
 }
 
-// Upsert 实现 Provider。秘密字段留空 = 保留旧值（改标签不重输密码）。
+// Upsert implements Provider. Leaving secret fields empty keeps the old value (changing a label
+// does not require re-entering the password).
 func (p *LocalProvider) Upsert(userID uint, entry Entry) (EntryMeta, bool, error) {
 	dek := p.keepAlive(userID)
 	if dek == nil {
@@ -277,7 +286,8 @@ func (p *LocalProvider) Upsert(userID uint, entry Entry) (EntryMeta, bool, error
 	return entryMetaOf(cred), !exists, nil
 }
 
-// Delete 实现 Provider（归属校验：非本人条目按不存在处理）。
+// Delete implements Provider (ownership check: entries not belonging to the user are treated
+// as not found).
 func (p *LocalProvider) Delete(userID uint, entryID uint) error {
 	if p.keepAlive(userID) == nil {
 		return ErrLocked
@@ -292,7 +302,8 @@ func (p *LocalProvider) Delete(userID uint, entryID uint) error {
 	return nil
 }
 
-// exportEntry 导出束里的条目形态（与 wingman-vault-v1 格式对齐）。
+// exportEntry is the shape of an entry in the export bundle (aligned with the wingman-vault-v1
+// format).
 type exportEntry struct {
 	AgentID       string `json:"agentId"`
 	Protocol      string `json:"protocol"`
@@ -304,8 +315,9 @@ type exportEntry struct {
 	PrivateKeyEnc string `json:"privateKeyEnc,omitempty"`
 }
 
-// Export 实现 Provider。导出的是主口令加密的密文束（KDF 参数 + 包裹的
-// DEK + 条目密文），可用主口令在未来恢复——明文永不导出（隐私默认）。
+// Export implements Provider. It exports a ciphertext bundle encrypted with the master
+// password (KDF parameters + wrapped DEK + entry ciphertext), restorable with the master
+// password in the future — plaintext is never exported (privacy by default).
 func (p *LocalProvider) Export(userID uint) (map[string]any, error) {
 	if p.keepAlive(userID) == nil {
 		return nil, ErrLocked
@@ -338,10 +350,11 @@ func (p *LocalProvider) Export(userID uint) (map[string]any, error) {
 	}, nil
 }
 
-// ---------- 连接快捷调用（guacamole.go 票据签发注入） ----------
+// ---------- Connection shortcut (injected at Guacamole ticket issuance in guacamole.go) ----------
 
-// DefaultProtocolPort 协议默认端口。本地库存入前归一到默认端口（取用回退
-// 也按它找条目），一张表两处共用；覆盖面与 guacd 承接的协议一致。
+// DefaultProtocolPort is the default port for a protocol. The local store normalizes to the
+// default port before saving (and uses it for lookup fallback), so one table serves both places;
+// coverage matches the protocols guacd supports.
 func DefaultProtocolPort(protocol string) int {
 	switch protocol {
 	case "rdp":
@@ -354,7 +367,7 @@ func DefaultProtocolPort(protocol string) int {
 	return 0
 }
 
-// Lookup 实现 Provider。
+// Lookup implements Provider.
 func (p *LocalProvider) Lookup(userID uint, agentID, protocol string, port int) (string, string, string, error) {
 	dek := p.keepAlive(userID)
 	if dek == nil {
@@ -363,8 +376,10 @@ func (p *LocalProvider) Lookup(userID uint, agentID, protocol string, port int) 
 	if port <= 0 {
 		port = DefaultProtocolPort(protocol)
 	}
-	// 先精确端口；非默认端口查不到再回退默认端口条目（保存侧入库前已归一，
-	// 两形态通常同一条——回退兜「存时默认端口、连时显式同值端口」的形态差）
+	// Exact port first; if no entry is found for a non-default port, fall back to the default
+	// port entry (the save side normalizes before storing, so the two forms are normally the same
+	// row — the fallback covers "saved with default port, connected with an explicit same-value
+	// port")
 	var cred models.RemoteCredential
 	if p.db.Where("user_id = ? AND agent_id = ? AND protocol = ? AND port = ?",
 		userID, agentID, protocol, port).First(&cred).Error != nil {

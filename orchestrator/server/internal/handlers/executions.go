@@ -14,20 +14,21 @@ import (
 	"gorm.io/gorm"
 )
 
-// ExecutionHandler 执行记录查询（ADR: Execution as the Platform Core Object）。
-// v1 为只读收敛：列表 + 详情。执行记录由 run_script/batch/workflow 等执行路径
-// 产生（当前已接线 run_script），本 handler 不改动执行语义。
+// ExecutionHandler queries execution records (ADR: Execution as the Platform Core Object).
+// v1 is read-only: list + detail. Execution records are produced by execution paths
+// such as run_script/batch/workflow (run_script is currently wired up); this handler
+// does not change execution semantics.
 type ExecutionHandler struct {
 	db *gorm.DB
 }
 
-// NewExecutionHandler 构造执行记录查询 handler。
+// NewExecutionHandler constructs an execution record query handler.
 func NewExecutionHandler(db *gorm.DB) *ExecutionHandler {
 	return &ExecutionHandler{db: db}
 }
 
-// newExecutionID 生成全局唯一执行 ID（16 字节随机数 hex，碰撞概率可忽略）。
-// 执行记录以 executionId 为唯一索引，是日志/审计/Artifacts 的挂载点。
+// newExecutionID generates a globally unique execution ID (hex of 16 random bytes, collision probability negligible).
+// Execution records use executionId as a unique index and as the attachment point for logs/audits/Artifacts.
 func newExecutionID() string {
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
@@ -37,16 +38,16 @@ func newExecutionID() string {
 }
 
 // HandleList GET /api/executions?page=&pageSize=&status=&agentId=
-// 按创建时间倒序返回分页列表（ExecutionView 展开 Result/Artifacts JSON）。
-// @Summary      执行记录列表
-// @Description  按时间倒序分页返回执行记录，支持 status/agentId 过滤；登录即可访问
+// Returns a paginated list in reverse creation order (ExecutionView expands the Result/Artifacts JSON).
+// @Summary      List execution records
+// @Description  Returns execution records in reverse chronological order with pagination, supports status/agentId filtering; any logged-in user can access
 // @Tags         executions
 // @Produce      json
 // @Security     BearerAuth
-// @Param        page       query int    false "页码（默认 1）"
-// @Param        pageSize   query int    false "每页数量（默认 20，上限 100）"
-// @Param        status     query string false "按状态过滤（queued/running/succeeded/failed/cancelled/timeout/lost）"
-// @Param        agentId    query string false "按执行 agent 过滤"
+// @Param        page       query int    false "Page number (default 1)"
+// @Param        pageSize   query int    false "Items per page (default 20, max 100)"
+// @Param        status     query string false "Filter by status (queued/running/succeeded/failed/cancelled/timeout/lost)"
+// @Param        agentId    query string false "Filter by executing agent"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      401  {object}  ErrorResponse
 // @Router       /executions [get]
@@ -88,17 +89,17 @@ func (h *ExecutionHandler) HandleList(c *gin.Context) {
 	})
 }
 
-// HandleGet GET /api/executions/:id —— 单条执行记录详情。
-// @Summary      执行记录详情
-// @Description  按数据库自增 id 返回单条执行记录（ExecutionView）；登录即可访问
+// HandleGet GET /api/executions/:id -- details of a single execution record.
+// @Summary      Execution record details
+// @Description  Returns a single execution record by its auto-increment database id (ExecutionView); any logged-in user can access
 // @Tags         executions
 // @Produce      json
 // @Security     BearerAuth
-// @Param        id  path  uint  true  "执行记录自增 id"
+// @Param        id  path  uint  true  "auto-increment execution record id"
 // @Success      200  {object}  map[string]interface{}
-// @Failure      400  {object}  ErrorResponse "id 非法"
+// @Failure      400  {object}  ErrorResponse "invalid id"
 // @Failure      401  {object}  ErrorResponse
-// @Failure      404  {object}  ErrorResponse "记录不存在"
+// @Failure      404  {object}  ErrorResponse "record not found"
 // @Failure      500  {object}  ErrorResponse
 // @Router       /executions/{id} [get]
 func (h *ExecutionHandler) HandleGet(c *gin.Context) {

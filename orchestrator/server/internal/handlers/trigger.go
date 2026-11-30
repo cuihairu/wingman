@@ -13,27 +13,27 @@ import (
 	"gorm.io/gorm"
 )
 
-// TriggerConfigRequest 触发器配置请求体。
-// 字段与 runtime TriggerConfig 契约对齐
-// （lib/wingman/src/rpc/handlers/trigger_handler.cpp applyTriggerConfigJson），
-// 指针字段用于区分「未提供」与「显式 false/0」（更新为部分字段语义）。
+// TriggerConfigRequest trigger config request body.
+// Fields align with the runtime TriggerConfig contract
+// (lib/wingman/src/rpc/handlers/trigger_handler.cpp applyTriggerConfigJson);
+// pointer fields distinguish "not provided" from "explicit false/0" (updates use partial-field semantics).
 type TriggerConfigRequest struct {
-	// 触发器名称（新增时必填，runtime 缺省 Unnamed Trigger）
+	// trigger name (required on create; runtime default is Unnamed Trigger)
 	Name     string `json:"name" example:"hp-watch"`
 	Enabled  *bool  `json:"enabled,omitempty" example:"true"`
 	OneShot  *bool  `json:"oneShot,omitempty" example:"false"`
 	Cooldown *int   `json:"cooldown,omitempty" example:"3000"`
-	// condition 触发条件（11 种类型：ColorFound/ColorLost/ImageFound/ImageLost/
+	// condition trigger condition (11 types: ColorFound/ColorLost/ImageFound/ImageLost/
 	// WindowOpened/WindowClosed/ProcessStarted/ProcessStopped/TimeElapsed/
-	// HotkeyPressed/PixelChanged）
+	// HotkeyPressed/PixelChanged)
 	Condition *TriggerConditionRequest `json:"condition,omitempty"`
-	// actions 触发动作序列（RunScript/Click/KeyPress/Type/StopScript/
-	// PauseScript/ShowMessage/PlayAudio/Log/Delay）
+	// actions trigger action sequence (RunScript/Click/KeyPress/Type/StopScript/
+	// PauseScript/ShowMessage/PlayAudio/Log/Delay)
 	Actions []TriggerActionRequest `json:"actions,omitempty"`
 }
 
-// TriggerConditionRequest 触发条件（value 语义随 type 变化：
-// 颜色 #rrggbb / 图片路径 / 窗口标题 / 进程名 / 毫秒数 / 键名）
+// TriggerConditionRequest trigger condition (value semantics vary by type:
+// color #rrggbb / image path / window title / process name / milliseconds / key name)
 type TriggerConditionRequest struct {
 	Type      string                `json:"type" example:"ColorFound"`
 	Value     string                `json:"value,omitempty" example:"#ff0000"`
@@ -43,7 +43,7 @@ type TriggerConditionRequest struct {
 	Region    *TriggerRegionRequest `json:"region,omitempty"`
 }
 
-// TriggerRegionRequest 像素检测区域（屏幕绝对坐标）
+// TriggerRegionRequest pixel detection region (absolute screen coordinates)
 type TriggerRegionRequest struct {
 	X      int `json:"x,omitempty" example:"100"`
 	Y      int `json:"y,omitempty" example:"200"`
@@ -51,7 +51,7 @@ type TriggerRegionRequest struct {
 	Height int `json:"height,omitempty" example:"50"`
 }
 
-// TriggerActionRequest 触发动作（value 语义随 type 变化：脚本路径/按键/文本/消息/音频路径）
+// TriggerActionRequest trigger action (value semantics vary by type: script path/key/text/message/audio path)
 type TriggerActionRequest struct {
 	Type  string `json:"type" example:"RunScript"`
 	Value string `json:"value,omitempty" example:"heal.lua"`
@@ -60,16 +60,16 @@ type TriggerActionRequest struct {
 	Delay int    `json:"delay,omitempty" example:"500"`
 }
 
-// TriggerToggleRequest 切换触发器启用状态请求体
+// TriggerToggleRequest toggle-trigger-enabled-state request body
 type TriggerToggleRequest struct {
-	// runtime 分配的触发器 ID（trigger.list 返回的字符串数字）
+	// trigger ID assigned by the runtime (numeric string returned by trigger.list)
 	ID string `json:"id" binding:"required" example:"42"`
 }
 
-// toJSONMap 将任意值经 JSON 往返转为通用 map（保留 omitempty 语义）。
-// 序列化失败（值含 chan/func 等不可marshal类型）或反序列化失败
-// （值为非 object 的合法 JSON，如字符串/数字）时返回空 map。
-// 包级函数以便直接构造非法值覆盖错误分支。
+// toJSONMap round-trips any value through JSON into a generic map (preserving omitempty semantics).
+// Returns an empty map when serialization fails (value contains chan/func or other unmarshalable types)
+// or deserialization fails (value is valid JSON that is not an object, e.g. a string/number).
+// Package-level so tests can construct invalid values directly to cover the error branches.
 func toJSONMap(v any) map[string]any {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -82,20 +82,20 @@ func toJSONMap(v any) map[string]any {
 	return out
 }
 
-// toMap 将请求体转为通用 map（经 JSON 往返，保留 omitempty 语义，
-// 未提供的指针字段不出现在透传给 runtime 的 config 中）。
+// toMap converts the request body into a generic map (via a JSON round trip, preserving omitempty
+// semantics; unset pointer fields do not appear in the config passed through to the runtime).
 func (r *TriggerConfigRequest) toMap() map[string]any {
 	return toJSONMap(r)
 }
 
-// TriggerHandler 触发器处理器：把 runtime 本地 IPC 已有的 trigger.* 能力
-// 经 agent 通道透传给 Dashboard（Dispatcher Reuse）。
+// TriggerHandler trigger handler: passes the runtime's local IPC trigger.* capabilities
+// through the agent channel to the Dashboard (Dispatcher Reuse).
 type TriggerHandler struct {
 	registry *agent.Registry
 	db       *gorm.DB
 }
 
-// NewTriggerHandler 创建触发器处理器
+// NewTriggerHandler creates a trigger handler
 func NewTriggerHandler(registry *agent.Registry, db *gorm.DB) *TriggerHandler {
 	return &TriggerHandler{
 		registry: registry,
@@ -103,10 +103,10 @@ func NewTriggerHandler(registry *agent.Registry, db *gorm.DB) *TriggerHandler {
 	}
 }
 
-// dispatch 向指定 agent 发送 trigger 命令并统一错误语义：
-// agent 不在线 → 502 agent not connected；命令失败/超时 → 502 透传错误详情；
-// runtime 明确报告 not found（触发器不存在）→ 404。
-// 返回 (runtime 响应, 是否继续后续处理)；false 时响应已写出。
+// dispatch sends a trigger command to the specified agent and unifies error semantics:
+// agent offline → 502 agent not connected; command failure/timeout → 502 passthrough of error details;
+// runtime explicitly reports not found (trigger does not exist) → 404.
+// Returns (runtime response, whether to continue); when false, the response has already been written.
 func (h *TriggerHandler) dispatch(c *gin.Context, method string, payload map[string]any, timeout time.Duration) (map[string]any, bool) {
 	agentID := c.Param("agentId")
 
@@ -149,9 +149,9 @@ func (h *TriggerHandler) dispatch(c *gin.Context, method string, payload map[str
 	return resp, true
 }
 
-// HandleList 获取指定 agent 的触发器列表
-// @Summary      Agent 触发器列表
-// @Description  经 agent 通道读取 runtime TriggerManager 的 trigger.list；任何登录用户可读
+// HandleList get the trigger list for the specified agent
+// @Summary      Agent trigger list
+// @Description  Reads runtime TriggerManager's trigger.list through the agent channel; readable by any logged-in user
 // @Tags         agents
 // @Produce      json
 // @Security     BearerAuth
@@ -181,15 +181,15 @@ func (h *TriggerHandler) HandleList(c *gin.Context) {
 	})
 }
 
-// HandleToggle 切换触发器启用状态
-// @Summary      切换 Agent 触发器启用状态
-// @Description  经 agent 通道下发 trigger.toggle（启用↔停用翻转）；需要 agents:manage 权限
+// HandleToggle toggle a trigger's enabled state
+// @Summary      Toggle Agent trigger enabled state
+// @Description  Dispatches trigger.toggle through the agent channel (flips enabled↔disabled); requires agents:manage permission
 // @Tags         agents
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
 // @Param        agentId  path  string  true  "Agent ID"  example(agent-001)
-// @Param        request  body  TriggerToggleRequest  true  "触发器 ID"
+// @Param        request  body  TriggerToggleRequest  true  "trigger ID"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -233,15 +233,15 @@ func (h *TriggerHandler) HandleToggle(c *gin.Context) {
 	})
 }
 
-// HandleCreate 在指定 agent 上新增触发器
-// @Summary      新增 Agent 触发器
-// @Description  经 agent 通道下发 trigger.add（Dispatcher Reuse，配置透传 runtime TriggerManager）；需要 agents:manage 权限
+// HandleCreate create a trigger on the specified agent
+// @Summary      Create Agent trigger
+// @Description  Dispatches trigger.add through the agent channel (Dispatcher Reuse, config passed through to runtime TriggerManager); requires agents:manage permission
 // @Tags         agents
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
 // @Param        agentId  path  string  true  "Agent ID"  example(agent-001)
-// @Param        request  body  TriggerConfigRequest  true  "触发器配置（name 必填）"
+// @Param        request  body  TriggerConfigRequest  true  "trigger config (name required)"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -283,16 +283,16 @@ func (h *TriggerHandler) HandleCreate(c *gin.Context) {
 	})
 }
 
-// HandleUpdate 更新指定 agent 上的触发器配置
-// @Summary      更新 Agent 触发器
-// @Description  经 agent 通道下发 trigger.update（部分字段更新，未提供的字段保持原值）；需要 agents:manage 权限
+// HandleUpdate update a trigger config on the specified agent
+// @Summary      Update Agent trigger
+// @Description  Dispatches trigger.update through the agent channel (partial-field update; omitted fields keep their original values); requires agents:manage permission
 // @Tags         agents
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
 // @Param        agentId    path  string  true  "Agent ID"  example(agent-001)
-// @Param        triggerId  path  int     true  "触发器 ID"  example(42)
-// @Param        request    body  TriggerConfigRequest  true  "触发器配置（部分字段）"
+// @Param        triggerId  path  int     true  "trigger ID"  example(42)
+// @Param        request    body  TriggerConfigRequest  true  "trigger config (partial fields)"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -337,14 +337,14 @@ func (h *TriggerHandler) HandleUpdate(c *gin.Context) {
 	})
 }
 
-// HandleRemove 删除指定 agent 上的触发器
-// @Summary      删除 Agent 触发器
-// @Description  经 agent 通道下发 trigger.remove；需要 agents:manage 权限
+// HandleRemove delete a trigger on the specified agent
+// @Summary      Delete Agent trigger
+// @Description  Dispatches trigger.remove through the agent channel; requires agents:manage permission
 // @Tags         agents
 // @Produce      json
 // @Security     BearerAuth
 // @Param        agentId    path  string  true  "Agent ID"  example(agent-001)
-// @Param        triggerId  path  int     true  "触发器 ID"  example(42)
+// @Param        triggerId  path  int     true  "trigger ID"  example(42)
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse

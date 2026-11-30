@@ -13,47 +13,50 @@ import (
 	"gorm.io/gorm"
 )
 
-// AssetHandler 资产（模板图片等脚本配套文件）管理：上传/列表/内容/删除 +
-// 经 agent 通道 asset.sync 下发（Dispatcher Reuse；服务端存储 → 目标 agent
-// 落盘其本地资产目录，响应落盘路径供脚本引用，见 docs/protocols.md ② 与
-// docs/architecture-decisions.md「Agent Groups & Batch Operations」）。
+// AssetHandler manages assets (script companion files such as template images):
+// upload/list/content/delete plus distribution through the agent channel via
+// asset.sync (Dispatcher Reuse; server storage -> target agents write to their
+// local asset directories, with the written paths returned for scripts to
+// reference; see docs/protocols.md ② and docs/architecture-decisions.md
+// "Agent Groups & Batch Operations").
 type AssetHandler struct {
 	db       *gorm.DB
 	store    *assets.Store
 	registry *agent.Registry
 }
 
-// NewAssetHandler 创建资产处理器。
+// NewAssetHandler creates an asset handler.
 func NewAssetHandler(db *gorm.DB, store *assets.Store, registry *agent.Registry) *AssetHandler {
 	return &AssetHandler{db: db, store: store, registry: registry}
 }
 
-// AssetUploadRequest 上传资产请求（内联 base64，1MB 上限同 MaxInlineScriptSize）。
-// @Description 资产名白名单 [A-Za-z0-9][A-Za-z0-9._-]{0,127}（不含路径分隔符，防穿越）。
+// AssetUploadRequest is an asset upload request (inline base64, 1MB limit same
+// as MaxInlineScriptSize).
+// @Description Asset name allowlist [A-Za-z0-9][A-Za-z0-9._-]{0,127} (no path separators, prevents traversal).
 type AssetUploadRequest struct {
-	// Name 资产名（落盘文件名，扩展名保留）
+	// Name is the asset name (file name on disk, extension preserved)
 	Name string `json:"name" binding:"required" example:"login_button.png"`
-	// ContentBase64 内容 base64（base64.StdEncoding）
+	// ContentBase64 is the base64-encoded content (base64.StdEncoding)
 	ContentBase64 string `json:"contentBase64" binding:"required" example:"iVBORw0KGgo="`
 }
 
-// AssetSyncRequest 资产下发请求（asset.sync 命令语义）。
+// AssetSyncRequest is an asset distribution request (asset.sync command semantics).
 type AssetSyncRequest struct {
 	BatchAgentSelector
-	// Name 服务端资产名（须在服务端存储中存在）
+	// Name is the server-side asset name (must exist in server storage)
 	Name string `json:"name" binding:"required" example:"login_button.png"`
 }
 
-// HandleUpload 上传资产（服务端存储）
-// @Summary      上传资产
-// @Description  上传模板图片等脚本配套文件到服务端资产存储（1MB 上限；同名覆盖，
-// @Description  sha256 随内容更新即隐式版本号）。
+// HandleUpload uploads an asset (server-side storage)
+// @Summary      Upload an asset
+// @Description  Uploads a script companion file such as a template image to server-side asset storage (1MB limit; same name overwrites,
+// @Description  with sha256 updated along with the content serving as an implicit version number).
 // @Tags         assets
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request body AssetUploadRequest true "资产名 + base64 内容"
-// @Success      200  {object}  AssetUploadResponse
+// @Param        request body AssetUploadRequest true "asset name + base64 content"
+// @Success      200  {object}  map[string]interface{} // upload result {success, data: assets.Meta}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
@@ -86,13 +89,13 @@ func (h *AssetHandler) HandleUpload(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": meta})
 }
 
-// HandleList 列出服务端资产（元数据，按名称排序）。
-// @Summary      资产列表
-// @Description  返回服务端资产存储中的全部资产（name/size/sha256/uploadedAt）。
+// HandleList lists server-side assets (metadata, sorted by name).
+// @Summary      List assets
+// @Description  Returns all assets in server-side storage (name/size/sha256/uploadedAt).
 // @Tags         assets
 // @Produce      json
 // @Security     BearerAuth
-// @Success      200  {object}  AssetListResponse
+// @Success      200  {object}  map[string]interface{} // list result {success, data: []assets.Meta}
 // @Router       /assets [get]
 func (h *AssetHandler) HandleList(c *gin.Context) {
 	metas, err := h.store.List()
@@ -103,14 +106,14 @@ func (h *AssetHandler) HandleList(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": metas})
 }
 
-// HandleContent 下载资产原始字节。
-// @Summary      资产内容
-// @Description  按资产名返回原始内容字节（Content-Type: application/octet-stream）。
+// HandleContent downloads the raw bytes of an asset.
+// @Summary      Asset content
+// @Description  Returns the raw content bytes by asset name (Content-Type: application/octet-stream).
 // @Tags         assets
 // @Produce      application/octet-stream
 // @Security     BearerAuth
-// @Param        name query string true "资产名"
-// @Success      200  "资产内容"
+// @Param        name query string true "asset name"
+// @Success      200  "asset content"
 // @Failure      400  {object}  ErrorResponse
 // @Failure      404  {object}  ErrorResponse
 // @Router       /assets/content [get]
@@ -132,14 +135,14 @@ func (h *AssetHandler) HandleContent(c *gin.Context) {
 	c.Data(http.StatusOK, "application/octet-stream", content)
 }
 
-// HandleDelete 删除服务端资产。
-// @Summary      删除资产
-// @Description  删除服务端资产内容与元数据；不级联删除已下发的 agent 副本。
+// HandleDelete deletes a server-side asset.
+// @Summary      Delete an asset
+// @Description  Deletes the server-side asset content and metadata; does not cascade to distributed agent copies.
 // @Tags         assets
 // @Produce      json
 // @Security     BearerAuth
-// @Param        name query string true "资产名"
-// @Success      200  {object}  AssetDeleteResponse
+// @Param        name query string true "asset name"
+// @Success      200  {object}  map[string]interface{} // delete result {success}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      404  {object}  ErrorResponse
 // @Router       /assets [delete]
@@ -162,16 +165,17 @@ func (h *AssetHandler) HandleDelete(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": map[string]any{"name": name}})
 }
 
-// HandleSync 按选择器下发资产到 agent（asset.sync 命令 fan-out，10s/台）
-// @Summary      下发资产
-// @Description  按选择器（agentIds/tags 并集）对多台 agent 并发下发 asset.sync：
-// @Description  服务端资产内容内联 base64（与 run_script 内联同口径），agent 落盘其
-// @Description  本地资产目录，响应 data 含各台落盘路径。部分失败不算整体失败：
-// @Description  一律 200，逐台结果在 results 标注（离线 agent 记 "agent offline"）。
+// HandleSync distributes an asset to agents selected by the selector (asset.sync
+// command fan-out, 10s per agent)
+// @Summary      Distribute an asset
+// @Description  Sends asset.sync concurrently to multiple agents selected by the selector (union of agentIds/tags):
+// @Description  the server-side asset content is inlined as base64 (same approach as run_script inlining), agents write it to their
+// @Description  local asset directories, and the response data includes the written paths for each agent. Partial failures do not count as an overall failure:
+// @Description  always returns 200, with per-agent outcomes in results (offline agents are marked "agent offline").
 // @Tags         assets
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request body AssetSyncRequest true "选择器 + 资产名"
+// @Param        request body AssetSyncRequest true "selector + asset name"
 // @Success      200  {object}  BatchSummaryResponse
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse

@@ -18,73 +18,73 @@ import (
 	"gorm.io/gorm"
 )
 
-// fan-out 并发上限：单次批量下发的最大并行 agent 命令数
+// fan-out concurrency limit: maximum parallel agent commands in one batch dispatch
 const maxBatchConcurrency = 8
 
-// 选择器条目上限：防止误传超大列表拖垮请求
+// selector item limit: prevents an accidentally oversized list from overwhelming the request
 const maxBatchSelectorItems = 500
 
-// BatchAgentSelector 批量目标选择器
-// @Description 批量操作的目标选择；agentIds 与 tags 任一非空即可，
-// @Description 同时提供取并集（OR）。匹配 0 台时返回 total=0 而非错误。
+// BatchAgentSelector batch target selector
+// @Description Target selection for batch operations; either agentIds or tags may be non-empty,
+// @Description and supplying both takes the union (OR). Zero matches return total=0 rather than an error.
 type BatchAgentSelector struct {
-	// agentIds 目标 agent ID 列表
+	// agentIds list of target agent IDs
 	AgentIDs []string `json:"agentIds,omitempty" example:"agent-001"`
-	// tags 按标签匹配（命中任一标签即入选）
+	// tags match by tag (a member is selected if any tag matches)
 	Tags []string `json:"tags,omitempty" example:"prod"`
 }
 
-// BatchRunScriptRequest 批量运行脚本请求
+// BatchRunScriptRequest batch run-script request
 type BatchRunScriptRequest struct {
 	BatchAgentSelector
-	// Path 相对 scripts 目录的脚本路径（每台 agent 下发同一路径）
+	// Path script path relative to the scripts directory (the same path is dispatched to every agent)
 	Path string `json:"path" binding:"required" example:"demo.lua"`
 }
 
-// BatchStopScriptRequest 批量停止脚本请求
+// BatchStopScriptRequest batch stop-script request
 type BatchStopScriptRequest struct {
 	BatchAgentSelector
-	// ExecutionID 执行 ID（等于脚本名，与单 agent stop_script 一致）
+	// ExecutionID execution ID (equal to the script name, consistent with single-agent stop_script)
 	ExecutionID string `json:"executionId" binding:"required" example:"demo"`
 }
 
-// BatchTriggerRequest 批量下发触发器请求（trigger.add 语义，
-// 配置字段与单 agent trigger.add 一致）
+// BatchTriggerRequest batch trigger dispatch request (trigger.add semantics,
+// with config fields identical to single-agent trigger.add)
 type BatchTriggerRequest struct {
 	BatchAgentSelector
 	TriggerConfigRequest
 }
 
-// BatchAgentResult 单台 agent 的批量操作结果
+// BatchAgentResult batch operation result for a single agent
 type BatchAgentResult struct {
 	AgentID string `json:"agentId" example:"agent-001"`
 	Success bool   `json:"success" example:"true"`
-	// Error 失败原因（"agent offline" / 命令错误详情等）
+	// Error failure reason ("agent offline" / command error details, etc.)
 	Error string `json:"error,omitempty" example:"agent offline"`
 }
 
-// BatchSummary 批量操作汇总
-// @Description 部分失败不算整体失败：HTTP 200，逐台在 results 标注。
+// BatchSummary batch operation summary
+// @Description Partial failure is not an overall failure: HTTP 200, flagged per agent in results.
 type BatchSummary struct {
-	// Total 匹配的目标 agent 数
+	// Total number of matched target agents
 	Total int `json:"total" example:"5"`
-	// Succeeded 成功台数
+	// Succeeded number of successful agents
 	Succeeded int `json:"succeeded" example:"3"`
-	// Failed 失败台数（含离线）
+	// Failed number of failed agents (including offline)
 	Failed int `json:"failed" example:"2"`
-	// Results 逐台结果（与目标顺序一致）
+	// Results per-agent results (in target order)
 	Results []BatchAgentResult `json:"results"`
 }
 
-// BatchHandler 批量操作处理器：按选择器 fan-out 既有 agent 命令
-// （run_script / stop_script / trigger.add），不引入新命令与传输通道。
+// BatchHandler batch operation handler: fans out existing agent commands by selector
+// (run_script / stop_script / trigger.add), without introducing new commands or transport channels.
 type BatchHandler struct {
 	db       *gorm.DB
 	registry *agent.Registry
 	store    scripts.Store
 }
 
-// NewBatchHandler 创建批量操作处理器
+// NewBatchHandler creates a batch operation handler
 func NewBatchHandler(db *gorm.DB, scriptsDir string, registry *agent.Registry) *BatchHandler {
 	return &BatchHandler{
 		db:       db,
@@ -93,14 +93,14 @@ func NewBatchHandler(db *gorm.DB, scriptsDir string, registry *agent.Registry) *
 	}
 }
 
-// 批量选择器校验错误
+// batch selector validation errors
 var (
 	errBatchEmptySelector    = errors.New("selector requires agentIds or tags")
 	errBatchSelectorTooLarge = fmt.Errorf("selector supports at most %d items", maxBatchSelectorItems)
 )
 
-// parseBatchSelector 清洗选择器条目并校验：皆空 → 错误；任一超过上限 → 错误。
-// 返回清洗后的 (agentIds, tags)。
+// parseBatchSelector cleans the selector entries and validates them: both empty → error; either over the limit → error.
+// Returns the cleaned (agentIds, tags).
 func parseBatchSelector(agentIDs, tags []string) ([]string, []string, error) {
 	clean := func(items []string) []string {
 		out := make([]string, 0, len(items))
@@ -122,13 +122,14 @@ func parseBatchSelector(agentIDs, tags []string) ([]string, []string, error) {
 	return ids, tagList, nil
 }
 
-// resolveTargets 从注册表快照中解析并集目标（agentIds 精确匹配 ∪ tags 命中任一），
-// 去重后按 AgentID 排序返回（注册表为 map，遍历顺序随机，排序保证结果顺序确定）。
+// resolveTargets resolves the union of targets from a registry snapshot (exact agentIds matches ∪ any tag match),
+// deduplicates and returns them sorted by AgentID (the registry is a map with random iteration order; sorting
+// makes the result deterministic).
 func (h *BatchHandler) resolveTargets(agentIDs, tags []string) []*agent.AgentInfo {
 	return resolveBatchTargets(h.registry, agentIDs, tags)
 }
 
-// resolveBatchTargets resolveTargets 的无状态版本（asset sync 等批量下发复用）。
+// resolveBatchTargets stateless version of resolveTargets (reused by asset sync and other batch dispatches).
 func resolveBatchTargets(registry *agent.Registry, agentIDs, tags []string) []*agent.AgentInfo {
 	idSet := make(map[string]bool, len(agentIDs))
 	tagSet := make(map[string]bool, len(tags))
@@ -163,7 +164,7 @@ func resolveBatchTargets(registry *agent.Registry, agentIDs, tags []string) []*a
 	return targets
 }
 
-// runBatch 并发执行 fn（信号量限流），结果按目标顺序写入。
+// runBatch runs fn concurrently (semaphore-throttled), writing results in target order.
 func runBatch(targets []*agent.AgentInfo, fn func(*agent.AgentInfo) (bool, string)) BatchSummary {
 	summary := BatchSummary{
 		Total:   len(targets),
@@ -182,7 +183,7 @@ func runBatch(targets []*agent.AgentInfo, fn func(*agent.AgentInfo) (bool, strin
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			ok, errMsg := fn(info)
-			// 各 goroutine 只写自己的下标，汇总计数在 Wait 之后进行
+			// Each goroutine writes only its own index; summary counts are computed after Wait
 			summary.Results[idx] = BatchAgentResult{AgentID: info.AgentID, Success: ok, Error: errMsg}
 		}(i, target)
 	}
@@ -197,7 +198,7 @@ func runBatch(targets []*agent.AgentInfo, fn func(*agent.AgentInfo) (bool, strin
 	return summary
 }
 
-// commandErrorText 归一单台失败文案：连接错误 → resp["error"] → resp["message"] → 兜底。
+// commandErrorText normalizes per-agent failure text: connection error → resp["error"] → resp["message"] → fallback.
 func commandErrorText(resp map[string]any, err error) string {
 	if err != nil {
 		return err.Error()
@@ -211,15 +212,15 @@ func commandErrorText(resp map[string]any, err error) string {
 	return "agent command failed"
 }
 
-// HandleBatchRunScript 批量运行脚本
-// @Summary      批量运行脚本
-// @Description  按选择器（agentIds/tags 并集）对多台 agent 并发下发 run_script。
-// @Description  脚本路径先经服务端解析（非法路径 400 且不下发）。部分失败不算整体失败：
-// @Description  一律 200，逐台结果在 results 标注（离线 agent 记 "agent offline"）。
+// HandleBatchRunScript batch run script
+// @Summary      Batch run script
+// @Description  Concurrently dispatches run_script to multiple agents selected by selector (union of agentIds/tags).
+// @Description  The script path is resolved server-side first (invalid paths return 400 and nothing is dispatched). Partial failure is not an
+// @Description  overall failure: always HTTP 200, per-agent results are flagged in results (offline agents recorded as "agent offline").
 // @Tags         scripts
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request body BatchRunScriptRequest true "选择器 + 脚本路径"
+// @Param        request body BatchRunScriptRequest true "selector + script path"
 // @Success      200  {object}  BatchSummaryResponse
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -237,7 +238,7 @@ func (h *BatchHandler) HandleBatchRunScript(c *gin.Context) {
 		return
 	}
 
-	// fan-out 之前一次性解析，非法路径零下发
+	// Resolve once before fan-out; an invalid path means zero dispatches
 	scriptPath, err := h.store.Resolve(req.Path)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
@@ -248,9 +249,10 @@ func (h *BatchHandler) HandleBatchRunScript(c *gin.Context) {
 
 	var summary BatchSummary
 	if len(targets) > 0 {
-		// 读取脚本内容内联下发：与单 agent HandleRun 一致（docs/android-agent-design.md
-		// §3.2），Android 等无服务器文件系统的 agent 依赖 content 字段；
-		// 桌面 runtime 忽略 content 继续用 path。零目标时不读文件、零下发。
+		// Read the script content and dispatch it inline, consistent with single-agent HandleRun
+		// (docs/android-agent-design.md §3.2): agents without a server filesystem, such as Android,
+		// rely on the content field; the desktop runtime ignores content and keeps using path.
+		// With zero targets, no file is read and nothing is dispatched.
 		content, err := scripts.ReadInline(scriptPath)
 		if err != nil {
 			if errors.Is(err, scripts.ErrScriptTooLarge) {
@@ -284,10 +286,11 @@ func (h *BatchHandler) HandleBatchRunScript(c *gin.Context) {
 		})
 	}
 
-	// Execution 记录（ADR: Execution as the Platform Core Object）：batch 为
-	// fan-out 语义，遵守「DB 写在 fan-out 之后串行执行」纪律——runBatch 结果
-	// 按目标顺序携带逐台 (AgentID, Success, Error)，据此串行落库。offline 未
-	// 下发不建行（与单发 HandleRun 在 selectAgent 失败时不建行语义一致）。
+	// Execution records (ADR: Execution as the Platform Core Object): batch has fan-out semantics,
+	// following the "DB writes execute serially after fan-out" discipline — runBatch results carry
+	// per-agent (AgentID, Success, Error) in target order, and persistence runs serially from that.
+	// Offline agents were never dispatched and get no row (matching single-shot HandleRun, which
+	// also skips the row when selectAgent fails).
 	startedAt := time.Now()
 	for _, r := range summary.Results {
 		if r.Error == "agent offline" {
@@ -314,7 +317,7 @@ func (h *BatchHandler) HandleBatchRunScript(c *gin.Context) {
 		})
 	}
 
-	// DB 写在 fan-out 之后串行执行
+	// DB writes execute serially after fan-out
 	if summary.Succeeded > 0 {
 		h.db.Model(&models.Script{}).Where("path = ?", scripts.DisplayPath(h.store.Root(), scriptPath)).Updates(map[string]any{
 			"is_running": true,
@@ -327,13 +330,13 @@ func (h *BatchHandler) HandleBatchRunScript(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": summary})
 }
 
-// HandleBatchStopScript 批量停止脚本
-// @Summary      批量停止脚本
-// @Description  按选择器对多台 agent 并发下发 stop_script，语义同批量运行脚本
+// HandleBatchStopScript batch stop script
+// @Summary      Batch stop script
+// @Description  Concurrently dispatches stop_script to multiple agents by selector, with the same semantics as batch run script
 // @Tags         scripts
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request body BatchStopScriptRequest true "选择器 + 执行 ID"
+// @Param        request body BatchStopScriptRequest true "selector + execution ID"
 // @Success      200  {object}  BatchSummaryResponse
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -377,14 +380,14 @@ func (h *BatchHandler) HandleBatchStopScript(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": summary})
 }
 
-// HandleBatchTrigger 批量下发触发器
-// @Summary      批量下发触发器
-// @Description  按选择器对多台 agent 并发下发 trigger.add，配置字段与单 agent
-// @Description  POST /api/agents/:agentId/triggers 完全一致（name 必填）
+// HandleBatchTrigger batch trigger dispatch
+// @Summary      Batch trigger dispatch
+// @Description  Concurrently dispatches trigger.add to multiple agents by selector, with config fields exactly identical to the
+// @Description  single-agent POST /api/agents/:agentId/triggers (name required)
 // @Tags         agents
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request body BatchTriggerRequest true "选择器 + 触发器配置"
+// @Param        request body BatchTriggerRequest true "selector + trigger config"
 // @Success      200  {object}  BatchSummaryResponse
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -430,7 +433,7 @@ func (h *BatchHandler) HandleBatchTrigger(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": summary})
 }
 
-// batchAuditMeta 批量审计 meta：选择器 + 结果摘要 + 命中目标。
+// batchAuditMeta batch audit meta: selector + result summary + matched targets.
 func batchAuditMeta(ids, tags []string, summary BatchSummary) map[string]any {
 	matched := make([]string, 0, len(summary.Results))
 	for _, r := range summary.Results {

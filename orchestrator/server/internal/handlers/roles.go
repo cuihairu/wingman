@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// RoleHandler 角色与权限目录管理（admin）
+// RoleHandler manages roles and the permission catalog (admin)
 type RoleHandler struct {
 	db *gorm.DB
 }
@@ -61,9 +61,9 @@ func toRoleDTO(r models.Role) roleDTO {
 	return dto
 }
 
-// HandleListRoles 角色列表（含权限）
-// @Summary      角色列表
-// @Description  返回全部角色（内置优先）；需要 roles:manage 权限（admin 自动放行）
+// HandleListRoles lists roles (including their permissions)
+// @Summary      List roles
+// @Description  Returns all roles (built-in roles first); requires the roles:manage permission (admin is allowed automatically)
 // @Tags         admin-roles
 // @Produce      json
 // @Security     BearerAuth
@@ -85,13 +85,13 @@ func (h *RoleHandler) HandleListRoles(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items, "total": len(items)})
 }
 
-// HandleGetRole 单个角色
-// @Summary      角色详情
-// @Description  按 code（或兼容 :id 形式）返回单个角色及其权限
+// HandleGetRole returns a single role
+// @Summary      Role details
+// @Description  Returns a single role and its permissions by code (also accepts the legacy :id form)
 // @Tags         admin-roles
 // @Produce      json
 // @Security     BearerAuth
-// @Param        code  path  string  true  "角色 code"
+// @Param        code  path  string  true  "role code"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -106,13 +106,13 @@ func (h *RoleHandler) HandleGetRole(c *gin.Context) {
 	c.JSON(http.StatusOK, toRoleDTO(role))
 }
 
-// HandleListPermissions 权限目录
-// @Summary      权限目录（resource:action）
-// @Description  返回全部权限码目录，支持按分类过滤；需要 users:manage 或 roles:manage 权限
+// HandleListPermissions lists the permission catalog
+// @Summary      Permission catalog (resource:action)
+// @Description  Returns the full catalog of permission codes, optionally filtered by category; requires users:manage or roles:manage
 // @Tags         admin-roles
 // @Produce      json
 // @Security     BearerAuth
-// @Param        category  query  string  false  "按分类过滤"
+// @Param        category  query  string  false  "Filter by category"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
@@ -131,14 +131,14 @@ func (h *RoleHandler) HandleListPermissions(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": perms, "total": len(perms)})
 }
 
-// HandleCreateRole 创建自定义角色
-// @Summary      创建角色
-// @Description  新建自定义角色并绑定权限（内置 admin code 保留）；需要 roles:manage 权限
+// HandleCreateRole creates a custom role
+// @Summary      Create a role
+// @Description  Creates a custom role and binds permissions (the built-in admin code is reserved); requires roles:manage
 // @Tags         admin-roles
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  object  true  "角色定义"  example({"code":"operator","name":"操作员","permissions":["agents:manage"]})
+// @Param        request  body  object  true  "role definition"  example({"code":"operator","name":"Operator","permissions":["agents:manage"]})
 // @Success      201  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -184,15 +184,15 @@ func (h *RoleHandler) HandleCreateRole(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"success": true, "role": toRoleDTO(role)})
 }
 
-// HandleUpdateRole 更新角色（内置角色仅允许改权限，不改 code/name）
-// @Summary      更新角色
-// @Description  自定义角色可改名称/描述，权限可更新（admin 角色保持通配不变）；需要 roles:manage 权限
+// HandleUpdateRole updates a role (built-in roles may only change permissions, not code/name)
+// @Summary      Update a role
+// @Description  Custom roles can change name/description and permissions (the admin role keeps its wildcard); requires roles:manage
 // @Tags         admin-roles
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        code     path  string  true  "角色 code"
-// @Param        request  body  object  true  "角色更新"  example({"name":"操作员","permissions":["agents:manage"]})
+// @Param        code     path  string  true  "role code"
+// @Param        request  body  object  true  "role update"  example({"name":"Operator","permissions":["agents:manage"]})
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -221,7 +221,7 @@ func (h *RoleHandler) HandleUpdateRole(c *gin.Context) {
 		h.db.Model(&role).Updates(map[string]any{"name": role.Name, "description": role.Description})
 	}
 
-	// 权限可更新（含内置角色，便于微调；admin 角色保持通配不变）
+	// Permissions can be updated (including built-in roles, for fine-tuning; the admin role keeps its wildcard)
 	if role.Code != rbac.AdminRole && req.Permissions != nil {
 		if err := h.assignPermissions(c, &role, req.Permissions); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
@@ -235,13 +235,13 @@ func (h *RoleHandler) HandleUpdateRole(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "role": toRoleDTO(role)})
 }
 
-// HandleDeleteRole 删除自定义角色（内置角色禁止删除）
-// @Summary      删除角色
-// @Description  删除自定义角色并清理权限关联；内置角色或仍被用户引用时拒绝；需要 roles:manage 权限
+// HandleDeleteRole deletes a custom role (built-in roles cannot be deleted)
+// @Summary      Delete a role
+// @Description  Deletes a custom role and clears its permission links; rejects built-in roles or roles still assigned to users; requires roles:manage
 // @Tags         admin-roles
 // @Produce      json
 // @Security     BearerAuth
-// @Param        code  path  string  true  "角色 code"
+// @Param        code  path  string  true  "role code"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -258,14 +258,14 @@ func (h *RoleHandler) HandleDeleteRole(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": "cannot delete builtin role"})
 		return
 	}
-	// 防止删除仍被用户引用的角色
+	// Prevent deletion of roles still assigned to users
 	var count int64
 	h.db.Model(&models.User{}).Where("role = ?", role.Code).Count(&count)
 	if count > 0 {
 		c.JSON(http.StatusConflict, gin.H{"success": false, "error": "role is still assigned to users"})
 		return
 	}
-	if err := h.db.Select("Permissions").Delete(&role).Error; err != nil { // 清理多对多关联
+	if err := h.db.Select("Permissions").Delete(&role).Error; err != nil { // clear the many-to-many association
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "failed to delete role"})
 		return
 	}
@@ -277,7 +277,7 @@ func (h *RoleHandler) HandleDeleteRole(c *gin.Context) {
 func (h *RoleHandler) findByCodeParam(c *gin.Context) (models.Role, bool) {
 	code := strings.TrimSpace(c.Param("code"))
 	if code == "" {
-		// 兼容 :id 形式
+		// Accept the legacy :id form
 		code = strings.TrimSpace(c.Param("id"))
 	}
 	if code == "" {
@@ -297,7 +297,7 @@ func (h *RoleHandler) findByCodeParam(c *gin.Context) (models.Role, bool) {
 	return role, true
 }
 
-// assignPermissions 校验并替换角色权限
+// assignPermissions validates and replaces a role's permissions
 func (h *RoleHandler) assignPermissions(c *gin.Context, role *models.Role, codes []string) error {
 	codes = normalizeCodes(codes)
 	if len(codes) == 0 {

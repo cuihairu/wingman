@@ -11,64 +11,64 @@ import (
 	"gorm.io/gorm"
 )
 
-// CreateTeamRequest 创建团队请求体
+// CreateTeamRequest create-team request body
 type CreateTeamRequest struct {
-	// 团队名称（必填）
+	// team name (required)
 	Name string `json:"name" binding:"required" example:"night-farm"`
-	// 团队描述
-	Description string `json:"description" example:"夜间挂机协同小队"`
+	// team description
+	Description string `json:"description" example:"night-time farming squad"`
 }
 
-// TeamMessageRequest 团队范围收件箱推送请求体
-// @Description 向团队全部「已绑定设备」成员各入队一条 inbox.message
-// @Description 推送由 TeamManager 通知回调实时下发给在线 agent，离线成员消息留在内存缓冲。
+// TeamMessageRequest team-wide inbox push request body
+// @Description Enqueue one inbox.message for every "device-bound" member of the team
+// @Description The push is delivered in real time to online agents via the TeamManager notification callback; offline members' messages stay in the in-memory buffer.
 type TeamMessageRequest struct {
-	// MessageType 消息类型（自由字符串，runtime inbox 模块按此分派回调）
+	// MessageType message type (free-form string; the runtime inbox module dispatches callbacks by it)
 	MessageType string `json:"messageType" binding:"required" example:"system.notice"`
-	// Payload 消息体（原样透传给 runtime inbox 队列）
-	Payload map[string]any `json:"payload" example:"{\"title\":\"维护窗口\"}"`
+	// Payload message body (passed through unchanged to the runtime inbox queue)
+	Payload map[string]any `json:"payload" example:"{\"title\":\"maintenance window\"}"`
 }
 
-// TeamMessageResult 单个成员的推送结果
+// TeamMessageResult push result for a single member
 type TeamMessageResult struct {
-	// MemberID 团队成员 ID
+	// MemberID team member ID
 	MemberID string `json:"memberId"`
-	// AgentID 成员绑定的 agent ID（未绑定设备时为空）
+	// AgentID agent ID bound to the member (empty when no device is bound)
 	AgentID string `json:"agentId,omitempty"`
-	// MsgID 入队后的收件箱消息 ID
+	// MsgID inbox message ID after enqueue
 	MsgID string `json:"msgId,omitempty"`
-	// Skipped 跳过原因（成员未绑定设备时给出）
+	// Skipped skip reason (given when the member has no bound device)
 	Skipped string `json:"skipped,omitempty"`
 }
 
-// TeamMessageSummary 团队推送汇总
+// TeamMessageSummary team push summary
 type TeamMessageSummary struct {
-	// TeamID 目标团队
+	// TeamID target team
 	TeamID string `json:"teamId"`
-	// Total 成员总数（含未绑定设备的成员）
+	// Total total member count (including members without a bound device)
 	Total int `json:"total"`
-	// Delivered 已入队的消息数
+	// Delivered number of enqueued messages
 	Delivered int `json:"delivered"`
-	// Skipped 跳过的成员数（未绑定设备）
+	// Skipped number of skipped members (no bound device)
 	Skipped int `json:"skipped"`
-	// Results 逐成员结果（按 memberID 升序）
+	// Results per-member results (ascending by memberID)
 	Results []TeamMessageResult `json:"results"`
 }
 
-// TeamHandler 团队处理器：为多 agent 协作（runtime team.join）提供建团、
-// 查询与团队范围收件箱推送入口。团队运行时状态由 FrameListener 内的
-// TeamManager 持有（agent 通道），本 handler 只负责 HTTP 面适配。
+// TeamHandler team handler: provides team creation, querying, and team-wide inbox
+// push endpoints for multi-agent collaboration (runtime team.join). Team runtime state is
+// held by TeamManager inside FrameListener (agent channel); this handler only adapts the HTTP surface.
 type TeamHandler struct {
 	db      *gorm.DB
 	teamMgr *agentPkg.TeamManager
 }
 
-// NewTeamHandler 创建团队处理器
+// NewTeamHandler creates a team handler
 func NewTeamHandler(db *gorm.DB, teamMgr *agentPkg.TeamManager) *TeamHandler {
 	return &TeamHandler{db: db, teamMgr: teamMgr}
 }
 
-// teamView 团队对外视图：TeamManager.InfoOf 基础字段 + 成员到设备的映射。
+// teamView team external view: TeamManager.InfoOf base fields + member-to-device mapping.
 func (h *TeamHandler) teamView(teamID string) (map[string]any, error) {
 	info, err := h.teamMgr.GetTeamInfo(teamID)
 	if err != nil {
@@ -82,16 +82,16 @@ func (h *TeamHandler) teamView(teamID string) (map[string]any, error) {
 	return info, nil
 }
 
-// HandleCreate 创建团队
-// @Summary      创建团队
-// @Description  创建多 agent 协作团队，创建者（当前登录用户）即 leader；runtime agent 随后通过 team.join（teamId + memberId + agentId）加入该团队。需要 agents:manage 权限
+// HandleCreate create a team
+// @Summary      Create team
+// @Description  Creates a multi-agent collaboration team; the creator (currently logged-in user) becomes the leader; runtime agents then join the team via team.join (teamId + memberId + agentId). Requires agents:manage permission
 // @Tags         teams
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  CreateTeamRequest  true  "团队信息"
-// @Success      200  {object}  map[string]interface{} "data.teamId 为新建团队 ID"
-// @Failure      400  {object}  ErrorResponse "请求体格式错误或名称为空"
+// @Param        request  body  CreateTeamRequest  true  "team info"
+// @Success      200  {object}  map[string]interface{} "data.teamId is the new team ID"
+// @Failure      400  {object}  ErrorResponse "malformed request body or empty name"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
 // @Router       /teams [post]
@@ -108,28 +108,28 @@ func (h *TeamHandler) HandleCreate(c *gin.Context) {
 		return
 	}
 
-	// 创建者即 leader：leaderID 取当前登录用户名；leaderAgentID 暂为空，
-	// 由 runtime agent 后续经 team.join 以 memberId + agentId 关联。
+	// The creator is the leader: leaderID is the currently logged-in username; leaderAgentID
+	// is initially empty and is later associated by the runtime agent via team.join with memberId + agentId.
 	_, actor, _ := middleware.GetCurrentUser(c)
 	team := h.teamMgr.CreateTeamNamed(name, req.Description, actor, "")
 	WriteAuditLog(h.db, actor, "team.create", team.TeamID, map[string]any{"name": name})
 
-	// 直接格式化刚创建的团队对象（InfoOf）；按 teamID 回查在此处不可能失败，
-	// 不引入不可达的错误分支。
+	// Format the freshly created team object directly (InfoOf); looking the team up by teamID
+	// cannot fail here, so no unreachable error branch is introduced.
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data":    h.teamMgr.InfoOf(team),
 	})
 }
 
-// HandleList 团队列表
-// @Summary      团队列表
-// @Description  列出全部团队（按 teamId 升序），含成员-设备映射；团队运行时状态由 agent 通道
-// @Description  的 TeamManager 持有，服务重启后丢失，这里只反映当前在线视图。需要 agents:manage 权限
+// HandleList team list
+// @Summary      Team list
+// @Description  Lists all teams (ascending by teamId), including member-device mappings; team runtime state is held
+// @Description  by the TeamManager in the agent channel and is lost on service restart, so this reflects only the current online view. Requires agents:manage permission
 // @Tags         teams
 // @Produce      json
 // @Security     BearerAuth
-// @Success      200  {object}  map[string]interface{} "data 为团队视图数组"
+// @Success      200  {object}  map[string]interface{} "data is an array of team views"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
 // @Router       /teams [get]
@@ -140,17 +140,17 @@ func (h *TeamHandler) HandleList(c *gin.Context) {
 	})
 }
 
-// HandleGet 团队详情
-// @Summary      团队详情
-// @Description  单个团队的视图（基础字段 + 成员到设备的映射 memberAgents）。需要 agents:manage 权限
+// HandleGet team details
+// @Summary      Team details
+// @Description  View of a single team (base fields + the memberAgents member-to-device mapping). Requires agents:manage permission
 // @Tags         teams
 // @Produce      json
 // @Security     BearerAuth
-// @Param        teamId  path  string  true  "团队 ID"
-// @Success      200  {object}  map[string]interface{} "data 为团队视图"
+// @Param        teamId  path  string  true  "team ID"
+// @Success      200  {object}  map[string]interface{} "data is the team view"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
-// @Failure      404  {object}  ErrorResponse "团队不存在（或已被解散）"
+// @Failure      404  {object}  ErrorResponse "team does not exist (or has been disbanded)"
 // @Router       /teams/{teamId} [get]
 func (h *TeamHandler) HandleGet(c *gin.Context) {
 	teamID := c.Param("teamId")
@@ -162,22 +162,22 @@ func (h *TeamHandler) HandleGet(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": view})
 }
 
-// HandleSendMessage 团队范围收件箱推送
-// @Summary      向团队全部成员下发收件箱消息
-// @Description  解析团队成员到设备的映射，对每个已绑定设备的成员入队一条 inbox.message
-// @Description  （TeamManager 通知回调实时推送给在线 agent，离线成员保留在内存缓冲）；
-// @Description  未绑定设备的成员记入 skipped。需要 agents:manage 权限
+// HandleSendMessage team-wide inbox push
+// @Summary      Deliver an inbox message to all team members
+// @Description  Resolves the team's member-to-device mapping and enqueues one inbox.message for each device-bound member
+// @Description  (the TeamManager notification callback pushes it to online agents in real time; offline members keep it in the in-memory buffer);
+// @Description  members without a bound device are recorded in skipped. Requires agents:manage permission
 // @Tags         teams
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        teamId  path  string  true  "团队 ID"
-// @Param        request body  TeamMessageRequest true "消息类型与消息体"
-// @Success      200  {object}  map[string]interface{} "data 为逐成员推送汇总"
-// @Failure      400  {object}  ErrorResponse "请求体格式错误或 messageType 为空"
+// @Param        teamId  path  string  true  "team ID"
+// @Param        request body  TeamMessageRequest true "message type and message body"
+// @Success      200  {object}  map[string]interface{} "data is the per-member push summary"
+// @Failure      400  {object}  ErrorResponse "malformed request body or empty messageType"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
-// @Failure      404  {object}  ErrorResponse "团队不存在（或已被解散）"
+// @Failure      404  {object}  ErrorResponse "team does not exist (or has been disbanded)"
 // @Router       /teams/{teamId}/messages [post]
 func (h *TeamHandler) HandleSendMessage(c *gin.Context) {
 	teamID := c.Param("teamId")
@@ -197,7 +197,7 @@ func (h *TeamHandler) HandleSendMessage(c *gin.Context) {
 		return
 	}
 
-	// 成员结果按 memberID 升序输出（map 遍历无序）
+	// Member results are output ascending by memberID (map iteration is unordered)
 	members := make([]string, 0, len(agents))
 	for memberID := range agents {
 		members = append(members, memberID)
@@ -216,7 +216,8 @@ func (h *TeamHandler) HandleSendMessage(c *gin.Context) {
 	for _, memberID := range members {
 		agentID := agents[memberID]
 		if strings.TrimSpace(agentID) == "" {
-			// 未绑定设备的成员（人肉成员）不向空 agentID 入队，避免污染收件箱
+			// Members without a bound device (human members) are not enqueued against an empty agentID,
+			// avoiding inbox pollution
 			summary.Results = append(summary.Results, TeamMessageResult{
 				MemberID: memberID,
 				Skipped:  "no device bound",

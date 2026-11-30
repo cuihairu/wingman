@@ -18,13 +18,15 @@ import (
 	"gorm.io/gorm"
 )
 
-// UpdateHandler 自动更新发布与 manifest（ROADMAP M8.1）。
-// 发布写接口走 admin 路由组；latest/download 公开只读（仅版本号与校验值，
-// 无敏感数据），供 runtime/客户端 outbound 轮询（架构约束：runtime 只出站
-// 连 Go server，不经 JWT 的 transport 通道）。
+// UpdateHandler publishes auto-update releases and manifests (ROADMAP M8.1).
+// Write endpoints sit under the admin route group; latest/download are public
+// read-only (version numbers and checksums only, no sensitive data) for
+// runtime/client outbound polling (architecture constraint: the runtime only
+// makes outbound connections to the Go server, not through the JWT transport
+// channel).
 type UpdateHandler struct {
 	db  *gorm.DB
-	dir string // 制品根目录（config.UpdatesDir）
+	dir string // artifact root directory (config.UpdatesDir)
 }
 
 func NewUpdateHandler(db *gorm.DB, dir string) *UpdateHandler {
@@ -34,9 +36,11 @@ func NewUpdateHandler(db *gorm.DB, dir string) *UpdateHandler {
 var updateVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
 var updateNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$`)
 
-// compareUpdateVersions 语义化版本比较（与 C++ 客户端 lib/wingman
-// update.cpp compareVersions 同口径）：先按 x.y.z 数值分量比较；三元组
-// 相同则正式版本 > 预发布（1.2.3 > 1.2.3-beta.1）；都相同按后缀字典序。
+// compareUpdateVersions performs semantic version comparison (same semantics
+// as the C++ client lib/wingman update.cpp compareVersions): compare the x.y.z
+// numeric components first; if the triples are equal, a release outranks a
+// prerelease (1.2.3 > 1.2.3-beta.1); if both are equal, compare suffixes
+// lexicographically.
 func compareUpdateVersions(a, b string) int {
 	an, as := splitUpdateVersion(a)
 	bn, bs := splitUpdateVersion(b)
@@ -52,7 +56,7 @@ func compareUpdateVersions(a, b string) int {
 		return 0
 	}
 	if as == "" {
-		return 1 // 正式版高于预发布
+		return 1 // release outranks prerelease
 	}
 	if bs == "" {
 		return -1
@@ -65,7 +69,7 @@ func compareUpdateVersions(a, b string) int {
 
 func splitUpdateVersion(v string) ([3]int, string) {
 	var nums [3]int
-	main, _, _ := strings.Cut(v, "+") // 构建元数据不参与比较（semver §10）
+	main, _, _ := strings.Cut(v, "+") // build metadata is excluded from comparison (semver §10)
 	if idx := strings.IndexByte(main, '-'); idx >= 0 {
 		if n, err := parseUpdateTriple(main[:idx]); err == nil {
 			nums = n
@@ -94,16 +98,17 @@ func parseUpdateTriple(s string) ([3]int, error) {
 	return nums, nil
 }
 
-// artifactPath 组装制品路径（dir/<channel>/<platform>-<arch>/<fileName>），
-// 保证结果恒在 dir 内（防 .. 穿越）。
+// artifactPath assembles the artifact path (dir/<channel>/<platform>-<arch>/<fileName>),
+// guaranteeing the result always stays inside dir (prevents .. traversal).
 func (h *UpdateHandler) artifactPath(channel, platform, arch, fileName string) (string, error) {
 	if !updateNameRe.MatchString(fileName) {
 		return "", fmt.Errorf("unsafe file name")
 	}
-	// 纵深防御：发布路径上 mime/multipart 已把文件名归一到 basename
-	// （Part.FileName 剥离目录分量，"../evil.exe" 到手已是 "evil.exe"），
-	// 本检查兜住绕过发布校验直接落库的异常记录（下载路径以 DB 中
-	// FileName 重新拼路径）。
+	// Defense in depth: on the publish path mime/multipart already normalizes
+	// the file name to a basename (Part.FileName strips directory components,
+	// so "../evil.exe" arrives as "evil.exe"); this check catches abnormal
+	// records that bypass publish validation and land in the DB directly
+	// (the download path rebuilds the path from the DB FileName).
 	if filepath.Base(fileName) != fileName {
 		return "", fmt.Errorf("path escaping artifact name")
 	}
@@ -115,24 +120,24 @@ func (h *UpdateHandler) artifactPath(channel, platform, arch, fileName string) (
 	return full, nil
 }
 
-// HandlePublish 发布新版本（multipart 表单：file + version/channel/
-// platform/arch/notes/mandatory）
-// @Summary      发布自动更新版本
-// @Description  admin 上传安装制品；服务端实测 sha256/size 并落库，
+// HandlePublish publishes a new version (multipart form: file + version/channel/
+// platform/arch/notes/mandatory)
+// @Summary      Publish an auto-update release
+// @Description  Admin uploads the installer artifact; the server measures sha256/size and stores the release;
 //
-//	同 channel+platform+arch+version 重复返回 409
+//	a duplicate channel+platform+arch+version returns 409
 //
 // @Tags         update
 // @Accept       multipart/form-data
 // @Produce      json
 // @Security     BearerAuth
-// @Param        file       formData file   true  "安装制品"
-// @Param        version    formData string true  "x.y.z[-后缀]"
+// @Param        file       formData file   true  "installer artifact"
+// @Param        version    formData string true  "x.y.z[-suffix]"
 // @Param        channel    formData string true  "stable/beta/nightly"
 // @Param        platform   formData string true  "windows/macos/linux"
 // @Param        arch       formData string true  "amd64/arm64"
-// @Param        notes      formData string false "发布说明"
-// @Param        mandatory  formData string false "true=强制更新"
+// @Param        notes      formData string false "release notes"
+// @Param        mandatory  formData string false "true=mandatory update"
 // @Success      201  {object}  object
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -169,8 +174,9 @@ func (h *UpdateHandler) HandlePublish(c *gin.Context) {
 	defer file.Close()
 
 	_, username, _ := middleware.GetCurrentUser(c)
-	// 同 channel+platform+arch+version 视为已发布：拒绝覆盖（已分发制品的
-	// sha256 与 DB 记录必须一致，更新走新版本号）
+	// An existing channel+platform+arch+version is considered already published:
+	// reject overwrites (the sha256 of a distributed artifact must match the DB
+	// record; updates go out under a new version number)
 	var existing models.UpdateRelease
 	if err := h.db.Where("channel = ? AND platform = ? AND arch = ? AND version = ?",
 		channel, platform, arch, version).First(&existing).Error; err == nil {
@@ -254,18 +260,18 @@ func (h *UpdateHandler) HandlePublish(c *gin.Context) {
 	})
 }
 
-// HandleLatest 查询最新 manifest（channel/platform/arch 可空，默认
-// stable/windows/amd64）
-// @Summary      查询最新自动更新版本
-// @Description  公开只读：返回最新 manifest（version/url/sha256/size/notes）；
+// HandleLatest queries the latest manifest (channel/platform/arch are optional,
+// defaulting to stable/windows/amd64)
+// @Summary      Query the latest auto-update release
+// @Description  Public read-only: returns the latest manifest (version/url/sha256/size/notes);
 //
-//	版本比较在 Go 侧语义化比较（非 SQL 字典序）
+//	version comparison is done semantically in Go (not SQL lexicographic order)
 //
 // @Tags         update
 // @Produce      json
-// @Param        channel  query string false "默认 stable"
-// @Param        platform query string false "默认 windows"
-// @Param        arch    query string false "默认 amd64"
+// @Param        channel  query string false "defaults to stable"
+// @Param        platform query string false "defaults to windows"
+// @Param        arch    query string false "defaults to amd64"
 // @Success      200  {object}  object
 // @Failure      404  {object}  ErrorResponse
 // @Router       /api/v1/update/latest [get]
@@ -302,20 +308,22 @@ func (h *UpdateHandler) HandleLatest(c *gin.Context) {
 			"notes":       latest.Notes,
 			"mandatory":   latest.Mandatory,
 			"publishedAt": latest.CreatedAt,
-			// fileName 让客户端按原始上传名（含扩展名）落盘；url 末段是发布
-			// ID 数字，没有扩展名，直接用它会导致下载产物无法双击安装。
+			// fileName lets the client save the file under the original upload
+			// name (including its extension); the last url segment is a numeric
+			// release ID with no extension, so using it directly would make the
+			// downloaded artifact impossible to double-click and install.
 			"fileName": latest.FileName,
 		},
 	})
 }
 
-// HandleDownload 下载制品（按 ID）
-// @Summary      下载自动更新制品
-// @Description  公开只读：返回制品文件并带 X-Release-Sha256 响应头供客户端校验
+// HandleDownload downloads an artifact (by ID)
+// @Summary      Download an auto-update artifact
+// @Description  Public read-only: returns the artifact file with an X-Release-Sha256 response header for client verification
 // @Tags         update
 // @Produce      octet-stream
-// @Param        id   path int true  "发布 ID"
-// @Success      200  file
+// @Param        id   path int true  "release ID"
+// @Success      200  {file}  binary
 // @Failure      404  {object}  ErrorResponse
 // @Router       /api/v1/update/download/{id} [get]
 func (h *UpdateHandler) HandleDownload(c *gin.Context) {
@@ -343,9 +351,9 @@ func (h *UpdateHandler) HandleDownload(c *gin.Context) {
 	c.File(dstPath)
 }
 
-// HandleList 发布列表（admin，运维/审计）
-// @Summary      自动更新发布列表
-// @Description  admin：列出全部发布记录（按时间倒序）
+// HandleList lists releases (admin, operations/audit)
+// @Summary      List auto-update releases
+// @Description  Admin: lists all release records (newest first)
 // @Tags         update
 // @Produce      json
 // @Security     BearerAuth

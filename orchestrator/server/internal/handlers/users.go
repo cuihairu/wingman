@@ -18,7 +18,7 @@ const (
 	maxUsernameLen = 32
 )
 
-// UserHandler 用户管理（admin）
+// UserHandler manages users (admin).
 type UserHandler struct {
 	db *gorm.DB
 }
@@ -48,16 +48,16 @@ type listUsersResponse struct {
 	Total int64             `json:"total"`
 }
 
-// HandleList 用户列表（分页）
-// @Summary      用户列表（分页/过滤）
-// @Description  返回不含密码字段的安全用户信息；需要 users:manage 权限
+// HandleList lists users (paginated)
+// @Summary      List users (pagination/filtering)
+// @Description  Returns safe user information without password fields; requires users:manage permission
 // @Tags         admin-users
 // @Produce      json
 // @Security     BearerAuth
-// @Param        page      query  int     false  "页码"        default(1)
-// @Param        size      query  int     false  "每页条数"    default(20)
-// @Param        role      query  string  false  "角色过滤"
-// @Param        keyword   query  string  false  "关键字"
+// @Param        page      query  int     false  "page number"   default(1)
+// @Param        size      query  int     false  "items per page" default(20)
+// @Param        role      query  string  false  "role filter"
+// @Param        keyword   query  string  false  "keyword"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
@@ -94,13 +94,13 @@ func (h *UserHandler) HandleList(c *gin.Context) {
 	c.JSON(http.StatusOK, listUsersResponse{Items: items, Total: total})
 }
 
-// HandleGet 单个用户
-// @Summary      用户详情
-// @Description  返回不含密码字段的安全用户信息；需要 users:manage 权限
+// HandleGet returns a single user
+// @Summary      User details
+// @Description  Returns safe user information without password fields; requires users:manage permission
 // @Tags         admin-users
 // @Produce      json
 // @Security     BearerAuth
-// @Param        id  path  int  true  "用户 ID"
+// @Param        id  path  int  true  "user ID"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -115,14 +115,14 @@ func (h *UserHandler) HandleGet(c *gin.Context) {
 	c.JSON(http.StatusOK, user.ToSafe())
 }
 
-// HandleCreate 创建用户
-// @Summary      创建用户
-// @Description  校验用户名格式/密码强度/角色存在性后创建；需要 users:manage 权限
+// HandleCreate creates a user
+// @Summary      Create a user
+// @Description  Validates the username format/password strength/role existence, then creates the user; requires users:manage permission
 // @Tags         admin-users
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body      object  true  "用户创建"  example({"username":"bob","password":"...","role":"viewer"})
+// @Param        request  body      object  true  "user creation"  example({"username":"bob","password":"...","role":"viewer"})
 // @Success      201  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -183,15 +183,15 @@ func (h *UserHandler) HandleCreate(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"success": true, "user": user.ToSafe()})
 }
 
-// HandleUpdate 更新用户（角色/启用状态；不改密码）
-// @Summary      更新用户
-// @Description  更新角色/启用状态，不改密码；需要 users:manage 权限
+// HandleUpdate updates a user (role/active status; password unchanged)
+// @Summary      Update a user
+// @Description  Updates the role/active status without changing the password; requires users:manage permission
 // @Tags         admin-users
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        id       path  int     true  "用户 ID"
-// @Param        request  body  object  true  "更新字段"  example({"role":"operator","active":true})
+// @Param        id       path  int     true  "user ID"
+// @Param        request  body  object  true  "fields to update"  example({"role":"operator","active":true})
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -246,15 +246,15 @@ func (h *UserHandler) HandleUpdate(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "user": user.ToSafe()})
 }
 
-// HandleResetPassword 重置用户密码
-// @Summary      重置用户密码
-// @Description  管理员重置任意用户密码（校验强度）；需要 users:manage 权限
+// HandleResetPassword resets a user's password
+// @Summary      Reset a user's password
+// @Description  Lets an admin reset any user's password (strength is validated); requires users:manage permission
 // @Tags         admin-users
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        id       path  int     true  "用户 ID"
-// @Param        request  body  object  true  "新密码"  example({"newPassword":"..."})
+// @Param        id       path  int     true  "user ID"
+// @Param        request  body  object  true  "new password"  example({"newPassword":"..."})
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -290,13 +290,13 @@ func (h *UserHandler) HandleResetPassword(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-// HandleDelete 删除用户（禁止删除自身与内置 admin）
-// @Summary      删除用户
-// @Description  禁止删除自身与内置 admin 账户；需要 users:manage 权限
+// HandleDelete deletes a user (deleting yourself or the builtin admin is forbidden)
+// @Summary      Delete a user
+// @Description  Deleting yourself or the builtin admin account is forbidden; requires users:manage permission
 // @Tags         admin-users
 // @Produce      json
 // @Security     BearerAuth
-// @Param        id  path  int  true  "用户 ID"
+// @Param        id  path  int  true  "user ID"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse

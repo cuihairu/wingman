@@ -1,29 +1,38 @@
 package handlers
 
-// 密钥保险箱 HTTP 适配层。加密落库与解锁会话在 internal/vault 的 provider
-// 实现（默认 local：主口令派生 KEK 包裹 per-user DEK，解锁期 DEK 只驻留
-// 内存，空闲 30 分钟自动锁回；可经 WINGMAN_VAULT_PROVIDER 切换实现）。
-// 本层统一负责三件事，provider 实现不重复做：
-//   - 请求形状校验（非空、协议白名单、端口归一、export 显式确认）；
-//   - 审计（WriteAuditLog，敏感值不进审计——见各 handler）；
-//   - provider sentinel 错误 → HTTP 状态码映射（vaultErrStatus）。
+// Vault HTTP adapter layer. Encrypted storage and unlock sessions are implemented
+// by the provider in internal/vault (default local: a master-password-derived KEK
+// wraps a per-user DEK; while unlocked the DEK stays in memory only and auto-locks
+// after 30 minutes idle; the implementation can be switched via WINGMAN_VAULT_PROVIDER).
+// This layer handles three concerns uniformly, which provider implementations do
+// not duplicate:
+//   - Request shape validation (non-empty, protocol allow-list, port normalization,
+//     explicit export confirmation);
+//   - Auditing (WriteAuditLog, sensitive values never enter audits — see each handler);
+//   - Provider sentinel error → HTTP status mapping (vaultErrStatus).
 //
-// 端点语义（全部挂 desktop 权限组，登录态是底线）：
-//   GET  status                 配置/解锁状态（弹窗探测用，不泄密）
-//   POST setup                  首次设置主口令（已配置则 409）
-//   POST change-password        换主口令（需当前口令，DEK 不变、密文不动）
-//   POST unlock / lock          解锁 / 锁回（lock 幂等）
-//   GET  credentials            元数据列表（无密文，登录态即可——弹窗要用
-//                                它探测「已存凭据」，这正是仅凭登录态的
-//                                连接便利所在，与 cockpit 同款取舍）
-//   PUT  credentials            保存/更新（须解锁；秘密字段留空 = 保留旧值，
-//                                即「改标签」路径）
-//   DELETE credentials/:id      删除（须解锁）
-//   GET  export?confirm=true    导出密文束（须解锁 + 显式确认；内容全为
-//                                主口令加密的密文，永不导出明文——隐私默认）
+// Endpoint semantics (all under the desktop permission group, with login as the
+// baseline):
+//   GET  status                 configuration/unlock status (used by the dialog
+//                                 probe, leaks no secrets)
+//   POST setup                  first-time master password setup (409 if configured)
+//   POST change-password        change master password (requires current password;
+//                                 DEK unchanged, ciphertext untouched)
+//   POST unlock / lock          unlock / lock (lock is idempotent)
+//   GET  credentials            metadata list (no ciphertext; login is enough — the
+//                                 dialog uses it to probe for "saved credentials",
+//                                 which is exactly the login-only connection
+//                                 convenience, the same trade-off as cockpit)
+//   PUT  credentials            save/update (requires unlock; empty secret fields =
+//                                 keep old values, i.e. the "label-only edit" path)
+//   DELETE credentials/:id      delete (requires unlock)
+//   GET  export?confirm=true    export ciphertext bundle (requires unlock + explicit
+//                                 confirmation; contents are entirely master-password-
+//                                 encrypted ciphertext, never plaintext — privacy default)
 //
-// 连接快捷调用（useSaved）在 guacamole.go 的票据签发里注入（VaultLookupSaved），
-// 明文只在那一刻解密进 connect 参数，不回传浏览器、不进日志与审计。
+// The connection shortcut (useSaved) is injected into ticket issuance in guacamole.go
+// (VaultLookupSaved); plaintext is decrypted into connect parameters only at that
+// moment and is never returned to the browser or written to logs/audits.
 
 import (
 	"errors"
@@ -39,11 +48,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// VaultHandler 保险箱端点。provider 每请求现取（默认 vault.Active()）——
-// 配置切换即时生效，端点与业务代码不感知实现。
+// VaultHandler serves the vault endpoints. The provider is fetched fresh per request
+// (default vault.Active()) — config switches take effect immediately and endpoints
+// and business code remain unaware of the implementation.
 type VaultHandler struct {
-	db *gorm.DB // 审计落库（审计统一在适配层记，provider 不重复记）
-	// pick provider 来源；默认 vault.Active，测试可替换（未装配分支）。
+	db *gorm.DB // audit persistence (audits are recorded centrally in the adapter; providers do not duplicate)
+	// pick selects the provider source; defaults to vault.Active, replaceable in tests (unwired branch).
 	pick func() vault.Provider
 }
 
@@ -51,8 +61,9 @@ func NewVaultHandler(db *gorm.DB) *VaultHandler {
 	return &VaultHandler{db: db, pick: vault.Active}
 }
 
-// vaultDeps 请求公共前置：激活 provider + 登录态。未装配 provider（启动
-// 缺位）报 500，不悄悄回退到任何默认实现。
+// vaultDeps performs common request preconditions: active provider + login state.
+// If no provider is wired (missing at startup), return 500 instead of silently
+// falling back to any default implementation.
 func (h *VaultHandler) vaultDeps(c *gin.Context) (vault.Provider, uint, string, bool) {
 	p := h.pick()
 	if p == nil {
@@ -63,11 +74,11 @@ func (h *VaultHandler) vaultDeps(c *gin.Context) (vault.Provider, uint, string, 
 	return p, userID, username, true
 }
 
-// ---------- 状态 / 主口令生命周期 ----------
+// ---------- Status / master password lifecycle ----------
 
 // HandleStatus GET /api/remote/vault/status
-// @Summary      保险箱状态
-// @Description  是否已设置主口令、当前是否解锁（含空闲自动锁定倒计时基准）
+// @Summary      Vault status
+// @Description  Whether a master password is set and whether currently unlocked (including the idle auto-lock countdown baseline)
 // @Tags         remote
 // @Produce      json
 // @Security     BearerAuth
@@ -87,13 +98,13 @@ func (h *VaultHandler) HandleStatus(c *gin.Context) {
 }
 
 // HandleSetup POST /api/remote/vault/setup {masterPassword}
-// @Summary      首次设置保险箱主口令
-// @Description  生成 KDF 盐与随机 DEK，DEK 以主口令派生 KEK 包裹落库；重复设置返回 409
+// @Summary      Set the vault master password for the first time
+// @Description  Generates a KDF salt and random DEK, wraps the DEK with a master-password-derived KEK for storage; repeated setup returns 409
 // @Tags         remote
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  object{masterPassword=string}  true  "主口令（≥8 字符）"
+// @Param        request  body  object{masterPassword=string}  true  "Master password (>=8 characters)"
 // @Success      200   {object}  map[string]interface{}
 // @Failure      400   {object}  ErrorResponse
 // @Failure      409   {object}  ErrorResponse
@@ -127,14 +138,15 @@ func (h *VaultHandler) HandleSetup(c *gin.Context) {
 }
 
 // HandleChangePassword POST /api/remote/vault/change-password {currentPassword, newPassword}
-// 换口令由 provider 只重包裹 DEK（DEK 不变 → 已存密文全部继续有效）。
-// @Summary      更换保险箱主口令
-// @Description  校验当前口令后以新口令重包裹 DEK；已存凭据密文不受影响
+// Password changes only rewrap the DEK in the provider (DEK unchanged → all stored
+// ciphertext remains valid).
+// @Summary      Change the vault master password
+// @Description  Verifies the current password then rewraps the DEK with the new one; stored credential ciphertext is unaffected
 // @Tags         remote
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  object{currentPassword=string,newPassword=string}  true  "当前与新主口令"
+// @Param        request  body  object{currentPassword=string,newPassword=string}  true  "Current and new master passwords"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      401  {object}  ErrorResponse
 // @Router       /remote/vault/change-password [post]
@@ -170,13 +182,13 @@ func (h *VaultHandler) HandleChangePassword(c *gin.Context) {
 }
 
 // HandleUnlock POST /api/remote/vault/unlock {masterPassword}
-// @Summary      解锁保险箱
-// @Description  校验主口令并进入解锁态（空闲自动锁回）；连续失败记审计
+// @Summary      Unlock the vault
+// @Description  Verifies the master password and enters the unlocked state (auto-locks when idle); consecutive failures are audited
 // @Tags         remote
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  object{masterPassword=string}  true  "主口令"
+// @Param        request  body  object{masterPassword=string}  true  "Master password"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      401  {object}  ErrorResponse
 // @Failure      409  {object}  ErrorResponse
@@ -214,8 +226,8 @@ func (h *VaultHandler) HandleUnlock(c *gin.Context) {
 }
 
 // HandleLock POST /api/remote/vault/lock
-// @Summary      锁定保险箱
-// @Description  立即丢弃内存中的解锁会话（幂等）；此后取用/管理均要求重新解锁
+// @Summary      Lock the vault
+// @Description  Immediately discards the in-memory unlock session (idempotent); later lookups/management require unlocking again
 // @Tags         remote
 // @Produce      json
 // @Security     BearerAuth
@@ -231,11 +243,11 @@ func (h *VaultHandler) HandleLock(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-// ---------- 凭据条目 ----------
+// ---------- Credential entries ----------
 
 // HandleList GET /api/remote/vault/credentials
-// @Summary      保险箱凭据列表（元数据）
-// @Description  只含标签/目标/用户名等元数据与「有无密码」标志，密文与明文一律不出
+// @Summary      List vault credentials (metadata only)
+// @Description  Contains only metadata such as label/target/username and a "has password" flag; neither ciphertext nor plaintext ever leaves
 // @Tags         remote
 // @Produce      json
 // @Security     BearerAuth
@@ -254,17 +266,18 @@ func (h *VaultHandler) HandleList(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": metas})
 }
 
-// HandleUpsert PUT /api/remote/vault/credentials（须解锁）
-// 秘密字段留空 + 条目已存在 = 只改标签/用户名等元数据（「改标签」路径）；
-// 新条目必须至少给一个秘密字段。协议白名单/端口归一在本层（guacd 承接面），
-// 归一后的 (agent, 协议, 端口) 交给 provider。
-// @Summary      保存/更新一条凭据
-// @Description  同 (agent, 协议, 端口) 至多一组，重复保存视为更新；须先解锁保险箱
+// HandleUpsert PUT /api/remote/vault/credentials (requires unlock)
+// Empty secret fields + existing entry = only change label/username metadata (the
+// "label-only edit" path); a new entry must supply at least one secret field.
+// Protocol allow-listing and port normalization happen in this layer (the guacd-facing
+// surface); the normalized (agent, protocol, port) is passed to the provider.
+// @Summary      Save or update a credential
+// @Description  At most one entry per (agent, protocol, port); saving again counts as an update; the vault must be unlocked first
 // @Tags         remote
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  object  true  "凭据（password/privateKey 留空表示保留旧值）"
+// @Param        request  body  object  true  "Credential (empty password/privateKey means keep the old value)"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      423  {object}  ErrorResponse
 // @Router       /remote/vault/credentials [put]
@@ -314,8 +327,8 @@ func (h *VaultHandler) HandleUpsert(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": meta})
 }
 
-// HandleDelete DELETE /api/remote/vault/credentials/:id（须解锁）
-// @Summary      删除一条凭据
+// HandleDelete DELETE /api/remote/vault/credentials/:id (requires unlock)
+// @Summary      Delete a credential
 // @Tags         remote
 // @Produce      json
 // @Security     BearerAuth
@@ -346,16 +359,17 @@ func (h *VaultHandler) HandleDelete(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-// HandleExport GET /api/remote/vault/export?confirm=true（须解锁 + 显式确认）
-// 导出的是主口令加密的密文束，可用主口令在未来恢复——明文永不导出
-// （隐私默认：凭据不出本机，导出须明示）。束格式由 provider 自定义
-// （local 为 wingman-vault-v1）。
-// @Summary      导出保险箱（密文束）
-// @Description  须解锁且显式 confirm=true；内容为主口令加密的密文，不含任何明文凭据
+// HandleExport GET /api/remote/vault/export?confirm=true (requires unlock + explicit confirmation)
+// Exports a master-password-encrypted ciphertext bundle that can be restored with the
+// master password in the future — plaintext is never exported (privacy default:
+// credentials stay on this machine and export requires explicit intent). The bundle
+// format is provider-defined (local uses wingman-vault-v1).
+// @Summary      Export the vault (ciphertext bundle)
+// @Description  Requires unlock and explicit confirm=true; contents are master-password-encrypted ciphertext with no plaintext credentials
 // @Tags         remote
 // @Produce      json
 // @Security     BearerAuth
-// @Param        confirm  query  bool  true  "显式确认导出"
+// @Param        confirm  query  bool  true  "Explicit confirmation of export"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      423  {object}  ErrorResponse
@@ -384,8 +398,8 @@ func (h *VaultHandler) HandleExport(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": bundle})
 }
 
-// vaultExportEntryCount 审计用条目计数（束格式 provider 自定义，按切片
-// 长度数，形状不符计 0）。
+// vaultExportEntryCount counts entries for auditing (the bundle format is
+// provider-defined; counted by slice length, 0 if the shape does not match).
 func vaultExportEntryCount(bundle map[string]any) int {
 	if rv := reflect.ValueOf(bundle["credentials"]); rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
 		return rv.Len()
@@ -393,10 +407,11 @@ func vaultExportEntryCount(bundle map[string]any) int {
 	return 0
 }
 
-// ---------- 连接快捷调用（guacamole.go 票据签发注入） ----------
+// ---------- Connection shortcut (injected into guacamole.go ticket issuance) ----------
 
-// vaultLookupError 取用语义错误：文案保持票据面口径，链上保留 provider
-// sentinel（Unwrap）供 VaultErrStatus/VaultErrMsg 的 errors.Is 映射。
+// vaultLookupError is a lookup-semantic error: the message stays at ticket-surface
+// wording while the provider sentinel is preserved in the chain (Unwrap) for
+// VaultErrStatus/VaultErrMsg's errors.Is mapping.
 type vaultLookupError struct {
 	msg   string
 	cause error
@@ -411,9 +426,10 @@ var (
 	errVaultLookupDecrypt = &vaultLookupError{"failed to decrypt saved credential", vault.ErrDecrypt}
 )
 
-// VaultLookupSaved 取目标对应的已存凭据并解密（须已解锁）。给票据签发的
-// useSaved 注入用；经当前激活 provider，错误归一为取用语义文案，可经
-// VaultErrStatus/VaultErrMsg 映射为 API 响应。
+// VaultLookupSaved fetches and decrypts saved credentials for a target (requires
+// unlock). Used by ticket issuance's useSaved injection; through the currently active
+// provider, errors are normalized to lookup-semantic messages that can be mapped to
+// API responses via VaultErrStatus/VaultErrMsg.
 func VaultLookupSaved(userID uint, agentID, protocol string, port int) (username, password, domain string, err error) {
 	p := vault.Active()
 	if p == nil {
@@ -435,8 +451,8 @@ func VaultLookupSaved(userID uint, agentID, protocol string, port int) (username
 	}
 }
 
-// vaultErrStatus provider sentinel 错误 → HTTP 状态码（非保险箱语义错误
-// 500，具体文案由各 handler 按操作给）。
+// vaultErrStatus maps provider sentinel errors → HTTP status codes (non-vault
+// semantic errors map to 500; each handler supplies operation-specific messages).
 func vaultErrStatus(err error) int {
 	switch {
 	case errors.Is(err, vault.ErrLocked):
@@ -454,12 +470,12 @@ func vaultErrStatus(err error) int {
 	}
 }
 
-// VaultErrStatus 保险箱错误 → HTTP 状态码（guacamole 票据路径用）
+// VaultErrStatus maps vault errors → HTTP status codes (used by the guacamole ticket path)
 func VaultErrStatus(err error) int {
 	return vaultErrStatus(err)
 }
 
-// VaultErrMsg 保险箱错误 → API 文案
+// VaultErrMsg maps a vault error → API message text
 func VaultErrMsg(err error) string {
 	if err != nil {
 		return err.Error()

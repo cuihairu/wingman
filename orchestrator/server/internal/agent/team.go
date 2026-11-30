@@ -10,7 +10,7 @@ import (
 
 // ========== Team Management ==========
 
-// TeamInfo 团队信息
+// TeamInfo holds team information
 type TeamInfo struct {
 	TeamID      string
 	Name        string
@@ -23,7 +23,7 @@ type TeamInfo struct {
 	mu          sync.RWMutex
 }
 
-// VoteInfo 投票信息
+// VoteInfo holds vote information
 type VoteInfo struct {
 	VoteID     string
 	TeamID     string
@@ -36,11 +36,12 @@ type VoteInfo struct {
 	mu         sync.RWMutex
 }
 
-// InboxMessage 收件箱消息
+// InboxMessage is an inbox message
 type InboxMessage struct {
 	MsgID string
-	// Seq 全局单调递增序号，GetMessages 按它保序输出（收件箱 FIFO 语义；
-	// 底层 map 遍历顺序随机，必须显式排序）
+	// Seq is a globally monotonically increasing sequence number; GetMessages uses it
+	// to emit messages in order (inbox FIFO semantics; the underlying map iterates in
+	// random order, so explicit sorting is required).
 	Seq       int64
 	AgentID   string
 	Type      string
@@ -49,12 +50,14 @@ type InboxMessage struct {
 	Acked     bool
 }
 
-// MessageNotifier 收件箱消息通知回调：消息入队后同步调用，用于把消息实时下发给在线 agent。
-// 回调在 TeamManager 内部锁（tm.mu）持有期间被调用，实现不得重入任何会加 tm.mu 的
-// TeamManager 方法（FrameListener 的实现锁序为 tm.mu → FrameListener.mu → agentConn.mu）。
+// MessageNotifier is the inbox message notification callback: invoked synchronously
+// after a message is enqueued, to deliver messages to online agents in real time.
+// The callback is invoked while TeamManager's internal lock (tm.mu) is held, so the
+// implementation must not re-enter any TeamManager method that acquires tm.mu
+// (FrameListener's lock order is tm.mu → FrameListener.mu → agentConn.mu).
 type MessageNotifier func(agentID string, msg *InboxMessage)
 
-// TeamManager 团队管理器
+// TeamManager is the team manager
 type TeamManager struct {
 	teams      map[string]*TeamInfo
 	votes      map[string]*VoteInfo
@@ -66,7 +69,7 @@ type TeamManager struct {
 	nextMsgID  int64
 }
 
-// NewTeamManager 创建团队管理器
+// NewTeamManager creates a team manager
 func NewTeamManager() *TeamManager {
 	return &TeamManager{
 		teams:      make(map[string]*TeamInfo),
@@ -78,7 +81,7 @@ func NewTeamManager() *TeamManager {
 	}
 }
 
-// CreateTeam 创建团队
+// CreateTeam creates a team
 func (tm *TeamManager) CreateTeam(leaderID, leaderAgentID string) *TeamInfo {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
@@ -102,8 +105,9 @@ func (tm *TeamManager) CreateTeam(leaderID, leaderAgentID string) *TeamInfo {
 	return team
 }
 
-// CreateTeamNamed 创建带名称/描述的团队（Dashboard HTTP 端点使用），创建者即 leader。
-// runtime agent 随后经 team.join（teamId + memberId + agentId）加入该团队。
+// CreateTeamNamed creates a team with a name/description (used by the Dashboard HTTP endpoint);
+// the creator becomes the leader. The runtime agent subsequently joins the team via
+// team.join (teamId + memberId + agentId).
 func (tm *TeamManager) CreateTeamNamed(name, description, leaderID, leaderAgentID string) *TeamInfo {
 	team := tm.CreateTeam(leaderID, leaderAgentID)
 
@@ -118,15 +122,16 @@ func (tm *TeamManager) CreateTeamNamed(name, description, leaderID, leaderAgentI
 	return team
 }
 
-// SetMessageNotifier 注册收件箱消息通知回调（FrameListener 装配时调用，
-// 用于把新入队的消息实时下发给在线 agent；传 nil 可取消）。
+// SetMessageNotifier registers the inbox message notification callback (called when
+// wiring up FrameListener, to deliver newly enqueued messages to online agents in
+// real time; pass nil to unregister).
 func (tm *TeamManager) SetMessageNotifier(n MessageNotifier) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 	tm.notifier = n
 }
 
-// JoinTeam 加入团队
+// JoinTeam adds a member to a team
 func (tm *TeamManager) JoinTeam(teamID, memberID, agentID string) error {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
@@ -148,10 +153,10 @@ func (tm *TeamManager) JoinTeam(teamID, memberID, agentID string) error {
 
 	log.Printf("[Team] Member %s (agent %s) joined team %s", memberID, agentID, teamID)
 
-	// 通知所有团队成员
+	// Notify all team members
 	for mid, aid := range team.Members {
 		if mid == memberID {
-			// 给新成员发送加入确认
+			// Send a join confirmation to the new member
 			tm.sendToInbox(aid, map[string]any{
 				"type":     "team.joined",
 				"teamId":   teamID,
@@ -160,7 +165,7 @@ func (tm *TeamManager) JoinTeam(teamID, memberID, agentID string) error {
 				"members":  tm.getMemberListLocked(team),
 			})
 		} else {
-			// 通知其他成员有新成员加入
+			// Notify other members that a new member joined
 			tm.sendToInbox(aid, map[string]any{
 				"type":     "team.member_joined",
 				"teamId":   teamID,
@@ -172,7 +177,7 @@ func (tm *TeamManager) JoinTeam(teamID, memberID, agentID string) error {
 	return nil
 }
 
-// LeaveTeam 离开团队
+// LeaveTeam removes a member from a team
 func (tm *TeamManager) LeaveTeam(teamID, memberID string) error {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
@@ -193,13 +198,13 @@ func (tm *TeamManager) LeaveTeam(teamID, memberID string) error {
 	delete(team.Members, memberID)
 	team.UpdatedAt = time.Now()
 
-	// 发送离开确认
+	// Send a leave confirmation
 	tm.sendToInbox(agentID, map[string]any{
 		"type":   "team.left",
 		"teamId": teamID,
 	})
 
-	// 通知其他成员
+	// Notify the other members
 	for _, aid := range team.Members {
 		tm.sendToInbox(aid, map[string]any{
 			"type":     "team.member_left",
@@ -210,7 +215,7 @@ func (tm *TeamManager) LeaveTeam(teamID, memberID string) error {
 
 	log.Printf("[Team] Member %s left team %s", memberID, teamID)
 
-	// 如果团队为空，删除团队
+	// Disband the team if it has no members left
 	if len(team.Members) == 0 {
 		delete(tm.teams, teamID)
 		log.Printf("[Team] Disbanded empty team %s", teamID)
@@ -219,7 +224,7 @@ func (tm *TeamManager) LeaveTeam(teamID, memberID string) error {
 	return nil
 }
 
-// CreateVote 创建投票
+// CreateVote creates a vote
 func (tm *TeamManager) CreateVote(teamID, proposerID, subject string, timeout time.Duration) (*VoteInfo, error) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
@@ -253,13 +258,13 @@ func (tm *TeamManager) CreateVote(teamID, proposerID, subject string, timeout ti
 
 	tm.votes[voteID] = vote
 
-	// 更新团队状态
+	// Update the team state
 	team.mu.Lock()
 	team.State = "voting"
 	team.UpdatedAt = time.Now()
 	team.mu.Unlock()
 
-	// 通知所有团队成员
+	// Notify all team members
 	team.mu.RLock()
 	members := make(map[string]string)
 	for k, v := range team.Members {
@@ -280,13 +285,13 @@ func (tm *TeamManager) CreateVote(teamID, proposerID, subject string, timeout ti
 
 	log.Printf("[Team] Created vote %s in team %s: %s", voteID, teamID, subject)
 
-	// 启动超时检查
+	// Start the timeout check
 	go tm.monitorVote(voteID, timeout)
 
 	return vote, nil
 }
 
-// CastVote 投票
+// CastVote casts a vote
 func (tm *TeamManager) CastVote(voteID, memberID, response string) error {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
@@ -315,7 +320,7 @@ func (tm *TeamManager) CastVote(voteID, memberID, response string) error {
 
 	log.Printf("[Team] Member %s cast vote for %s: %s", memberID, voteID, response)
 
-	// 检查是否所有人都已投票
+	// Check whether everyone has voted
 	team, ok := tm.teams[vote.TeamID]
 	if !ok {
 		return nil
@@ -332,15 +337,15 @@ func (tm *TeamManager) CastVote(voteID, memberID, response string) error {
 	return nil
 }
 
-// endVote 结束投票
+// endVote ends a vote
 func (tm *TeamManager) endVote(voteID string) error {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 	return tm.endVoteLocked(voteID)
 }
 
-// endVoteLocked 结束投票（调用方必须已持有 tm.mu）。
-// CastVote 等持锁路径必须使用此变体，避免重复加锁导致死锁。
+// endVoteLocked ends a vote (the caller must already hold tm.mu).
+// Locked paths such as CastVote must use this variant to avoid deadlock from re-locking.
 func (tm *TeamManager) endVoteLocked(voteID string) error {
 	vote, ok := tm.votes[voteID]
 	if !ok {
@@ -355,7 +360,7 @@ func (tm *TeamManager) endVoteLocked(voteID string) error {
 	}
 	vote.mu.Unlock()
 
-	// 更新团队状态
+	// Update the team state
 	var members map[string]string
 	if team, ok := tm.teams[vote.TeamID]; ok {
 		team.mu.Lock()
@@ -363,7 +368,7 @@ func (tm *TeamManager) endVoteLocked(voteID string) error {
 		team.UpdatedAt = time.Now()
 		team.mu.Unlock()
 
-		// 通知所有成员投票结果
+		// Notify all members of the vote result
 		team.mu.RLock()
 		members = make(map[string]string)
 		for k, v := range team.Members {
@@ -391,15 +396,15 @@ func (tm *TeamManager) endVoteLocked(voteID string) error {
 
 	log.Printf("[Team] Vote %s ended with %d responses", voteID, len(responses))
 
-	// 清理已结束的投票
+	// Clean up the ended vote
 	delete(tm.votes, voteID)
 
 	return nil
 }
 
-// monitorVote 监控投票超时
+// monitorVote monitors the vote timeout
 func (tm *TeamManager) monitorVote(voteID string, timeout time.Duration) {
-	time.Sleep(timeout + 100*time.Millisecond) // 稍微延长一点确保所有投票都被处理
+	time.Sleep(timeout + 100*time.Millisecond) // Slightly over-wait to ensure all votes have been processed
 
 	tm.mu.RLock()
 	vote, exists := tm.votes[voteID]
@@ -418,7 +423,7 @@ func (tm *TeamManager) monitorVote(voteID string, timeout time.Duration) {
 	}
 }
 
-// getMemberList 获取成员列表（辅助函数）
+// getMemberList returns the member list (helper function)
 func (tm *TeamManager) getMemberList(team *TeamInfo) []string {
 	team.mu.RLock()
 	defer team.mu.RUnlock()
@@ -426,8 +431,8 @@ func (tm *TeamManager) getMemberList(team *TeamInfo) []string {
 	return tm.getMemberListLocked(team)
 }
 
-// getMemberListLocked 获取成员列表（调用方必须已持有 team.mu）。
-// JoinTeam 等持锁路径必须使用此变体，避免重复加锁导致死锁。
+// getMemberListLocked returns the member list (the caller must already hold team.mu).
+// Locked paths such as JoinTeam must use this variant to avoid deadlock from re-locking.
 func (tm *TeamManager) getMemberListLocked(team *TeamInfo) []string {
 	members := make([]string, 0, len(team.Members))
 	for memberID := range team.Members {
@@ -438,16 +443,16 @@ func (tm *TeamManager) getMemberListLocked(team *TeamInfo) []string {
 
 // ========== Inbox Management ==========
 
-// SendMessageToAgent 发送消息到指定 agent 的收件箱
+// SendMessageToAgent sends a message to the specified agent's inbox
 func (tm *TeamManager) SendMessageToAgent(agentID, msgType string, payload map[string]any) string {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 	return tm.sendMessageToAgentLocked(agentID, msgType, payload)
 }
 
-// sendMessageToAgentLocked 在调用方已持有 tm.mu 时写入收件箱。
-// JoinTeam/LeaveTeam/CreateVote/endVote 等持锁路径必须使用此变体，
-// 避免经 sendToInbox → SendMessageToAgent 重复加锁导致死锁。
+// sendMessageToAgentLocked writes to the inbox when the caller already holds tm.mu.
+// Locked paths such as JoinTeam/LeaveTeam/CreateVote/endVote must use this variant
+// to avoid deadlock from re-locking via sendToInbox → SendMessageToAgent.
 func (tm *TeamManager) sendMessageToAgentLocked(agentID, msgType string, payload map[string]any) string {
 	seq := tm.nextMsgID
 	msgID := fmt.Sprintf("msg_%d", seq)
@@ -471,8 +476,10 @@ func (tm *TeamManager) sendMessageToAgentLocked(agentID, msgType string, payload
 
 	log.Printf("[Inbox] Sent message %s to agent %s (type: %s)", msgID, agentID, msgType)
 
-	// 通知监听者（FrameListener）实时下发 inbox.message；agent 离线时由其保持内存缓冲。
-	// 回调在 tm.mu 持有期间同步执行，实现不得重入 TeamManager 的加锁方法。
+	// Notify listeners (FrameListener) to deliver inbox.message in real time; when the
+	// agent is offline, FrameListener keeps the message buffered in memory.
+	// The callback runs synchronously while tm.mu is held, so implementations must not
+	// re-enter any locking method on TeamManager.
 	if tm.notifier != nil {
 		tm.notifier(agentID, msg)
 	}
@@ -480,16 +487,16 @@ func (tm *TeamManager) sendMessageToAgentLocked(agentID, msgType string, payload
 	return msgID
 }
 
-// sendToInbox 内部辅助函数（调用方必须已持有 tm.mu）
+// sendToInbox is an internal helper (the caller must already hold tm.mu)
 func (tm *TeamManager) sendToInbox(agentID string, data map[string]any) {
 	msgID := tm.sendMessageToAgentLocked(agentID, data["type"].(string), data)
 
-	// 添加 msgId 到数据中
+	// Add msgId to the data
 	data["msgId"] = msgID
 	data["timestamp"] = time.Now().UnixMilli()
 }
 
-// GetMessages 获取 agent 的待处理消息
+// GetMessages returns an agent's pending messages
 func (tm *TeamManager) GetMessages(agentID string, limit int) []map[string]any {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
@@ -498,8 +505,9 @@ func (tm *TeamManager) GetMessages(agentID string, limit int) []map[string]any {
 		return []map[string]any{}
 	}
 
-	// 按 Seq（入队序）升序收集未确认消息：底层 map 遍历无序，
-	// 收件箱必须保持 FIFO 语义供 agent 按序消费。
+	// Collect unacknowledged messages in ascending Seq (enqueue order): the underlying
+	// map iterates in random order, but the inbox must preserve FIFO semantics so agents
+	// can consume messages in order.
 	pending := make([]*InboxMessage, 0, len(tm.inboxes[agentID]))
 	for _, msg := range tm.inboxes[agentID] {
 		if !msg.Acked {
@@ -524,7 +532,7 @@ func (tm *TeamManager) GetMessages(agentID string, limit int) []map[string]any {
 	return messages
 }
 
-// AckMessage 确认消息
+// AckMessage acknowledges a message
 func (tm *TeamManager) AckMessage(agentID, msgID string) error {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
@@ -539,12 +547,12 @@ func (tm *TeamManager) AckMessage(agentID, msgID string) error {
 	return fmt.Errorf("message not found")
 }
 
-// ReportMessage 处理任务完成报告
+// ReportMessage handles a task completion report
 func (tm *TeamManager) ReportMessage(agentID, msgID string, result map[string]any) error {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
-	// 删除已处理的消息
+	// Delete the processed message
 	if inbox, ok := tm.inboxes[agentID]; ok {
 		if _, ok := inbox[msgID]; ok {
 			delete(inbox, msgID)
@@ -555,7 +563,7 @@ func (tm *TeamManager) ReportMessage(agentID, msgID string, result map[string]an
 	return fmt.Errorf("message not found")
 }
 
-// GetTeamInfo 获取团队信息
+// GetTeamInfo returns team information
 func (tm *TeamManager) GetTeamInfo(teamID string) (map[string]any, error) {
 	tm.mu.RLock()
 	team, ok := tm.teams[teamID]
@@ -568,8 +576,8 @@ func (tm *TeamManager) GetTeamInfo(teamID string) (map[string]any, error) {
 	return tm.InfoOf(team), nil
 }
 
-// ListTeams 返回全部团队的对外视图（按 teamId 升序，供 Dashboard 列表渲染）。
-// 视图结构与 GetTeamInfo 一致；遍历期间被解散的团队直接跳过。
+// ListTeams returns the public views of all teams (sorted by teamId ascending, for Dashboard
+// list rendering). The view shape matches GetTeamInfo; teams disbanded during iteration are skipped.
 func (tm *TeamManager) ListTeams() []map[string]any {
 	tm.mu.RLock()
 	ids := make([]string, 0, len(tm.teams))
@@ -578,7 +586,8 @@ func (tm *TeamManager) ListTeams() []map[string]any {
 	}
 	tm.mu.RUnlock()
 
-	// RWMutex 不可重入：先释放团队表锁，再逐个取视图（InfoOf 走 team.mu）
+	// RWMutex is not reentrant: release the team table lock first, then fetch the views
+	// one by one (InfoOf takes team.mu)
 	sort.Strings(ids)
 	views := make([]map[string]any, 0, len(ids))
 	for _, id := range ids {
@@ -589,9 +598,9 @@ func (tm *TeamManager) ListTeams() []map[string]any {
 	return views
 }
 
-// InfoOf 将团队对象格式化为对外响应视图（字段结构与 GetTeamInfo 一致）。
-// 独立成方法供 HTTP handler 直接格式化刚创建的团队对象——此时按 teamID
-// 回查只会徒增一个不可达的错误分支。
+// InfoOf formats a team object as a public response view (field shape matches GetTeamInfo).
+// It is a standalone method so HTTP handlers can format a just-created team object directly --
+// looking it up by teamID at that point would only add an unreachable error branch.
 func (tm *TeamManager) InfoOf(team *TeamInfo) map[string]any {
 	team.mu.RLock()
 	defer team.mu.RUnlock()
@@ -613,7 +622,7 @@ func (tm *TeamManager) InfoOf(team *TeamInfo) map[string]any {
 	}
 }
 
-// GetMemberAgents 获取团队成员的 memberID -> agentID 映射
+// GetMemberAgents returns the team's memberID -> agentID mapping
 func (tm *TeamManager) GetMemberAgents(teamID string) (map[string]string, error) {
 	tm.mu.RLock()
 	defer tm.mu.RUnlock()
@@ -633,14 +642,16 @@ func (tm *TeamManager) GetMemberAgents(teamID string) (map[string]string, error)
 	return agents, nil
 }
 
-// RemoveAgent 清理指定 agent 的全部团队状态：清空其收件箱缓冲消息，并从所有团队
-// 移除其成员关系；清空后无成员的团队随之解散。其余剩余成员会收到 team.member_left
-// 收件箱通知（锁外发送，避免与 tm.mu 死锁）。agent 断连时由 FrameListener 调用。
+// RemoveAgent cleans up all team state for the specified agent: clears its buffered inbox
+// messages and removes its membership from all teams; teams left with no members are
+// disbanded. The remaining members receive a team.member_left inbox notification (sent
+// outside the lock to avoid deadlocking on tm.mu). Called by FrameListener when an agent
+// disconnects.
 func (tm *TeamManager) RemoveAgent(agentID string) {
 	type leaveNotice struct {
 		teamID   string
 		memberID string
-		remains  []string // 剩余成员的 agentID
+		remains  []string // agentIDs of the remaining members
 	}
 	var notices []leaveNotice
 
@@ -675,7 +686,7 @@ func (tm *TeamManager) RemoveAgent(agentID string) {
 
 	tm.mu.Unlock()
 
-	// 锁外发送成员离开通知（SendMessageToAgent 会重新加锁）
+	// Send member-left notifications outside the lock (SendMessageToAgent re-acquires it)
 	for _, n := range notices {
 		for _, aid := range n.remains {
 			tm.SendMessageToAgent(aid, "team.member_left", map[string]any{
@@ -687,7 +698,7 @@ func (tm *TeamManager) RemoveAgent(agentID string) {
 	}
 }
 
-// FindMemberByAgent 通过 agentID 反查团队中的 memberID
+// FindMemberByAgent looks up a team's memberID by agentID
 func (tm *TeamManager) FindMemberByAgent(teamID, agentID string) (string, bool) {
 	tm.mu.RLock()
 	defer tm.mu.RUnlock()
@@ -708,7 +719,7 @@ func (tm *TeamManager) FindMemberByAgent(teamID, agentID string) (string, bool) 
 	return "", false
 }
 
-// GetVoteInfo 获取投票信息
+// GetVoteInfo returns vote information
 func (tm *TeamManager) GetVoteInfo(voteID string) (map[string]any, error) {
 	tm.mu.RLock()
 	defer tm.mu.RUnlock()

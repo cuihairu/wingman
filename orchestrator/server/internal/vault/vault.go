@@ -1,20 +1,25 @@
-// Package vault 密钥保险箱 provider 抽象（根 todo.md 2026-10-11：VaultProvider
-// 统一接口 + 可插拔实现）。解锁/读/写/列/删除/导出/连接取用统一在一个接口
-// 面上；加密落库（KDF、主口令派生、DEK 包裹）与解锁会话口径（驻留 TTL、
-// 空闲自动锁回）收敛在各 provider 实现内部，不散落到 HTTP 适配层。
+// Package vault provides the key vault provider abstraction (root todo.md 2026-10-11:
+// unified VaultProvider interface + pluggable implementations). Unlock/read/write/list/delete/
+// export/connection lookup are unified behind one interface; encryption at rest (KDF, master
+// password derivation, DEK wrapping) and unlock session semantics (resident TTL, automatic
+// lock on idle) are contained within each provider implementation, not scattered into the
+// HTTP adapter layer.
 //
-// 分工边界（适配层在 handlers/vault.go）：
-//   - provider 实现负责：主口令策略（最小长度等）、加密与落库、解锁会话、
-//     导出格式、目标凭据取用；
-//   - HTTP 适配层负责：请求形状校验（非空、协议白名单、端口归一、export
-//     显式确认）、审计（WriteAuditLog 统一记，provider 不重复记）、sentinel
-//     错误 → HTTP 状态码映射。
+// Division of responsibilities (the adapter lives in handlers/vault.go):
+//   - provider implementations handle: master password policy (minimum length, etc.),
+//     encryption and persistence, unlock sessions, export format, target credential lookup;
+//   - HTTP adapter handles: request shape validation (non-empty, protocol whitelist, port
+//     normalization, explicit export confirmation), auditing (all recorded uniformly via
+//     WriteAuditLog; providers do not record again), and sentinel error → HTTP status code
+//     mapping.
 //
-// 消费方（含 guacamole 票据注入）一律经 vault.Active() 走当前激活实现，
-// 只改配置（WINGMAN_VAULT_PROVIDER）即换实现，业务代码零改动。
+// All consumers (including Guacamole ticket injection) reach the active implementation
+// through vault.Active(); changing only the config (WINGMAN_VAULT_PROVIDER) swaps the
+// implementation with zero changes to business code.
 //
-// 红线（根 todo.md）：解锁口令与明文凭据不落日志、不出现在错误消息——
-// 本包 sentinel 错误一律静态文案；实现不得把口令/明文带进任何 error。
+// Hard rule (root todo.md): unlock passwords and plaintext credentials must never appear in
+// logs or error messages — all sentinel errors in this package use static text; implementations
+// must not carry passwords/plaintext into any error.
 package vault
 
 import (
@@ -22,60 +27,66 @@ import (
 	"time"
 )
 
-// Provider 密钥保险箱统一接口。实现必须满足：
-//   - Setup 后的解锁会话语义：解锁成功即驻留（空闲 TTL 到期自动锁回，
-//     每次取用/管理刷新计时）；Lock 幂等；
-//   - 密钥策略：主口令过短返回 ErrWeakMaster；未配置时 Unlock 返回
-//     ErrNotConfigured、重复 Setup 返回 ErrAlreadyConfigured；
-//   - Upsert 以 (agentID, protocol, port) 归一，秘密字段留空 = 保留旧值；
-//   - 红线：口令/明文不出现在 error、日志与审计里。
+// Provider is the unified key vault interface. Implementations must satisfy:
+//   - unlock session semantics after Setup: a successful unlock stays resident (automatically
+//     locks when the idle TTL expires, with the timer refreshed on every use/management op);
+//     Lock is idempotent;
+//   - key policy: too-short master password returns ErrWeakMaster; when unconfigured Unlock
+//     returns ErrNotConfigured and a repeated Setup returns ErrAlreadyConfigured;
+//   - Upsert normalizes by (agentID, protocol, port); leaving secret fields empty keeps old values;
+//   - hard rule: passwords/plaintext must never appear in errors, logs, or audit records.
 type Provider interface {
-	// Name 注册名（WINGMAN_VAULT_PROVIDER 的取值）。
+	// Name is the registration name (the value of WINGMAN_VAULT_PROVIDER).
 	Name() string
 
-	// Status 配置/解锁状态（前端弹窗探测用，不泄密）。
+	// Status is the configuration/unlock state (used by the front-end dialog probe; leaks no secrets).
 	Status(userID uint) (MasterStatus, error)
 
-	// Setup 首次设置主口令；返回解锁到期时刻（设置即解锁）。
+	// Setup sets the master password for the first time; returns the unlock expiry (setup unlocks).
 	Setup(userID uint, masterPassword string) (unlockedUntil time.Time, err error)
 
-	// Unlock 校验主口令并进入解锁态；返回解锁到期时刻。
+	// Unlock verifies the master password and enters the unlocked state; returns the unlock expiry.
 	Unlock(userID uint, masterPassword string) (unlockedUntil time.Time, err error)
 
-	// ChangePassword 换主口令（须当前口令）；已存密文对新口令继续有效。
+	// ChangePassword changes the master password (requires the current one); stored ciphertext
+	// remains valid under the new password.
 	ChangePassword(userID uint, currentPassword, newPassword string) error
 
-	// Lock 立即锁回（丢弃驻留会话）。返回是否原本处于解锁态。
+	// Lock immediately locks back (discards the resident session). Returns whether it was
+	// previously unlocked.
 	Lock(userID uint) bool
 
-	// List 凭据元数据列表（无密文无明文）。
+	// List returns credential metadata (no ciphertext, no plaintext).
 	List(userID uint) ([]EntryMeta, error)
 
-	// Upsert 保存/更新一条凭据；返回落库元数据与「是否新建」。
+	// Upsert saves/updates one credential; returns the stored metadata and "whether newly created".
 	Upsert(userID uint, entry Entry) (meta EntryMeta, updated bool, err error)
 
-	// Delete 删除一条凭据（归属校验：非本人条目按不存在处理）。
+	// Delete removes one credential (ownership check: entries not belonging to the user are
+	// treated as not found).
 	Delete(userID uint, entryID uint) error
 
-	// Export 导出密文束（实现自定义格式；实现须保证明文永不导出）。
+	// Export exports the ciphertext bundle (implementation-defined format; implementations must
+	// guarantee plaintext is never exported).
 	Export(userID uint) (map[string]any, error)
 
-	// Lookup 连接快捷调用：取目标对应凭据并解密（须已解锁）。明文只在
-	// 此刻交给票据签发方，实现不得另落日志。
+	// Lookup is the connection shortcut: fetches and decrypts the credential for a target (must
+	// already be unlocked). Plaintext is handed to the ticket issuer only at this moment;
+	// implementations must not additionally log it.
 	Lookup(userID uint, agentID, protocol string, port int) (username, password, domain string, err error)
 }
 
-// MasterStatus 状态视图（HandleStatus 与前端探测的契约）。
+// MasterStatus is the state view (the contract for HandleStatus and front-end probing).
 type MasterStatus struct {
 	Configured bool `json:"configured"`
 	Unlocked   bool `json:"unlocked"`
-	// UnlockedUntil 解锁到期时刻（RFC3339）；锁定态为空。
+	// UnlockedUntil is the unlock expiry (RFC3339); empty when locked.
 	UnlockedUntil string `json:"unlockedUntil,omitempty"`
-	// AutoLockAfterS 空闲自动锁回时长（秒），前端展示倒计时基准。
+	// AutoLockAfterS is the idle auto-lock duration (seconds), used by the front-end countdown.
 	AutoLockAfterS int `json:"autoLockAfterS"`
 }
 
-// EntryMeta 凭据元数据（列表/保存返回视图；无密文无明文）。
+// EntryMeta is credential metadata (the view returned by list/save; no ciphertext, no plaintext).
 type EntryMeta struct {
 	ID          uint      `json:"id"`
 	AgentID     string    `json:"agentId"`
@@ -89,7 +100,8 @@ type EntryMeta struct {
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
-// Entry 保存面。Password/PrivateKey 留空 = 保留旧值（「改标签」路径）。
+// Entry is the save-side form. Leaving Password/PrivateKey empty keeps the old value
+// (the "change label" path).
 type Entry struct {
 	AgentID    string
 	Protocol   string
@@ -101,26 +113,30 @@ type Entry struct {
 	PrivateKey string
 }
 
-// 语义错误（HTTP 适配层据此映射状态码；文案即 API error 字段，保持与
-// 既有前端识别兼容——如 "vault locked" / "not configured" 子串匹配）。
+// Semantic errors (the HTTP adapter maps these to status codes; the text is also the API error
+// field and stays compatible with existing front-end recognition — e.g. substring matching on
+// "vault locked" / "not configured").
 var (
-	// ErrAlreadyConfigured 重复 Setup（409）。
+	// ErrAlreadyConfigured is a repeated Setup (409).
 	ErrAlreadyConfigured = errors.New("vault already configured")
-	// ErrNotConfigured 未设置主口令（409）。
+	// ErrNotConfigured means no master password has been set (409).
 	ErrNotConfigured = errors.New("vault not configured")
-	// ErrWrongMaster 解锁口令错误（401；AEAD 下与密文被篡改不可区分，实现
-	// 统一折叠为这一错误，不给攻击者分辨通道）。
+	// ErrWrongMaster means the unlock password is wrong (401; under AEAD this is
+	// indistinguishable from tampered ciphertext, implementations fold both into this error
+	// to avoid giving attackers a distinguishing channel).
 	ErrWrongMaster = errors.New("master password incorrect")
-	// ErrWrongCurrent 换口令时当前口令错误（401）。
+	// ErrWrongCurrent means the current password is wrong when changing it (401).
 	ErrWrongCurrent = errors.New("current master password incorrect")
-	// ErrWeakMaster 主口令不满足实现强度策略（400）。
+	// ErrWeakMaster means the master password does not meet the implementation's strength
+	// policy (400).
 	ErrWeakMaster = errors.New("master password must be at least 8 characters")
-	// ErrNeedSecret 新建条目未给任何秘密字段（400）。
+	// ErrNeedSecret means no secret field was provided for a new entry (400).
 	ErrNeedSecret = errors.New("password or privateKey required for new entry")
-	// ErrLocked 保险箱处于锁定态（423）。
+	// ErrLocked means the vault is locked (423).
 	ErrLocked = errors.New("vault locked")
-	// ErrNotFound 目标凭据不存在（404）。
+	// ErrNotFound means the target credential does not exist (404).
 	ErrNotFound = errors.New("credential not found")
-	// ErrDecrypt 取用时密文解不开（500；理论上只在库被手改/换 DEK 时发生）。
+	// ErrDecrypt means ciphertext could not be decrypted on use (500; in theory only when the
+	// DB was hand-edited or the DEK was rotated).
 	ErrDecrypt = errors.New("failed to decrypt saved credential")
 )

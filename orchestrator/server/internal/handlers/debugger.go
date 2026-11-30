@@ -8,17 +8,20 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// 默认 EmmyLua 调试端口（runtime agent.toml [debugger].listen_port）。
+// Default EmmyLua debug port (runtime agent.toml [debugger].listen_port).
 const defaultDebugPort = 9966
 
-// DebugHandler 调试器信息端点。
+// DebugHandler debugger information endpoints.
 //
-// Wingman 的 Lua 调试基于 EmmyLua，由 VSCode 直连 runtime 的调试端口（默认 9966），
-// **不**经由 Go server 中转。原因：调试协议是双向流（断点/单步/变量），不适合
-// dashboard → Go server → runtime agent 的请求/响应模型；且架构上 dashboard 只连 Go server、
-// runtime 是 outbound agent，没有反向拨入通道承载调试流。
+// Wingman's Lua debugging is based on EmmyLua: VSCode connects directly to the runtime's
+// debug port (default 9966) and is **not** proxied through the Go server. Reason: the debug
+// protocol is a bidirectional stream (breakpoints/stepping/variables), which does not fit
+// the dashboard → Go server → runtime agent request/response model; architecturally the
+// dashboard only connects to the Go server, while the runtime is an outbound agent with no
+// reverse-dial channel to carry the debug stream.
 //
-// 因此 connect/command/breakpoints 端点返回结构化的「直连模式」说明，而非占位 501。
+// Therefore the connect/command/breakpoints endpoints return a structured "direct attach mode"
+// explanation rather than a placeholder 501.
 type DebugHandler struct {
 	registry *agent.Registry
 }
@@ -38,41 +41,41 @@ type agentDebugEndpoint struct {
 	Reachable bool   `json:"reachable" example:"true"`
 }
 
-// DirectAttachResponse 「直连模式」固定响应（HTTP 501）。
-// dashboard 据此展示直连指引而非当作崩溃错误处理。
+// DirectAttachResponse fixed "direct attach mode" response (HTTP 501).
+// The dashboard uses this to show direct-attach instructions instead of treating it as a crash error.
 type DirectAttachResponse struct {
 	Success bool `json:"success" example:"false"`
-	// 固定为 direct_attach
+	// always direct_attach
 	Mode string `json:"mode" example:"direct_attach"`
-	// 说明调试协议不经 server 中转
+	// explains that the debug protocol is not proxied through the server
 	Error string `json:"error" example:"EmmyLua debugging is not proxied through the server. Use VSCode EmmyLua to attach directly to the runtime debug port."`
-	// 触发本次拒绝的操作名
+	// name of the operation that triggered this rejection
 	Operation string `json:"operation" example:"connect"`
-	// 获取各 agent 调试端点的入口
+	// entry point for fetching each agent's debug endpoint
 	Hint string `json:"hint" example:"GET /api/debugger/info returns each agent's debug endpoint and a VSCode launch.json snippet."`
-	// 推荐的 VSCode 扩展
+	// recommended VSCode extension
 	VSCodeExtension string `json:"vscodeExtension" example:"tangzx.emmylua"`
 }
 
-// DebuggerInfoResponse 调试器信息响应（直连模式说明 + 各 agent 端点 + launch.json 片段）
+// DebuggerInfoResponse debugger information response (direct-attach mode explanation + per-agent endpoints + launch.json snippet)
 type DebuggerInfoResponse struct {
 	Success bool `json:"success" example:"true"`
-	// 固定为 direct_attach
+	// always direct_attach
 	Mode string `json:"mode" example:"direct_attach"`
-	// runtime 默认调试端口
+	// runtime default debug port
 	DefaultPort int `json:"defaultPort" example:"9966"`
-	// 模式说明
+	// mode explanation
 	Description string `json:"description" example:"Lua debugging via EmmyLua: VSCode attaches directly to the runtime debug port."`
-	// 推荐的 VSCode 扩展
+	// recommended VSCode extension
 	VSCodeExtension string `json:"vscodeExtension" example:"tangzx.emmylua"`
-	// VSCode launch.json 片段
+	// VSCode launch.json snippet
 	LaunchConfig map[string]any `json:"launchConfig"`
-	// 各 agent 的调试端点
+	// debug endpoints for each agent
 	Agents []agentDebugEndpoint `json:"agents"`
 }
 
-// directAttachError 返回统一的「直连模式」结构化响应（HTTP 501）。
-// dashboard 据此展示指引而非当作崩溃错误处理。
+// directAttachError returns the unified structured "direct attach mode" response (HTTP 501).
+// The dashboard uses this to show instructions instead of treating it as a crash error.
 func directAttachError(operation string) (int, gin.H) {
 	return http.StatusNotImplemented, gin.H{
 		"success":         false,
@@ -84,16 +87,16 @@ func directAttachError(operation string) (int, gin.H) {
 	}
 }
 
-// HandleDebuggerInfo 返回调试模式说明与各 agent 的调试端点 + VSCode 配置。
+// HandleDebuggerInfo returns the debug-mode explanation and each agent's debug endpoint + VSCode config.
 // GET /api/debugger/info
-// @Summary      调试器信息（直连模式）
-// @Description  EmmyLua 调试由 VSCode 直连 runtime 调试端口（默认 9966），server 不中转；返回各 agent 的 host:port、可达性与 launch.json 片段；仅 admin 角色可访问
+// @Summary      Debugger info (direct attach mode)
+// @Description  EmmyLua debugging uses VSCode directly against the runtime debug port (default 9966), with no server proxy; returns each agent's host:port, reachability, and launch.json snippet; admin role only
 // @Tags         debugger
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200  {object}  DebuggerInfoResponse
 // @Failure      401  {object}  ErrorResponse
-// @Failure      403  {object}  ErrorResponse "非 admin 角色"
+// @Failure      403  {object}  ErrorResponse "non-admin role"
 // @Router       /debugger/info [get]
 func (h *DebugHandler) HandleDebuggerInfo(c *gin.Context) {
 	endpoints := make([]agentDebugEndpoint, 0)
@@ -131,14 +134,14 @@ func (h *DebugHandler) HandleDebuggerInfo(c *gin.Context) {
 	})
 }
 
-// HandleDebuggerConnect 调试器连接（直连模式，不由 server 中转）
-// @Summary      调试器连接（直连模式）
-// @Description  调试协议是双向流（断点/单步/变量），不适合请求/响应模型；固定返回 501 与 VSCode 直连指引；仅 admin 角色可访问
+// HandleDebuggerConnect debugger connection (direct attach mode, not proxied by the server)
+// @Summary      Debugger connect (direct attach mode)
+// @Description  The debug protocol is a bidirectional stream (breakpoints/stepping/variables), which does not fit the request/response model; fixed 501 with VSCode direct-attach instructions; admin role only
 // @Tags         debugger
 // @Produce      json
 // @Security     BearerAuth
 // @Failure      401  {object}  ErrorResponse
-// @Failure      403  {object}  ErrorResponse "非 admin 角色"
+// @Failure      403  {object}  ErrorResponse "non-admin role"
 // @Failure      501  {object}  DirectAttachResponse
 // @Router       /debugger/connect [post]
 func (h *DebugHandler) HandleDebuggerConnect(c *gin.Context) {
@@ -146,14 +149,14 @@ func (h *DebugHandler) HandleDebuggerConnect(c *gin.Context) {
 	c.JSON(code, body)
 }
 
-// HandleDebuggerCommand 调试命令（直连模式）
-// @Summary      调试命令（直连模式）
-// @Description  调试命令由 VSCode 直连 runtime 执行，server 不中转；固定返回 501 与直连指引；仅 admin 角色可访问
+// HandleDebuggerCommand debug command (direct attach mode)
+// @Summary      Debugger command (direct attach mode)
+// @Description  Debug commands are executed by VSCode directly against the runtime, with no server proxy; fixed 501 with direct-attach instructions; admin role only
 // @Tags         debugger
 // @Produce      json
 // @Security     BearerAuth
 // @Failure      401  {object}  ErrorResponse
-// @Failure      403  {object}  ErrorResponse "非 admin 角色"
+// @Failure      403  {object}  ErrorResponse "non-admin role"
 // @Failure      501  {object}  DirectAttachResponse
 // @Router       /debugger/command [post]
 func (h *DebugHandler) HandleDebuggerCommand(c *gin.Context) {
@@ -161,14 +164,14 @@ func (h *DebugHandler) HandleDebuggerCommand(c *gin.Context) {
 	c.JSON(code, body)
 }
 
-// HandleDebuggerGetBreakpoints 获取断点（直连模式）
-// @Summary      获取断点（直连模式）
-// @Description  断点由 VSCode 直连 runtime 管理，server 不中转；固定返回 501 与直连指引；仅 admin 角色可访问
+// HandleDebuggerGetBreakpoints get breakpoints (direct attach mode)
+// @Summary      Get breakpoints (direct attach mode)
+// @Description  Breakpoints are managed by VSCode directly against the runtime, with no server proxy; fixed 501 with direct-attach instructions; admin role only
 // @Tags         debugger
 // @Produce      json
 // @Security     BearerAuth
 // @Failure      401  {object}  ErrorResponse
-// @Failure      403  {object}  ErrorResponse "非 admin 角色"
+// @Failure      403  {object}  ErrorResponse "non-admin role"
 // @Failure      501  {object}  DirectAttachResponse
 // @Router       /debugger/breakpoints [get]
 func (h *DebugHandler) HandleDebuggerGetBreakpoints(c *gin.Context) {
@@ -176,14 +179,14 @@ func (h *DebugHandler) HandleDebuggerGetBreakpoints(c *gin.Context) {
 	c.JSON(code, body)
 }
 
-// HandleDebuggerSetBreakpoints 设置断点（直连模式）
-// @Summary      设置断点（直连模式）
-// @Description  断点由 VSCode 直连 runtime 管理，server 不中转；固定返回 501 与直连指引；仅 admin 角色可访问
+// HandleDebuggerSetBreakpoints set breakpoints (direct attach mode)
+// @Summary      Set breakpoints (direct attach mode)
+// @Description  Breakpoints are managed by VSCode directly against the runtime, with no server proxy; fixed 501 with direct-attach instructions; admin role only
 // @Tags         debugger
 // @Produce      json
 // @Security     BearerAuth
 // @Failure      401  {object}  ErrorResponse
-// @Failure      403  {object}  ErrorResponse "非 admin 角色"
+// @Failure      403  {object}  ErrorResponse "non-admin role"
 // @Failure      501  {object}  DirectAttachResponse
 // @Router       /debugger/breakpoints [post]
 func (h *DebugHandler) HandleDebuggerSetBreakpoints(c *gin.Context) {

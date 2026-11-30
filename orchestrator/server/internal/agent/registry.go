@@ -10,30 +10,33 @@ import (
 	ws "github.com/cuihaitao/wingman/orchestrator/server/pkg/websocket"
 )
 
-// AgentConn 对 TCP 连接的抽象，用于向 agent 发送命令
+// AgentConn abstracts a TCP connection used to send commands to an agent.
 type AgentConn interface {
 	SendCommand(method string, data map[string]any) (map[string]any, error)
 	// SendCommandWithTimeout sends a command with a timeout. A timeout of 0 means wait indefinitely.
 	SendCommandWithTimeout(method string, data map[string]any, timeout time.Duration) (map[string]any, error)
 }
 
-// LinkHealth agent↔orchestrator 链路质量统计。
-// runtime 在 agent.heartbeat 中上报自身视角的连接真话（重连/丢弃/掉线原因/会话时长），
-// server 侧补充实测 heartbeatAgeMs（距上次心跳的毫秒数）供前端判断链路健康度。
+// LinkHealth is the agent↔orchestrator link quality statistics.
+// The runtime reports its own view of connection truth in agent.heartbeat (reconnects/drops/
+// disconnect reason/session duration); the server adds the measured heartbeatAgeMs
+// (milliseconds since the last heartbeat) for the front-end to judge link health.
 type LinkHealth struct {
-	// Reconnects 进程启动以来成功重连的累计次数（初始连接不计）
+	// Reconnects is the cumulative number of successful reconnects since process start
+	// (the initial connection is not counted)
 	Reconnects int `json:"reconnects"`
-	// Dropped 断线期间 outbox 满导致的丢弃累计
+	// Dropped is the cumulative number of drops caused by a full outbox during disconnection
 	Dropped int `json:"dropped"`
-	// OutboxPending 当前断线缓冲中待冲刷的消息数
+	// OutboxPending is the number of messages waiting to be flushed in the current disconnect buffer
 	OutboxPending int `json:"outboxPending"`
-	// LastDisconnectReason 最近一次断线原因（连接成功后保留，便于追溯）
+	// LastDisconnectReason is the most recent disconnect reason (retained after a successful
+	// reconnect for traceability)
 	LastDisconnectReason string `json:"lastDisconnectReason"`
-	// SessionUptimeMs 当前连接持续时长（毫秒）
+	// SessionUptimeMs is the duration of the current connection (milliseconds)
 	SessionUptimeMs int64 `json:"sessionUptimeMs"`
 }
 
-// AgentInfo 内存中的 Agent 信息
+// AgentInfo is the in-memory Agent information.
 type AgentInfo struct {
 	AgentID   string
 	Hostname  string
@@ -44,41 +47,46 @@ type AgentInfo struct {
 	LastSeen  time.Time
 	Client    AgentConn
 	Tags      []string
-	// Platform 设备平台（android/desktop/...），agent.register 上报；
-	// 空值视为 desktop（旧版桌面 agent 不上报）。见 docs/android-agent-design.md §3.3。
+	// Platform is the device platform (android/desktop/...), reported via agent.register;
+	// an empty value is treated as desktop (older desktop agents do not report it).
+	// See docs/android-agent-design.md §3.3.
 	Platform string
-	// Capabilities 设备能力集（agent.register 上报，ADR: Capability System）；
-	// 词汇表见 capabilities.go，未知项按原样存储展示。
+	// Capabilities is the device capability set (reported via agent.register, ADR: Capability
+	// System); see capabilities.go for the vocabulary, unknown entries are stored/displayed as-is.
 	Capabilities []string
 }
 
-// TagStore agent 标签持久化接口（由 DB 层实现，Registry 不直接依赖 gorm）。
+// TagStore is the agent tag persistence interface (implemented by the DB layer; Registry does
+// not depend directly on gorm).
 type TagStore interface {
-	// LoadTags 返回持久化的标签；(nil, false) 表示无记录或解析失败。
+	// LoadTags returns persisted tags; (nil, false) means no record or a parse failure.
 	LoadTags(agentID string) ([]string, bool)
-	// SaveTags 持久化标签（无记录则建行，顺带补 hostname/ip 元数据）。
+	// SaveTags persists tags (creates a row if none exists, also filling in hostname/ip metadata).
 	SaveTags(agentID, hostname, ip string, tags []string) error
 }
 
-// Registry Agent 内存注册表
-// 实现 AgentRegistrar 接口
+// Registry is the in-memory Agent registry.
+// It implements the AgentRegistrar interface.
 type Registry struct {
 	agents    map[string]*AgentInfo
 	mu        sync.RWMutex
 	hub       *ws.Hub
 	heartbeat time.Duration
-	// tagStore 可选的标签持久化后端，SetTagStore 注入；读写均受 mu 保护。
+	// tagStore is the optional tag persistence backend, injected via SetTagStore; all reads
+	// and writes are protected by mu.
 	tagStore TagStore
-	// capabilityStore 可选的能力集持久化后端，SetCapabilityStore 注入；
-	// 与 tagStore 同构（Registry 不依赖 gorm，DB IO 一律锁外）。
+	// capabilityStore is the optional capability persistence backend, injected via
+	// SetCapabilityStore; structurally the same as tagStore (Registry does not depend on gorm;
+	// all DB IO happens outside the lock).
 	capabilityStore CapabilityStore
-	// checkInterval 心跳巡检周期（默认 30s），测试中可缩短以触发 ticker 分支。
+	// checkInterval is the heartbeat check period (30s by default); tests may shorten it to
+	// trigger the ticker branch.
 	checkInterval time.Duration
 	stopCh        chan struct{}
 	stopOnce      sync.Once
 }
 
-// NewRegistry 创建 Agent 注册表
+// NewRegistry creates an Agent registry.
 func NewRegistry(hub *ws.Hub) *Registry {
 	return &Registry{
 		agents:        make(map[string]*AgentInfo),
@@ -89,40 +97,44 @@ func NewRegistry(hub *ws.Hub) *Registry {
 	}
 }
 
-// SetTagStore 注入标签持久化后端（启动时调用一次，幂等）。
+// SetTagStore injects the tag persistence backend (called once at startup, idempotent).
 func (r *Registry) SetTagStore(store TagStore) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.tagStore = store
 }
 
-// tagStoreRef 在锁外取 tagStore 引用，避免 DB IO 持锁。
+// tagStoreRef takes the tagStore reference outside the lock to avoid holding the lock during
+// DB IO.
 func (r *Registry) tagStoreRef() TagStore {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.tagStore
 }
 
-// SetCapabilityStore 注入能力集持久化后端（启动时调用一次，幂等）。
+// SetCapabilityStore injects the capability persistence backend (called once at startup,
+// idempotent).
 func (r *Registry) SetCapabilityStore(store CapabilityStore) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.capabilityStore = store
 }
 
-// capabilityStoreRef 在锁外取 capabilityStore 引用，避免 DB IO 持锁。
+// capabilityStoreRef takes the capabilityStore reference outside the lock to avoid holding the
+// lock during DB IO.
 func (r *Registry) capabilityStoreRef() CapabilityStore {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.capabilityStore
 }
 
-// Register 注册 Agent（实现 AgentRegistrar 接口）
-// conn 参数可以是任何实现了 SendCommand 的类型。
-// 标签/能力集恢复：内存中已有条目（重连）保留内存值；否则从持久化后端
-// （DB）载入，使 server 重启后不丢失。DB IO 一律在锁外。
+// Register registers an Agent (implements the AgentRegistrar interface).
+// The conn argument can be any type implementing SendCommand.
+// Tag/capability restoration: an existing in-memory entry (reconnect) keeps its in-memory
+// values; otherwise values are loaded from the persistence backend (DB) so they survive a
+// server restart. All DB IO happens outside the lock.
 func (r *Registry) Register(agentID, hostname, ip string, conn any) {
-	// 锁外载入持久化标签与能力集（store 为 nil 时跳过）
+	// Load persisted tags and capabilities outside the lock (skipped when store is nil)
 	var restored []string
 	if store := r.tagStoreRef(); store != nil {
 		if tags, ok := store.LoadTags(agentID); ok {
@@ -150,10 +162,10 @@ func (r *Registry) Register(agentID, hostname, ip string, conn any) {
 	}
 	if existing, ok := r.agents[agentID]; ok {
 		info.Resources = existing.Resources
-		info.Tags = existing.Tags                 // 重连保留内存标签，不用旧 DB 值覆盖
-		info.Capabilities = existing.Capabilities // 同上
+		info.Tags = existing.Tags                 // keep in-memory tags on reconnect, don't overwrite with stale DB values
+		info.Capabilities = existing.Capabilities // same
 	}
-	// 尝试将 conn 转为 AgentConn
+	// Try to convert conn to AgentConn
 	if ac, ok := conn.(AgentConn); ok {
 		info.Client = ac
 	}
@@ -172,7 +184,7 @@ func (r *Registry) Register(agentID, hostname, ip string, conn any) {
 	})
 }
 
-// Unregister 注销 Agent
+// Unregister unregisters an Agent.
 func (r *Registry) Unregister(agentID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -189,8 +201,9 @@ func (r *Registry) Unregister(agentID string) {
 	}
 }
 
-// UpdateStatus 更新 Agent 状态和资源（实现 AgentRegistrar 接口）
-// status 为字符串 "online"/"offline" 等，resources 为 any（可以是 ResourceStats 或 map）
+// UpdateStatus updates an Agent's status and resources (implements the AgentRegistrar
+// interface). status is a string such as "online"/"offline"; resources is any (either a
+// ResourceStats or a map).
 func (r *Registry) UpdateStatus(agentID string, status string, resources any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -204,7 +217,7 @@ func (r *Registry) UpdateStatus(agentID string, status string, resources any) {
 		info.Status = AgentStatus(status)
 	}
 	if resources != nil {
-		// 尝试解析为 ResourceStats
+		// Try to parse as ResourceStats
 		resBytes, err := json.Marshal(resources)
 		if err == nil {
 			var rs ResourceStats
@@ -226,7 +239,7 @@ func (r *Registry) UpdateStatus(agentID string, status string, resources any) {
 	})
 }
 
-// UpdateHeartbeat 更新心跳时间
+// UpdateHeartbeat updates the heartbeat timestamp.
 func (r *Registry) UpdateHeartbeat(agentID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -236,8 +249,9 @@ func (r *Registry) UpdateHeartbeat(agentID string) {
 	}
 }
 
-// UpdateLinkHealth 解析 agent.heartbeat 携带的 link 统计并写入注册表。
-// 宽容解析：字段缺失/类型不符时保持原值，不因此拒绝心跳。
+// UpdateLinkHealth parses the link statistics carried in agent.heartbeat into the registry.
+// Parsing is lenient: missing or wrongly typed fields keep their existing values and do not
+// cause the heartbeat to be rejected.
 func (r *Registry) UpdateLinkHealth(agentID string, raw map[string]any) {
 	if raw == nil {
 		return
@@ -266,7 +280,7 @@ func (r *Registry) UpdateLinkHealth(agentID string, raw map[string]any) {
 	}
 }
 
-// toInt 宽容整数解析（JSON 数字在 Go 侧为 float64）
+// toInt is a lenient integer parser (JSON numbers are float64 on the Go side)
 func toInt(value any) (int, bool) {
 	switch v := value.(type) {
 	case float64:
@@ -285,7 +299,7 @@ func toInt(value any) (int, bool) {
 	return 0, false
 }
 
-// toInt64 宽容 64 位整数解析
+// toInt64 is a lenient 64-bit integer parser
 func toInt64(value any) (int64, bool) {
 	switch v := value.(type) {
 	case float64:
@@ -304,10 +318,11 @@ func toInt64(value any) (int64, bool) {
 	return 0, false
 }
 
-// SetTags 设置 Agent 的标签（分组），返回是否找到该 agent。
-// 更新内存后经 TagStore 写穿持久化；DB 失败仅记录日志（内存为运行时真值，下次 SetTags 重写）。
+// SetTags sets an Agent's tags (groups), returning whether the agent was found.
+// After updating memory, it writes through to TagStore for persistence; DB failures are only
+// logged (memory is the runtime source of truth and will be rewritten on the next SetTags).
 func (r *Registry) SetTags(agentID string, tags []string) bool {
-	// 去重 + 去空白
+	// Deduplicate + trim whitespace
 	seen := map[string]bool{}
 	cleaned := make([]string, 0, len(tags))
 	for _, t := range tags {
@@ -338,7 +353,7 @@ func (r *Registry) SetTags(agentID string, tags []string) bool {
 	})
 	r.mu.Unlock()
 
-	// 锁外持久化
+	// Persist outside the lock
 	if store := r.tagStoreRef(); store != nil {
 		if err := store.SaveTags(agentID, hostname, ip, cleaned); err != nil {
 			log.Printf("[Registry] Failed to persist tags for %s: %v", agentID, err)
@@ -347,7 +362,7 @@ func (r *Registry) SetTags(agentID string, tags []string) bool {
 	return true
 }
 
-// Get 获取指定 Agent
+// Get returns the specified Agent.
 func (r *Registry) Get(agentID string) (*AgentInfo, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -360,7 +375,7 @@ func (r *Registry) Get(agentID string) (*AgentInfo, bool) {
 	return &cp, true
 }
 
-// List 列出所有 Agent
+// List lists all Agents.
 func (r *Registry) List() []*AgentInfo {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -373,7 +388,7 @@ func (r *Registry) List() []*AgentInfo {
 	return result
 }
 
-// GetClient 获取 Agent 的 TCP 连接
+// GetClient returns an Agent's TCP connection.
 func (r *Registry) GetClient(agentID string) (AgentConn, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -385,7 +400,7 @@ func (r *Registry) GetClient(agentID string) (AgentConn, bool) {
 	return info.Client, true
 }
 
-// SetClient 设置 Agent 的 TCP 连接（实现 AgentRegistrar 接口）
+// SetClient sets an Agent's TCP connection (implements the AgentRegistrar interface).
 func (r *Registry) SetClient(agentID string, conn any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -397,8 +412,9 @@ func (r *Registry) SetClient(agentID string, conn any) {
 	}
 }
 
-// UpdatePlatform 记录 agent.register 上报的平台标识（实现 AgentRegistrar
-// 接口）。每次重连都会随 register 重新上报，这里直接覆盖即可。
+// UpdatePlatform records the platform identifier reported via agent.register (implements the
+// AgentRegistrar interface). Every reconnect re-reports it with register, so simply overwrite
+// it here.
 func (r *Registry) UpdatePlatform(agentID string, platform string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -408,9 +424,10 @@ func (r *Registry) UpdatePlatform(agentID string, platform string) {
 	}
 }
 
-// UpdateCapabilities 记录 agent.register 上报的能力集（ADR: Capability System）。
-// 每次重连随 register 重新上报，直接覆盖；未知能力按原样存储（UI 侧经
-// unknownCapabilities 标记 unverified）。写穿持久化在锁外，失败仅记日志。
+// UpdateCapabilities records the capability set reported via agent.register (ADR: Capability
+// System). Every reconnect re-reports it with register, so simply overwrite; unknown
+// capabilities are stored as-is (the UI marks them unverified via unknownCapabilities).
+// The write-through persistence happens outside the lock; failures are only logged.
 func (r *Registry) UpdateCapabilities(agentID string, caps []string) {
 	if caps == nil {
 		caps = []string{}
@@ -429,7 +446,7 @@ func (r *Registry) UpdateCapabilities(agentID string, caps []string) {
 	}
 }
 
-// StartHeartbeatCheck 启动心跳检测
+// StartHeartbeatCheck starts heartbeat checking.
 func (r *Registry) StartHeartbeatCheck() {
 	r.mu.RLock()
 	interval := r.checkInterval
@@ -450,14 +467,15 @@ func (r *Registry) StartHeartbeatCheck() {
 	}
 }
 
-// Stop 停止注册表
+// Stop stops the registry.
 func (r *Registry) Stop() {
 	r.stopOnce.Do(func() {
 		close(r.stopCh)
 	})
 }
 
-// SetHeartbeatTimeout 调整心跳超时阈值（d 必须为正）。主要供集成测试缩短等待窗口。
+// SetHeartbeatTimeout adjusts the heartbeat timeout threshold (d must be positive). Mainly used
+// by integration tests to shorten the wait window.
 func (r *Registry) SetHeartbeatTimeout(d time.Duration) {
 	if d <= 0 {
 		return
@@ -467,12 +485,13 @@ func (r *Registry) SetHeartbeatTimeout(d time.Duration) {
 	r.heartbeat = d
 }
 
-// CheckHeartbeatsNow 立即执行一次心跳检查，不等待定时器。主要供集成测试触发。
+// CheckHeartbeatsNow runs one heartbeat check immediately without waiting for the timer. Mainly
+// used by integration tests to trigger it.
 func (r *Registry) CheckHeartbeatsNow() {
 	r.checkHeartbeats()
 }
 
-// checkHeartbeats 检查心跳超时
+// checkHeartbeats checks for heartbeat timeouts.
 func (r *Registry) checkHeartbeats() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -493,15 +512,17 @@ func (r *Registry) checkHeartbeats() {
 	}
 }
 
-// ToJSON 将 AgentInfo 序列化为前端需要的格式。
-// heartbeatAgeMs 为 server 实测的距上次心跳毫秒数，接近心跳超时阈值即链路异常。
+// ToJSON serializes AgentInfo into the format needed by the front-end.
+// heartbeatAgeMs is the server-measured milliseconds since the last heartbeat; approaching the
+// heartbeat timeout threshold indicates a link problem.
 func (info *AgentInfo) ToJSON() map[string]any {
 	tags := info.Tags
 	if tags == nil {
 		tags = []string{}
 	}
-	// 能力集与未知能力标记（ADR: Capability System）：词汇表外的上报项
-	// 原样展示，由 UI 标 unverified，不做服务端过滤。
+	// Capabilities and the unknown-capability marker (ADR: Capability System): reported entries
+	// outside the vocabulary are displayed as-is and marked unverified by the UI, with no
+	// server-side filtering.
 	caps := info.Capabilities
 	if caps == nil {
 		caps = []string{}
@@ -520,7 +541,7 @@ func (info *AgentInfo) ToJSON() map[string]any {
 		"sessionUptimeMs":      info.Link.SessionUptimeMs,
 		"heartbeatAgeMs":       time.Since(info.LastSeen).Milliseconds(),
 	}
-	// 平台归一：未上报（旧版桌面 agent）按 desktop 展示
+	// Platform normalization: unreported (older desktop agents) is displayed as desktop
 	platform := info.Platform
 	if platform == "" {
 		platform = "desktop"

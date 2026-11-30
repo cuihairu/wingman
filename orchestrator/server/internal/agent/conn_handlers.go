@@ -30,9 +30,11 @@ func (ac *agentConn) readLoop() {
 
 		if agentID := ac.getAgentID(); agentID != "" {
 			ac.listener.registry.Unregister(agentID)
-			// 清理该 agent 的收件箱缓冲与团队成员关系（消息未送达即断连，不应残留）。
-			// 仅当没有其他活跃连接仍以同一 agentID 注册时才清理，
-			// 避免重连竞态下旧连接的 defer 清掉新会话的状态。
+			// Clear this agent's inbox buffer and team membership (if the connection dropped
+			// before messages were delivered, no state should linger).
+			// Only clear when no other active connection is still registered under the same
+			// agentID, so a reconnect race cannot let the old connection's defer wipe the
+			// new session's state.
 			if !ac.listener.hasOtherConnForAgent(agentID, ac.id) {
 				if tm := ac.listener.GetTeamManager(); tm != nil {
 					tm.RemoveAgent(agentID)
@@ -173,9 +175,10 @@ func (ac *agentConn) handleNotify(body []byte) {
 	}
 }
 
-// handleProxyData agent → server 方向的代理数据帧。按 proxyId 前缀路由到
-// 对应中继（guac: → Guacamole 目标转发）；data 为 base64。未知前缀记日志
-// 丢弃——后续端口转发等消费方在此扩路由，与 cockpit proxyMgr 同位。
+// handleProxyData handles agent → server proxy data frames. Routes by proxyId prefix to the
+// corresponding relay (guac: → forwarded to the Guacamole target); data is base64. Unknown
+// prefixes are logged and dropped — future consumers such as port forwarding can extend
+// routing here, mirroring cockpit's proxyMgr.
 func (ac *agentConn) handleProxyData(msg map[string]any) {
 	proxyID, _ := msg["proxyId"].(string)
 	connID, _ := msg["connId"].(string)
@@ -198,19 +201,19 @@ func (ac *agentConn) handleProxyData(msg map[string]any) {
 	}
 }
 
-// handleProxyClose agent 侧关闭（目标断开/写错误）。
+// handleProxyClose handles agent-side closes (target disconnection/write error).
 func (ac *agentConn) handleProxyClose(msg map[string]any) {
 	proxyID, _ := msg["proxyId"].(string)
 	connID, _ := msg["connId"].(string)
 	reason, _ := msg["reason"].(string)
 	if !strings.HasPrefix(proxyID, GuacRelayPrefix) {
-		return // 非中继会话的关闭通知无需日志噪声
+		return // no log noise for close notifications from non-relay sessions
 	}
 	guacRelayHandleClose(proxyID, connID, reason)
 }
 
-// handleProxyError agent 拨目标失败等错误上报 → 拆 guacd 侧连接，让 connect
-// 立即失败而非挂到超时。
+// handleProxyError handles agent error reports such as failed dials → tears down the guacd-side
+// connection so the connect fails immediately instead of hanging until timeout.
 func (ac *agentConn) handleProxyError(msg map[string]any) {
 	proxyID, _ := msg["proxyId"].(string)
 	connID, _ := msg["connId"].(string)
@@ -222,11 +225,13 @@ func (ac *agentConn) handleProxyError(msg map[string]any) {
 	guacRelayHandleError(proxyID, connID, errMsg)
 }
 
-// handleRequest 应答 runtime 发来的 Request 帧（runtime 主动向服务器取数）。
-// 当前 runtime 的 agent 链路（inbox/team 等模块）只发送 Notify 帧，并不发起 Request；
-// 此处理为协议防御性兜底：对未知 Request 回空 success:true，保持协议向后兼容
-// （runtime 侧对该响应不解析额外字段）。后续若 runtime 依赖具体 Request 方法取数，
-// 应在此按 method 分发实现，而不是移除该兜底。
+// handleRequest answers Request frames sent by the runtime (the runtime actively fetches data from
+// the server). The current runtime's agent link (inbox/team and similar modules) only sends Notify
+// frames and does not issue Requests; this handler is a protocol-defensive fallback: it replies
+// to unknown Requests with an empty success:true, keeping the protocol backward compatible (the
+// runtime does not parse extra fields from the response). If the runtime later depends on a
+// specific Request method to fetch data, implement per-method dispatch here rather than
+// removing this fallback.
 func (ac *agentConn) handleRequest(header *MessageHeader, _ []byte) {
 	resp := map[string]any{
 		"success": true,
@@ -259,8 +264,8 @@ func (ac *agentConn) handleHeartbeat(msg map[string]any) {
 	}
 
 	resources := msg["resources"]
-	// 链路质量统计（reconnects/dropped/outboxPending/lastDisconnectReason/sessionUptimeMs）：
-	// 先于 UpdateStatus 写入，随 status_changed 广播携带给 Dashboard。
+	// Link-quality statistics (reconnects/dropped/outboxPending/lastDisconnectReason/sessionUptimeMs):
+	// written before UpdateStatus so they ride along in the status_changed broadcast to the Dashboard.
 	if link, ok := msg["link"].(map[string]any); ok {
 		ac.listener.registry.UpdateLinkHealth(agentID, link)
 	}
@@ -291,7 +296,7 @@ func (ac *agentConn) handleEvent(msg map[string]any) {
 			"data":    data,
 		})
 	case "script_state":
-		// runtime 推送的脚本状态变更（running/paused/stopped/error），转发给 Dashboard。
+		// Script state changes pushed by the runtime (running/paused/stopped/error), forwarded to the Dashboard.
 		ac.listener.broadcast.BroadcastEvent("script", map[string]any{
 			"event":   "state_changed",
 			"agentId": ac.getAgentID(),

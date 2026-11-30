@@ -1,21 +1,25 @@
 package handlers
 
-// 远程桌面会话审计报表（设计 §8 安全模型「审计」条 + §11 P1「审计报表呈现」）。
+// Remote desktop session audit report (design §8 Security Model "audit" clause + §11 P1 "audit report presentation").
 //
-// 与 AuditLog 的分工（两者受众不同，缺一不可）：
-//   - AuditLog：append-only 事件流水，一条事件一行，meta 是 JSON。回答
-//     「某人在某时刻做了什么」，给合规逐条查（已有 /api/audit）。
-//   - 本报表：结构化可聚合列。回答「这台机器这个月被谁接管了多久、录了
-//     几段、失败几次」，给运维看趋势。聚合在 JSON meta 上做既慢又脆，故
-//     独立专表（models.RemoteSessionAudit）。
+// Division of labor with AuditLog (different audiences; both are essential):
+//   - AuditLog: append-only event stream, one event per row, meta is JSON. Answers
+//     "who did what at what time" for line-by-line compliance review (already available via /api/audit).
+//   - This report: structured, aggregable columns. Answers "who took over this
+//     machine for how long this month, how many recordings, how many failures",
+//     for operations to see trends. Aggregating over JSON meta is slow and brittle,
+//     hence a dedicated table (models.RemoteSessionAudit).
 //
-// 落库时机：会话**结束时**一次性写入终态行（closed / failed）。进行中的
-// 会话不落行——否则报表会把「还没结束的会话」算进时长与计数，且崩溃后
-// 留下永远不闭合的脏行。代价是「当前有多少人在看」无法从本报表得到
-// （那是实时态，属 registry 的职责，不属审计）。
+// Write timing: a single terminal-state row (closed / failed) is written when the
+// session **ends**. In-progress sessions are not written — otherwise the report
+// would count "sessions not yet ended" in duration and counts, and crashes would
+// leave dirty rows that never close. The tradeoff is that "how many people are
+// watching right now" cannot be obtained from this report (that is real-time state,
+// the registry's responsibility, not audit's).
 //
-// 权限：查询走 desktop:view（与录像检索同级——监看者能看报表，接管者不多
-// 给权限，因为报表本身不含任何接管能力）。不新增 RBAC 码。
+// Permissions: queries use desktop:view (same level as recording search — viewers
+// can see the report, controllers get no extra permission, since the report itself
+// grants no control capability). No new RBAC codes.
 
 import (
 	"log"
@@ -28,20 +32,20 @@ import (
 	"gorm.io/gorm"
 )
 
-// remoteSessionPageMax 单页上限（与 audit 端点的 200 对齐）。
+// remoteSessionPageMax maximum page size (aligned with the audit endpoint's 200).
 const remoteSessionPageMax = 200
 
-// RemoteSessionHandler 会话审计报表查询。
+// RemoteSessionHandler session audit report queries.
 type RemoteSessionHandler struct {
 	db *gorm.DB
 }
 
-// NewRemoteSessionHandler 构造。
+// NewRemoteSessionHandler constructs a handler.
 func NewRemoteSessionHandler(db *gorm.DB) *RemoteSessionHandler {
 	return &RemoteSessionHandler{db: db}
 }
 
-// remoteSessionResponse 列表行（列名对齐前端 camelCase 惯例）。
+// remoteSessionResponse list row (column names follow the frontend camelCase convention).
 type remoteSessionResponse struct {
 	ID            uint   `json:"id"`
 	SessionID     string `json:"sessionId"`
@@ -60,27 +64,27 @@ type remoteSessionResponse struct {
 	DurationMs    int64  `json:"durationMs"`
 }
 
-// remoteSessionSummary 单行汇总（报表首屏概览）。
+// remoteSessionSummary single-row summary (overview at the top of the report).
 type remoteSessionSummary struct {
 	Total      int64 `json:"total"`
 	Closed     int64 `json:"closed"`
 	Failed     int64 `json:"failed"`
 	Recorded   int64 `json:"recorded"`
-	Control    int64 `json:"control"`    // 接管（readOnly=false）次数
-	ViewOnly   int64 `json:"viewOnly"`   // 监看次数
-	TotalMsSum int64 `json:"totalMsSum"` // 时长求和（仅 closed 计入）
+	Control    int64 `json:"control"`    // control sessions (readOnly=false) count
+	ViewOnly   int64 `json:"viewOnly"`   // view-only sessions count
+	TotalMsSum int64 `json:"totalMsSum"` // duration sum (closed sessions only)
 }
 
-// remoteSessionBucket 时间桶聚合（趋势图数据源）。
+// remoteSessionBucket time-bucket aggregation (trend chart data source).
 type remoteSessionBucket struct {
-	// 桶起点（RFC3339 UTC）
+	// bucket start (RFC3339 UTC)
 	Bucket string `json:"bucket"`
 	Count  int64  `json:"count"`
 	Failed int64  `json:"failed"`
 	MsSum  int64  `json:"msSum"`
 }
 
-// remoteSessionGroup 维度聚合（按协议/操作者/机器看分布）。
+// remoteSessionGroup dimension aggregation (distribution by protocol/operator/machine).
 type remoteSessionGroup struct {
 	Key    string `json:"key"`
 	Count  int64  `json:"count"`
@@ -88,23 +92,23 @@ type remoteSessionGroup struct {
 	Failed int64  `json:"failed"`
 }
 
-// HandleList GET /api/remote/sessions：分页 + 多维过滤的会话审计列表。
-// @Summary      远程桌面会话审计列表
-// @Description  分页查询已结束的 Guacamole 远程桌面会话审计（按开始时间倒序），支持按 agent/协议/操作者/模式/录制/状态/时间范围过滤；返回带 total 与分组/汇总的报表数据
+// HandleList GET /api/remote/sessions: paginated, multi-dimension filtered session audit list.
+// @Summary      Remote desktop session audit list
+// @Description  Paginated query of ended Guacamole remote desktop session audits (descending by start time), with filters by agent/protocol/operator/mode/recording/status/time range; returns report data with total, groups, and summary
 // @Tags         remote
 // @Produce      json
 // @Security     BearerAuth
-// @Param        page      query  int     false  "页码"                    default(1)
-// @Param        size      query  int     false  "每页条数（最大 200）"      default(20)
-// @Param        agentId   query  string  false  "按目标 agent 过滤"
-// @Param        protocol  query  string  false  "按协议过滤（rdp/vnc/ssh）"
-// @Param        operator  query  string  false  "按操作者过滤"
-// @Param        status    query  string  false  "按状态过滤（closed/failed）"
-// @Param        mode      query  string  false  "按模式过滤：view=监看 / control=接管"
-// @Param        record    query  bool    false  "只看有录像的会话"
-// @Param        start     query  string  false  "起始时间（RFC3339）"
-// @Param        end       query  string  false  "结束时间（RFC3339）"
-// @Param        groupBy   query  string  false  "分组维度：protocol/operator/agentId（默认 protocol）"
+// @Param        page      query  int     false  "page number"                         default(1)
+// @Param        size      query  int     false  "page size (max 200)"                 default(20)
+// @Param        agentId   query  string  false  "filter by target agent"
+// @Param        protocol  query  string  false  "filter by protocol (rdp/vnc/ssh)"
+// @Param        operator  query  string  false  "filter by operator"
+// @Param        status    query  string  false  "filter by status (closed/failed)"
+// @Param        mode      query  string  false  "filter by mode: view=view-only / control=takeover"
+// @Param        record    query  bool    false  "only sessions with a recording"
+// @Param        start     query  string  false  "start time (RFC3339)"
+// @Param        end       query  string  false  "end time (RFC3339)"
+// @Param        groupBy   query  string  false  "grouping dimension: protocol/operator/agentId (default protocol)"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      401  {object}  ErrorResponse
 // @Failure      500  {object}  ErrorResponse
@@ -155,8 +159,8 @@ func (h *RemoteSessionHandler) HandleList(c *gin.Context) {
 		items = append(items, item)
 	}
 
-	// 汇总与分组基于**全量过滤结果**（不受分页影响）——报表要的是区间
-	// 总数，不是「这一页的总数」。
+	// Summary and grouping are based on the **full filtered result set** (not affected by pagination) — the report
+	// needs the total for the interval, not "the total for this page".
 	summaryQuery := h.db.Model(&models.RemoteSessionAudit{})
 	summaryQuery = applyRemoteSessionFilters(summaryQuery, c)
 	summary := remoteSessionSummary{}
@@ -193,9 +197,9 @@ func (h *RemoteSessionHandler) HandleList(c *gin.Context) {
 	})
 }
 
-// applyRemoteSessionFilters 把查询参数翻译成 where 条件（列表/汇总/分组/
-// 分桶四条查询共用，保证「报表各处口径一致」——口径分叉是报表最常见的
-// 错误来源）。
+// applyRemoteSessionFilters translates query parameters into where clauses (shared by the list/summary/group/
+// bucket queries, so all parts of the report use the same criteria — divergent criteria are the most common
+// source of report errors).
 func applyRemoteSessionFilters(query *gorm.DB, c *gin.Context) *gorm.DB {
 	if v := strings.TrimSpace(c.Query("agentId")); v != "" {
 		query = query.Where("agent_id = ?", v)
@@ -209,8 +213,8 @@ func applyRemoteSessionFilters(query *gorm.DB, c *gin.Context) *gorm.DB {
 	if v := strings.ToLower(strings.TrimSpace(c.Query("status"))); v != "" {
 		query = query.Where("status = ?", v)
 	}
-	// mode=view/control 是 UI 语义（监看/接管），落到 read_only 布尔列；
-	// 非法值忽略而非报错——报表参数不该把整页查询打挂。
+	// mode=view/control is UI semantics (view-only/takeover), mapped to the read_only boolean column;
+	// invalid values are ignored rather than rejected — report parameters must not break the whole page query.
 	switch strings.ToLower(strings.TrimSpace(c.Query("mode"))) {
 	case "view":
 		query = query.Where("read_only = ?", true)
@@ -229,8 +233,8 @@ func applyRemoteSessionFilters(query *gorm.DB, c *gin.Context) *gorm.DB {
 	return query
 }
 
-// remoteSessionGroupColumn 分组维度白名单（列名来自用户输入，必须白名单化
-// 才能安全拼进 SQL；非法值落 protocol）。
+// remoteSessionGroupColumn grouping dimension allowlist (column names come from user input and must be
+// allowlisted before being spliced into SQL; invalid values fall back to protocol).
 func remoteSessionGroupColumn(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "operator":
@@ -242,8 +246,8 @@ func remoteSessionGroupColumn(raw string) string {
 	}
 }
 
-// remoteSessionBucketWidth 时间桶粒度：hour/day/week/month。非法值落 day。
-// 用 strftime 在 SQLite 里按 UTC 截断（started_at 统一存 UTC）。
+// remoteSessionBucketWidth time bucket granularity: hour/day/week/month. Invalid values fall back to day.
+// Uses SQLite strftime to truncate by UTC (started_at is stored in UTC).
 func remoteSessionBucketWidth(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "hour":
@@ -257,14 +261,15 @@ func remoteSessionBucketWidth(raw string) string {
 	}
 }
 
-// remoteSessionBucketExpr 各粒度对应的 strftime 格式。
+// remoteSessionBucketExpr strftime format for each granularity.
 func remoteSessionBucketExpr(width string) string {
 	switch width {
 	case "hour":
 		return "%Y-%m-%dT%H:00:00Z"
 	case "week":
-		// SQLite 的 %W 是「周一为首日」的周序号；strftime 本身不提供 ISO 周
-		// 起点，故用「年+周号」拼一个稳定可比的键（仅用于分组，不用于展示）。
+		// SQLite's %W is the week number with Monday as the first day; strftime itself does not
+		// provide an ISO week start, so "year + week number" is used to build a stable comparable
+		// key (for grouping only, not for display).
 		return "%Y-W%W"
 	case "month":
 		return "%Y-%m-01T00:00:00Z"
@@ -273,7 +278,7 @@ func remoteSessionBucketExpr(width string) string {
 	}
 }
 
-// remoteSessionAggregate 汇总（单表扫描 + 条件计数，避免 N 次查询）。
+// remoteSessionAggregate summary (single table scan + conditional counts, avoiding N queries).
 func remoteSessionAggregate(query *gorm.DB, out *remoteSessionSummary) error {
 	type aggRow struct {
 		Total      int64
@@ -301,7 +306,7 @@ func remoteSessionAggregate(query *gorm.DB, out *remoteSessionSummary) error {
 	return nil
 }
 
-// remoteSessionGrouped 维度聚合：count / 时长求和 / 失败数，按 count 倒序。
+// remoteSessionGrouped dimension aggregation: count / duration sum / failures, descending by count.
 func remoteSessionGrouped(query *gorm.DB, column string) ([]remoteSessionGroup, error) {
 	var rows []remoteSessionGroup
 	err := query.Session(&gorm.Session{}).
@@ -321,7 +326,7 @@ func remoteSessionGrouped(query *gorm.DB, column string) ([]remoteSessionGroup, 
 	return rows, nil
 }
 
-// remoteSessionBuckets 时间趋势分桶。
+// remoteSessionBuckets time-trend bucketing.
 func remoteSessionBuckets(query *gorm.DB, width string) ([]remoteSessionBucket, error) {
 	expr := remoteSessionBucketExpr(width)
 	var rows []remoteSessionBucket
@@ -342,11 +347,13 @@ func remoteSessionBuckets(query *gorm.DB, width string) ([]remoteSessionBucket, 
 	return rows, nil
 }
 
-// RecordRemoteSession 落一条会话审计终态行（网关在会话结束时调用）。
+// RecordRemoteSession writes one terminal-state session audit row (called by the gateway when a session ends).
 //
-// 单点入口而非让调用方直接 db.Create：字段填充规则（UTC 归一、时长
-// 口径、终态枚举）是审计契约的一部分，散在调用点迟早分叉。
-// 落库失败只记日志不阻断会话关闭——审计写不进去不该让用户的会话卡住。
+// A single entry point instead of letting callers call db.Create directly: the field-filling rules
+// (UTC normalization, duration semantics, terminal-state enum) are part of the audit contract, and
+// scattering them across call sites would eventually diverge.
+// A DB write failure only logs and does not block session closure — a failed audit write must not
+// leave the user's session stuck.
 func RecordRemoteSession(db *gorm.DB, rec models.RemoteSessionAudit) {
 	if db == nil {
 		return
@@ -360,8 +367,9 @@ func RecordRemoteSession(db *gorm.DB, rec models.RemoteSessionAudit) {
 		ended := rec.EndedAt.UTC()
 		rec.EndedAt = &ended
 	}
-	// 时长以结束时刻为准重算：调用方传的 durationMs 允许为 0（failed 场景
-	// 本就没有像素面时长），这里保证 closed 行一定有可聚合的时长。
+	// Recompute duration from the end time: the caller's durationMs may be 0 (a failed
+	// session has no pixel-surface duration), so this guarantees closed rows always
+	// have an aggregable duration.
 	if rec.EndedAt != nil && rec.DurationMs <= 0 {
 		rec.DurationMs = rec.EndedAt.Sub(rec.StartedAt).Milliseconds()
 	}
@@ -369,8 +377,9 @@ func RecordRemoteSession(db *gorm.DB, rec models.RemoteSessionAudit) {
 		rec.Status = models.RemoteSessionStatusClosed
 	}
 	if err := db.Create(&rec).Error; err != nil {
-		// 不吞：审计缺失必须可发现。日志与既有 WriteAuditLog 的 best-effort
-		// 语义一致（不阻断主流程），但显式留痕。
+		// Do not swallow: missing audit records must be discoverable. The logging matches the
+		// best-effort semantics of the existing WriteAuditLog (does not block the main flow),
+		// but leaves an explicit trace.
 		log.Printf("RemoteSession: audit write failed (session=%s): %v", rec.SessionID, err)
 	}
 }

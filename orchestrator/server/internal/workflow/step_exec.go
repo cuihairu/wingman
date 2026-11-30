@@ -16,14 +16,14 @@ import (
 	"github.com/cuihaitao/wingman/orchestrator/server/internal/scripts"
 )
 
-// executeStep 执行单个步骤
+// executeStep executes a single step
 func (e *Engine) executeStep(ctx context.Context, exec *Execution, step models.WorkflowStep) error {
 	ss := exec.stepStateRef(step.ID)
 	if ss == nil {
 		return fmt.Errorf("step state not found: %s", step.ID)
 	}
 
-	// 标记为运行中
+	// mark as running
 	now := time.Now()
 	e.updateStepStatusRow(exec.Workflow.ID, step.ID, map[string]any{"status": "running", "start_time": now})
 	startTime := now
@@ -34,7 +34,7 @@ func (e *Engine) executeStep(ctx context.Context, exec *Execution, step models.W
 
 	e.broadcastStepProgress(exec.Workflow.ID, step.ID, "running", "")
 
-	// 按步骤类型分发
+	// dispatch by step type
 	stepType := step.Type
 	if stepType == "" {
 		stepType = "script"
@@ -49,7 +49,7 @@ func (e *Engine) executeStep(ctx context.Context, exec *Execution, step models.W
 		return e.executeScreenshotStep(ctx, exec, step, ss)
 	}
 
-	// script 步骤：选择 worker（先按 requires 过滤，再负载均衡）
+	// script step: select a worker (filter by requires first, then load-balance)
 	conn, workerID, err := e.selectAgent(step.Workers, step.Requires)
 	if err != nil {
 		return e.failStep(ss, exec, step, err.Error())
@@ -57,13 +57,13 @@ func (e *Engine) executeStep(ctx context.Context, exec *Execution, step models.W
 	e.reserveAgent(workerID)
 	defer e.releaseAgent(workerID)
 
-	// 超时
+	// timeout
 	timeout := time.Duration(step.TimeoutSeconds) * time.Second
 	if timeout == 0 {
 		timeout = 5 * time.Minute
 	}
 
-	// 重试策略
+	// retry policy
 	maxAttempts := step.MaxRetries + 1
 	if maxAttempts < 1 {
 		maxAttempts = 1
@@ -75,7 +75,7 @@ func (e *Engine) executeStep(ctx context.Context, exec *Execution, step models.W
 
 	var lastErr error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		// 进入新一轮前若已取消，标记 cancelled 并返回（区别于失败）
+		// if canceled before starting a new attempt, mark cancelled and return (distinct from failure)
 		if err := ctx.Err(); err != nil {
 			e.updateStepStatusRow(exec.Workflow.ID, step.ID, map[string]any{"status": "cancelled"})
 			exec.setStepState(step.ID, func(s *models.StepStatus) {
@@ -84,9 +84,11 @@ func (e *Engine) executeStep(ctx context.Context, exec *Execution, step models.W
 			return err
 		}
 
-		// Execution 记录（ADR: Execution as the Platform Core Object）：每轮
-		// 下发对应一次执行，WorkflowID/StepID 挂载（StepStatus 为既有平行记录，
-		// 收敛前保留）；终态由该轮 runScriptOnce 结果驱动。
+		// Execution record (ADR: Execution as the Platform Core Object): each
+		// dispatch round corresponds to one execution, mounted with
+		// WorkflowID/StepID (StepStatus is the pre-existing parallel record, kept
+		// until the two converge); the terminal status is driven by that round's
+		// runScriptOnce result.
 		now := time.Now()
 		stepExec := &models.Execution{
 			ExecutionID: newExecutionID(),
@@ -104,7 +106,7 @@ func (e *Engine) executeStep(ctx context.Context, exec *Execution, step models.W
 		}
 
 		runErr := e.runScriptOnce(ctx, conn, step, timeout)
-		// 落本轮执行终态：成功 / 取消 / 超时（私案哨兵） / 其余失败
+		// commit this round's execution terminal status: success / cancel / timeout (private sentinel) / other failures
 		switch {
 		case runErr == nil:
 			e.finishStepExecution(stepExec.ID, models.ExecutionSucceeded, "")
@@ -122,7 +124,7 @@ func (e *Engine) executeStep(ctx context.Context, exec *Execution, step models.W
 		}
 		lastErr = runErr
 
-		// 执行期间被取消：不重试，标记 cancelled
+		// canceled during execution: no retry, mark cancelled
 		if ctx.Err() != nil {
 			e.updateStepStatusRow(exec.Workflow.ID, step.ID, map[string]any{"status": "cancelled"})
 			exec.setStepState(step.ID, func(s *models.StepStatus) {
@@ -131,7 +133,7 @@ func (e *Engine) executeStep(ctx context.Context, exec *Execution, step models.W
 			return ctx.Err()
 		}
 
-		// 超时或脚本失败时尝试重试
+		// retry on timeout or script failure
 		if attempt < maxAttempts {
 			msg := fmt.Sprintf("attempt %d/%d failed: %s; retrying", attempt, maxAttempts, runErr.Error())
 			e.updateStepStatusRow(exec.Workflow.ID, step.ID, map[string]any{"message": msg})
@@ -150,7 +152,7 @@ func (e *Engine) executeStep(ctx context.Context, exec *Execution, step models.W
 				return ctx.Err()
 			case <-time.After(backoff):
 			}
-			backoff *= 2 // 指数退避
+			backoff *= 2 // exponential backoff
 		}
 	}
 
@@ -158,7 +160,7 @@ func (e *Engine) executeStep(ctx context.Context, exec *Execution, step models.W
 		return e.failStep(ss, exec, step, lastErr.Error())
 	}
 
-	// 标记完成
+	// mark as completed
 	endTime := time.Now()
 	e.updateStepStatusRow(exec.Workflow.ID, step.ID, map[string]any{"status": "completed", "end_time": endTime, "worker_id": workerID})
 	completedAt := endTime
@@ -172,15 +174,17 @@ func (e *Engine) executeStep(ctx context.Context, exec *Execution, step models.W
 	return nil
 }
 
-// stepStateRef 返回步骤状态的指针引用（仅用于该步骤执行 goroutine 内部的存在性检查；
-// 并发读写状态字段必须使用 setStepState / stepSnapshot）。
+// stepStateRef returns a pointer reference to a step's status (only for existence checks
+// inside that step's execution goroutine; concurrent reads/writes of status fields must use
+// setStepState / stepSnapshot).
 func (exec *Execution) stepStateRef(stepID string) *models.StepStatus {
 	exec.mu.RLock()
 	defer exec.mu.RUnlock()
 	return exec.StepState[stepID]
 }
 
-// updateStepStatusRow 按 workflow/step 条件更新步骤状态行，避免 GORM 反射读取并发中的结构体。
+// updateStepStatusRow updates the step status row conditioned on workflow/step, avoiding GORM
+// reflecting over a struct mutated concurrently.
 func (e *Engine) updateStepStatusRow(workflowID uint, stepID string, updates map[string]any) {
 	e.db.Model(&models.StepStatus{}).
 		Where("workflow_id = ? AND step_id = ?", workflowID, stepID).
@@ -203,17 +207,19 @@ func validateConditionStep(step models.WorkflowStep) error {
 	return fmt.Errorf("step %s: condition step requires parameters.value (or actual/expression)", step.ID)
 }
 
-// errStepTimeout 脚本下发超时哨兵：runScriptOnce 的 select 超时分支 wrap 它，
-// 步骤执行层据 errors.Is 区分 Execution 终态 timeout 与普通 failed。
+// errStepTimeout is the script-dispatch timeout sentinel: the select timeout branch in
+// runScriptOnce wraps it, and the step execution layer uses errors.Is to distinguish the
+// Execution terminal status timeout from an ordinary failed.
 var errStepTimeout = errors.New("script dispatch timed out")
 
-// runScriptOnce 向 agent 发起一次脚本执行，遵循步骤超时与工作流取消。
+// runScriptOnce dispatches one script execution to the agent, honoring the step timeout and workflow cancellation.
 func (e *Engine) runScriptOnce(ctx context.Context, conn agent.AgentConn, step models.WorkflowStep, timeout time.Duration) error {
-	// 内容内联：与 handlers 单发/批量一致（docs/android-agent-design.md §3.2），
-	// Android 等无服务器文件系统的 agent 依赖 content 字段；桌面 runtime 忽略
-	// content 继续用 path。step.Script 已在 validateSteps 解析为绝对路径；
-	// 桌面工作流的既有部署契约是 server 与 agent 共享文件系统，故读失败
-	// 直接判步骤失败（此时 runtime 同样读不到，失败只是更早、信息更清晰）。
+	// Inline content: consistent with handlers single/batch dispatch (docs/android-agent-design.md §3.2);
+	// agents without a server filesystem, such as Android, depend on the content field; the desktop
+	// runtime ignores content and keeps using path. step.Script was resolved to an absolute path in
+	// validateSteps; the established deployment contract for desktop workflows is that the server and
+	// the agent share a filesystem, so a read failure fails the step directly (the runtime could not
+	// read it either at that point; failing earlier just gives a clearer message).
 	content, err := scripts.ReadInline(step.Script)
 	if err != nil {
 		return fmt.Errorf("step %s: %w", step.ID, err)
@@ -258,8 +264,9 @@ func (e *Engine) runScriptOnce(ctx context.Context, conn agent.AgentConn, step m
 	}
 }
 
-// executeWaitStep 执行 wait 步骤：休眠指定时长，不需要 agent。
-// 时长取自 TimeoutSeconds；为 0 时取 parameters.seconds；均无则默认 1 秒。
+// executeWaitStep executes a wait step: sleeps for a given duration, no agent needed.
+// The duration comes from TimeoutSeconds; when it is 0, parameters.seconds is used; if
+// neither is set the default is 1 second.
 func (e *Engine) executeWaitStep(ctx context.Context, exec *Execution, step models.WorkflowStep, ss *models.StepStatus) error {
 	seconds := step.TimeoutSeconds
 	if seconds <= 0 {
@@ -315,7 +322,7 @@ func (e *Engine) executeConditionStep(ctx context.Context, exec *Execution, step
 	if err != nil {
 		return e.failStep(ss, exec, step, err.Error())
 	}
-	// evaluateCondition 的 false 返回均携带非空 message，无需兜底默认值。
+	// every false return from evaluateCondition carries a non-empty message, so no fallback default is needed.
 	if !ok {
 		return e.failStep(ss, exec, step, message)
 	}
@@ -456,7 +463,7 @@ func numberAsInt(v any) (int, bool) {
 	return 0, false
 }
 
-// toFloat 容错地把任意 JSON 数值转为 float64
+// toFloat leniently converts any JSON number to float64
 func toFloat(v any) (float64, bool) {
 	switch n := v.(type) {
 	case float64:

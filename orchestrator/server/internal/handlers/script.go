@@ -18,8 +18,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// maxInlineScriptSize 与 scriptLanguage 收敛到 internal/scripts（与 workflow
-// 引擎共用），见 scripts.MaxInlineScriptSize / scripts.ReadInline / scripts.LanguageOf。
+// maxInlineScriptSize and scriptLanguage are consolidated in internal/scripts
+// (shared with the workflow engine); see scripts.MaxInlineScriptSize /
+// scripts.ReadInline / scripts.LanguageOf.
 
 type ScriptHandler struct {
 	db       *gorm.DB
@@ -35,96 +36,96 @@ func NewScriptHandler(db *gorm.DB, scriptsDir string, registry *agent.Registry) 
 	}
 }
 
-// CreateScriptRequest 创建脚本请求体
+// CreateScriptRequest is the script creation request body.
 type CreateScriptRequest struct {
-	// 脚本名（不含扩展名时自动补 .lua；禁止路径穿越字符）
+	// Script name (.lua is appended automatically if no extension is given; path traversal characters are rejected).
 	Name        string `json:"name" binding:"required" example:"demo"`
-	Description string `json:"description" example:"血量监控示例脚本"`
+	Description string `json:"description" example:"sample health monitoring script"`
 }
 
-// ScriptPathRequest 脚本路径请求体（删除脚本 / 读取内容共用）
+// ScriptPathRequest is the script path request body (shared by delete and read-content).
 type ScriptPathRequest struct {
-	// 相对 scripts 目录的脚本路径
+	// Script path relative to the scripts directory.
 	Path string `json:"path" binding:"required" example:"demo.lua"`
 }
 
-// SaveScriptRequest 保存脚本内容请求体
+// SaveScriptRequest is the save-script-content request body.
 type SaveScriptRequest struct {
-	// 相对 scripts 目录的脚本路径
+	// Script path relative to the scripts directory.
 	Path string `json:"path" binding:"required" example:"demo.lua"`
-	// 脚本全文（Lua 源码）
+	// Full script source (Lua code).
 	Content string `json:"content" binding:"required" example:"function main() print(\"hi\") end"`
 }
 
-// RunScriptRequest 运行脚本请求体
+// RunScriptRequest is the run-script request body.
 type RunScriptRequest struct {
-	// 相对 scripts 目录的脚本路径
+	// Script path relative to the scripts directory.
 	Path string `json:"path" binding:"required" example:"demo.lua"`
-	// 目标 Agent ID（缺省自动选择首个在线 agent）
+	// Target agent ID (if omitted, the first online agent is selected).
 	AgentID string `json:"agentId" example:"agent-001"`
 }
 
-// StopScriptRequest 停止脚本请求体
+// StopScriptRequest is the stop-script request body.
 type StopScriptRequest struct {
-	// 执行 ID（脚本名，run 响应中的 executionId）
+	// Execution ID (script name, executionId in the run response).
 	ExecutionID string `json:"executionId" binding:"required" example:"demo"`
-	// 目标 Agent ID（缺省自动选择首个在线 agent）
+	// Target agent ID (if omitted, the first online agent is selected).
 	AgentID string `json:"agentId" example:"agent-001"`
 }
 
-// QueryLogsRequest 查询执行日志请求体
+// QueryLogsRequest is the execution-log query request body.
 type QueryLogsRequest struct {
-	// 执行 ID（脚本名）
+	// Execution ID (script name).
 	ExecutionID string `json:"executionId" binding:"required" example:"demo"`
-	// 分页偏移（0 起）
+	// Pagination offset (0-based).
 	Offset int `json:"offset" example:"0"`
-	// 每页条数（1-500，缺省 100）
+	// Page size (1-500, default 100).
 	Limit int `json:"limit" example:"100"`
 }
 
-// LogEntry 单条执行日志
+// LogEntry is a single execution log entry.
 type LogEntry struct {
-	// 毫秒时间戳
+	// Millisecond timestamp.
 	Timestamp int64 `json:"timestamp" example:"1712937600000"`
-	// 日志级别（info/warn/error）
+	// Log level (info/warn/error).
 	Level string `json:"level" example:"info"`
-	// 日志内容
+	// Log message.
 	Message string `json:"message" example:"script started"`
 }
 
-// ListScriptsResponse 脚本列表响应
+// ListScriptsResponse is the script list response.
 type ListScriptsResponse struct {
 	Success bool            `json:"success" example:"true"`
 	Data    []models.Script `json:"data"`
 }
 
-// CreateScriptResponse 创建脚本响应
+// CreateScriptResponse is the script creation response.
 type CreateScriptResponse struct {
 	Success bool          `json:"success" example:"true"`
 	Data    models.Script `json:"data"`
 }
 
-// RunScriptData 运行脚本响应数据
+// RunScriptData is the run-script response payload.
 type RunScriptData struct {
-	// 本次执行 ID（等于脚本名，停止时使用）
+	// This execution ID (equal to the script name, used when stopping).
 	ExecutionID string `json:"executionId" example:"demo"`
-	// agent 通道的原始响应（command result data）
+	// Raw response from the agent channel (command result data).
 	Agent map[string]any `json:"agent"`
 }
 
-// RunScriptResponse 运行脚本响应
+// RunScriptResponse is the run-script response.
 type RunScriptResponse struct {
 	Success bool          `json:"success" example:"true"`
 	Data    RunScriptData `json:"data"`
 }
 
-// LogListResponse 执行日志响应
+// LogListResponse is the execution log response.
 type LogListResponse struct {
 	Success bool       `json:"success" example:"true"`
 	Data    []LogEntry `json:"data"`
 }
 
-// SuccessResponse 通用成功响应（无数据负载）
+// SuccessResponse is the generic success response (no data payload).
 type SuccessResponse struct {
 	Success bool `json:"success" example:"true"`
 }
@@ -150,9 +151,9 @@ func selectAgent(registry *agent.Registry, agentID string) *agent.AgentInfo {
 	return nil
 }
 
-// HandleList 脚本列表
-// @Summary      脚本列表
-// @Description  返回 DB 中登记的全部脚本（名称/路径/描述/运行状态）；同时在 /api/v1/scripts 注册。任何登录用户可读（/api 路径），/api/v1 路径需 admin 角色
+// HandleList lists scripts.
+// @Summary      Script list
+// @Description  Returns all scripts registered in the DB (name/path/description/run status); also registered at /api/v1/scripts. Readable by any logged-in user (/api path); the /api/v1 path requires the admin role
 // @Tags         scripts
 // @Produce      json
 // @Security     BearerAuth
@@ -165,8 +166,10 @@ func (h *ScriptHandler) HandleList(c *gin.Context) {
 	var list []models.Script
 	h.db.Find(&list)
 
-	// 脚本版本管理（146）懒回填：存量行 sha256 为空时按当前文件内容补齐并
-	// 落库（只读接口顺带补齐，读失败跳过不动行——文件可能已被外部删除）
+	// Script versioning (146) lazy backfill: rows with an empty sha256 are filled
+	// from the current file content and persisted (the read-only endpoint backfills
+	// opportunistically; read failures skip the row — the file may have been deleted
+	// externally).
 	for i := range list {
 		if list[i].Sha256 != "" {
 			continue
@@ -193,19 +196,19 @@ func (h *ScriptHandler) HandleList(c *gin.Context) {
 	})
 }
 
-// HandleCreate 创建脚本
-// @Summary      创建脚本
-// @Description  按 name 生成 Lua 模板文件并写入 DB 记录；名称做路径穿越/空字节/长度校验；需要 scripts:edit 权限（/api/v1 路径需 admin 角色）
+// HandleCreate creates a script.
+// @Summary      Create a script
+// @Description  Generates a Lua template file from name and writes a DB record; the name is checked for path traversal/null bytes/length; requires scripts:edit permission (/api/v1 path requires the admin role)
 // @Tags         scripts
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  CreateScriptRequest  true  "脚本元信息"
+// @Param        request  body  CreateScriptRequest  true  "Script metadata"
 // @Success      200  {object}  CreateScriptResponse
-// @Failure      400  {object}  ErrorResponse "非法名称（路径穿越/空字节/超长）或请求体格式错误"
+// @Failure      400  {object}  ErrorResponse "Invalid name (path traversal/null bytes/too long) or malformed request body"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
-// @Failure      500  {object}  ErrorResponse "模板文件写入失败"
+// @Failure      500  {object}  ErrorResponse "Failed to write template file"
 // @Router       /scripts [post]
 // @Router       /v1/scripts [post]
 func (h *ScriptHandler) HandleCreate(c *gin.Context) {
@@ -233,8 +236,9 @@ func (h *ScriptHandler) HandleCreate(c *gin.Context) {
 		return
 	}
 
-	// filepath.Base 对非空输入永不返回空串（且 trimmedName 已通过非空/分隔符校验，
-	// 即其本身不含路径分隔符），故无需再做 Base 后的空名检查。
+	// filepath.Base never returns an empty string for non-empty input (and
+	// trimmedName has already passed non-empty/separator checks, so it contains no
+	// path separators), so no further empty-name check after Base is needed.
 	name := filepath.Base(trimmedName)
 	if filepath.Ext(name) == "" {
 		name += ".lua"
@@ -274,19 +278,19 @@ func (h *ScriptHandler) HandleCreate(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": script})
 }
 
-// HandleDelete 删除脚本
-// @Summary      删除脚本
-// @Description  按路径删除脚本文件与 DB 记录；入口有 DELETE /scripts、POST /scripts/delete（/api/v1 路径为 DELETE /api/v1/scripts）；需要 scripts:edit 权限
+// HandleDelete deletes a script.
+// @Summary      Delete a script
+// @Description  Deletes the script file and DB record by path; available as DELETE /scripts and POST /scripts/delete (the /api/v1 path is DELETE /api/v1/scripts); requires scripts:edit permission
 // @Tags         scripts
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  ScriptPathRequest  true  "脚本路径"
+// @Param        request  body  ScriptPathRequest  true  "Script path"
 // @Success      200  {object}  SuccessResponse
-// @Failure      400  {object}  ErrorResponse "路径非法或穿越 scripts 目录"
+// @Failure      400  {object}  ErrorResponse "Invalid path or path escapes the scripts directory"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
-// @Failure      500  {object}  ErrorResponse "文件删除失败"
+// @Failure      500  {object}  ErrorResponse "Failed to delete file"
 // @Router       /scripts [delete]
 // @Router       /v1/scripts [delete]
 // @Router       /scripts/delete [post]
@@ -319,19 +323,19 @@ func (h *ScriptHandler) HandleDelete(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-// HandleGetContent 读取脚本内容
-// @Summary      读取脚本内容
-// @Description  按路径返回脚本全文（路径经 store 安全校验，禁止穿越 scripts 目录）；任何登录用户可读
+// HandleGetContent reads script content.
+// @Summary      Read script content
+// @Description  Returns the full script source by path (the path is validated by the store and must not escape the scripts directory); readable by any logged-in user
 // @Tags         scripts
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  ScriptPathRequest  true  "脚本路径"
-// @Success      200  {object}  map[string]interface{} "data 为脚本全文字符串"
-// @Failure      400  {object}  ErrorResponse "路径非法或穿越 scripts 目录"
+// @Param        request  body  ScriptPathRequest  true  "Script path"
+// @Success      200  {object}  map[string]interface{} "data is the full script source string"
+// @Failure      400  {object}  ErrorResponse "Invalid path or path escapes the scripts directory"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
-// @Failure      500  {object}  ErrorResponse "文件读取失败"
+// @Failure      500  {object}  ErrorResponse "Failed to read file"
 // @Router       /scripts/content [post]
 // @Router       /v1/scripts/content [post]
 func (h *ScriptHandler) HandleGetContent(c *gin.Context) {
@@ -355,19 +359,19 @@ func (h *ScriptHandler) HandleGetContent(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": string(content)})
 }
 
-// HandleSave 保存脚本内容
-// @Summary      保存脚本内容
-// @Description  覆盖写入脚本文件（路径经 store 安全校验）；需要 scripts:edit 权限
+// HandleSave saves script content.
+// @Summary      Save script content
+// @Description  Overwrites the script file (path validated by the store); requires scripts:edit permission
 // @Tags         scripts
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  SaveScriptRequest  true  "脚本路径与内容"
+// @Param        request  body  SaveScriptRequest  true  "Script path and content"
 // @Success      200  {object}  SuccessResponse
-// @Failure      400  {object}  ErrorResponse "路径非法或请求体格式错误"
+// @Failure      400  {object}  ErrorResponse "Invalid path or malformed request body"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
-// @Failure      500  {object}  ErrorResponse "文件写入失败"
+// @Failure      500  {object}  ErrorResponse "Failed to write file"
 // @Router       /scripts/save [post]
 // @Router       /v1/scripts/save [post]
 func (h *ScriptHandler) HandleSave(c *gin.Context) {
@@ -387,8 +391,9 @@ func (h *ScriptHandler) HandleSave(c *gin.Context) {
 		return
 	}
 
-	// 脚本版本管理（146）：内容变化即版本变化——已登记行同步更新版本指纹；
-	// 未登记文件（无 DB 行）跳过，列表接口会懒回填
+	// Script versioning (146): a content change is a version change — update the
+	// version fingerprint on registered rows; unregistered files (no DB row) are
+	// skipped and lazily backfilled by the list endpoint.
 	displayPath := scripts.DisplayPath(h.store.Root(), scriptPath)
 	h.db.Model(&models.Script{}).Where("path = ?", displayPath).
 		Update("sha256", scripts.Sha256Of([]byte(req.Content)))
@@ -402,19 +407,19 @@ func (h *ScriptHandler) HandleSave(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-// HandleRun 运行脚本
-// @Summary      运行脚本
-// @Description  经 agent 通道下发 run_script（30s 超时）并将脚本标记为 running，写审计日志；需要 scripts:run 权限
+// HandleRun runs a script.
+// @Summary      Run a script
+// @Description  Sends run_script via the agent channel (30s timeout), marks the script as running, and writes an audit log; requires scripts:run permission
 // @Tags         scripts
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  RunScriptRequest  true  "脚本与目标 agent"
+// @Param        request  body  RunScriptRequest  true  "Script and target agent"
 // @Success      200  {object}  RunScriptResponse
-// @Failure      400  {object}  ErrorResponse "路径非法或请求体格式错误"
+// @Failure      400  {object}  ErrorResponse "Invalid path or malformed request body"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
-// @Failure      502  {object}  ErrorResponse "agent 不在线或命令执行失败"
+// @Failure      502  {object}  ErrorResponse "Agent offline or command execution failed"
 // @Router       /scripts/run [post]
 // @Router       /v1/scripts/run [post]
 func (h *ScriptHandler) HandleRun(c *gin.Context) {
@@ -440,9 +445,10 @@ func (h *ScriptHandler) HandleRun(c *gin.Context) {
 		return
 	}
 
-	// 读取脚本内容内联下发：Android 等无服务器文件系统的 agent 依赖 content
-	// 字段执行；桌面 runtime 忽略 content 继续用 path，向后兼容。
-	// 见 docs/android-agent-design.md §3.2。
+	// Read the script content and send it inline: agents without a server filesystem
+	// (such as Android) rely on the content field for execution; the desktop runtime
+	// ignores content and keeps using path for backward compatibility.
+	// See docs/android-agent-design.md §3.2.
 	content, err := scripts.ReadInline(scriptPath)
 	if err != nil {
 		if errors.Is(err, scripts.ErrScriptTooLarge) {
@@ -463,10 +469,12 @@ func (h *ScriptHandler) HandleRun(c *gin.Context) {
 		payload["language"] = lang
 	}
 
-	// Execution 记录（ADR: Execution as the Platform Core Object）：下发前落
-	// running 初始态，命令返回后由 finishExecution 落终态。服务端为唯一事实源，
-	// executionId 为执行记录的唯一键；响应体仍返回 scriptName（executionId 字段）
-	// 保持既有兼容。记录失败不阻断下发——只损失审计可追踪性，执行本身不受影响。
+	// Execution record (ADR: Execution as the Platform Core Object): write the initial
+	// running state before dispatch, and the terminal state via finishExecution after
+	// the command returns. The server is the single source of truth and executionId is
+	// the unique key of the execution record; the response still returns scriptName
+	// (in the executionId field) for backward compatibility. A record failure does not
+	// block dispatch — only audit traceability is lost, execution itself is unaffected.
 	now := time.Now()
 	exec := models.Execution{
 		ExecutionID:  newExecutionID(),
@@ -512,7 +520,7 @@ func (h *ScriptHandler) HandleRun(c *gin.Context) {
 	WriteAuditLog(h.db, actor, "script.run", req.Path, map[string]any{
 		"script_path":  req.Path,
 		"agent_id":     onlineAgent.AgentID,
-		"execution_id": scriptName, // 兼容历史语义（脚本名）；新规范键见 executionId
+		"execution_id": scriptName, // legacy semantics (script name); see executionId for the new canonical key
 		"executionId":  exec.ExecutionID,
 		"ip":           c.ClientIP(),
 	})
@@ -526,10 +534,12 @@ func (h *ScriptHandler) HandleRun(c *gin.Context) {
 	})
 }
 
-// finishExecution 落 Execution 终态（succeeded/failed），Result 为 JSON 摘要
-// （成功携带 agent 响应，失败携带错误文本）。timeout/cancelled 等其余终态由
-// 上层命令超时路径决定，v1 同步下发只落到 failed。记录不存在（Create 失败
-// 留空 id）时 Where 无匹配行，静默跳过。
+// finishExecution writes the terminal Execution state (succeeded/failed), with
+// Result as a JSON summary (agent response on success, error text on failure). Other
+// terminal states such as timeout/cancelled are decided by the upper-layer command
+// timeout path; v1 synchronous dispatch only reaches failed. If the record does not
+// exist (Create failed and left id empty), the Where clause matches no rows and the
+// update is silently skipped.
 func (h *ScriptHandler) finishExecution(id uint, status models.ExecutionStatus, errText string, resp map[string]any) {
 	now := time.Now()
 	result := map[string]any{"status": string(status)}
@@ -547,19 +557,19 @@ func (h *ScriptHandler) finishExecution(id uint, status models.ExecutionStatus, 
 	})
 }
 
-// HandleStop 停止脚本
-// @Summary      停止脚本
-// @Description  经 agent 通道下发 stop_script（10s 超时）并将脚本标记为 stopped，写审计日志；需要 scripts:run 权限
+// HandleStop stops a script.
+// @Summary      Stop a script
+// @Description  Sends stop_script via the agent channel (10s timeout), marks the script as stopped, and writes an audit log; requires scripts:run permission
 // @Tags         scripts
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  StopScriptRequest  true  "执行 ID 与目标 agent"
+// @Param        request  body  StopScriptRequest  true  "Execution ID and target agent"
 // @Success      200  {object}  SuccessResponse
-// @Failure      400  {object}  ErrorResponse "请求体格式错误"
+// @Failure      400  {object}  ErrorResponse "Malformed request body"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
-// @Failure      502  {object}  ErrorResponse "agent 不在线或命令执行失败"
+// @Failure      502  {object}  ErrorResponse "Agent offline or command execution failed"
 // @Router       /scripts/stop [post]
 // @Router       /v1/scripts/stop [post]
 func (h *ScriptHandler) HandleStop(c *gin.Context) {
@@ -601,16 +611,16 @@ func (h *ScriptHandler) HandleStop(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-// HandleLogs 查询执行日志
-// @Summary      脚本执行日志
-// @Description  分页读取某次执行的持久化日志（offset/limit，limit 1-500 缺省 100，按 id 升序）；需要 scripts:run 权限
+// HandleLogs queries execution logs.
+// @Summary      Script execution logs
+// @Description  Reads persisted logs for an execution with pagination (offset/limit, limit 1-500 default 100, ordered by id ascending); requires scripts:run permission
 // @Tags         scripts
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  QueryLogsRequest  true  "执行 ID 与分页"
+// @Param        request  body  QueryLogsRequest  true  "Execution ID and pagination"
 // @Success      200  {object}  LogListResponse
-// @Failure      400  {object}  ErrorResponse "请求体格式错误"
+// @Failure      400  {object}  ErrorResponse "Malformed request body"
 // @Failure      401  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
 // @Router       /scripts/logs [post]

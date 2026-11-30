@@ -16,14 +16,14 @@ const (
 	defaultStaticDir  = "../build/dist"
 	defaultAgentAddr  = "127.0.0.1:8888"
 	defaultScriptsDir = "./scripts"
-	// 自动更新制品根目录（WINGMAN_UPDATES_DIR）；admin 发布的安装包落
-	// <UpdatesDir>/<channel>/<platform>-<arch>/，DB 只存元数据（models.UpdateRelease）。
+	// Auto-update artifacts root directory (WINGMAN_UPDATES_DIR); admin-published installers land in
+	// <UpdatesDir>/<channel>/<platform>-<arch>/, with only metadata stored in DB (models.UpdateRelease).
 	defaultUpdatesDir = "./data/updates"
-	// 资产（模板图片等脚本配套文件）服务端存储根目录（WINGMAN_ASSETS_DIR）；
-	// 内容落 <AssetsDir>/<name>，元数据 sidecar 落 <AssetsDir>/.meta/。
+	// Server-side storage root for assets (template images and other script companion files) (WINGMAN_ASSETS_DIR);
+	// content goes to <AssetsDir>/<name>, metadata sidecars to <AssetsDir>/.meta/.
 	defaultAssetsDir = "./data/assets"
 	defaultGuacdAddr = "127.0.0.1:4822"
-	// 默认虚拟盘路径与 deployments/guacd/docker-compose.yml 的挂卷对齐
+	// Default virtual drive path aligns with the volume mount in deployments/guacd/docker-compose.yml
 	defaultGuacdDrivePath = "/wingman-drive"
 )
 
@@ -34,43 +34,45 @@ type Config struct {
 	StaticDir  string
 	AgentAddr  string
 	ScriptsDir string
-	// UpdatesDir 自动更新制品根目录（见 defaultUpdatesDir）。
+	// UpdatesDir auto-update artifacts root directory (see defaultUpdatesDir).
 	UpdatesDir string
-	// AssetsDir 资产服务端存储根目录（见 defaultAssetsDir）。
+	// AssetsDir server-side asset storage root directory (see defaultAssetsDir).
 	AssetsDir   string
 	JWTSecret   string
 	CORSOrigins []string
-	// AgentTokens agent 注册 token 列表（WINGMAN_AGENT_TOKENS，逗号分隔）。
-	// 空 = 关闭 agent 注册鉴权（默认，向后兼容既有部署）。
-	// 设计见 docs/agent-token-auth-design.md。
+	// AgentTokens agent registration token list (WINGMAN_AGENT_TOKENS, comma-separated).
+	// Empty = agent registration auth disabled (default; backward compatible with existing deployments).
+	// Design: see docs/agent-token-auth-design.md.
 	AgentTokens []string
-	// GuacdAddr guacd 协议翻译守护进程地址（WINGMAN_GUACD_ADDR）。
-	// 像素面（Guacamole 远程桌面）反代目标；仅同机回环/内网，不经公网。
-	// 设计见 docs/remote-gateway-guacamole-design.md §4/DG-6。
+	// GuacdAddr address of the guacd protocol-translation daemon (WINGMAN_GUACD_ADDR).
+	// Reverse-proxy target for the pixel surface (Guacamole remote desktop); loopback/internal
+	// only, never exposed to the public internet.
+	// Design: see docs/remote-gateway-guacamole-design.md §4/DG-6.
 	GuacdAddr string
-	// GuacdDrivePath RDP 文件传输虚拟盘在 guacd 容器内的路径
-	// （WINGMAN_GUACD_DRIVE_PATH）。设计 §15：RDP 走设备重定向虚拟盘，
-	// drive-path 挂载在 guacd 侧卷上，部署需对应挂卷。
+	// GuacdDrivePath in-container path of the RDP file-transfer virtual drive in the guacd container
+	// (WINGMAN_GUACD_DRIVE_PATH). Design §15: RDP uses a device-redirection virtual drive;
+	// the drive-path mount lives on the guacd-side volume, so deployment needs a matching mount.
 	GuacdDrivePath string
-	// GuacdRecordingPath 会话录制写入目录的 guacd 侧路径
-	// （WINGMAN_GUACD_RECORDING_PATH）。注入 connect 参数 recording-path。
+	// GuacdRecordingPath guacd-side path of the session recording write directory
+	// (WINGMAN_GUACD_RECORDING_PATH). Injected as the connect parameter recording-path.
 	GuacdRecordingPath string
-	// RecordingDir 会话录像目录的 Go server 侧路径（WINGMAN_RECORDING_DIR）。
-	// 与 GuacdRecordingPath 指向同一宿主卷的两个挂载点（可不同容器路径）。
-	// 两者均非空才允许 record=true 的票据与录像检索 API；空 = 录制关闭。
+	// RecordingDir Go-server-side path of the session recording directory (WINGMAN_RECORDING_DIR).
+	// Two mount points (possibly different container paths) into the same host volume as GuacdRecordingPath.
+	// Only when both are non-empty are record=true tickets and the recording lookup API allowed;
+	// empty = recording disabled.
 	RecordingDir string
-	// VaultProvider 密钥保险箱 provider（WINGMAN_VAULT_PROVIDER，默认
-	// local = 自托管本地加密实现）。可选值见 internal/vault 注册表；未知值
-	// 在启动装配 vault.Activate 时报错退出，不静默降级。
+	// VaultProvider vault provider (WINGMAN_VAULT_PROVIDER, default
+	// local = self-hosted local encrypted implementation). See the internal/vault registry for
+	// options; unknown values exit with an error when vault.Activate runs at startup — no silent fallback.
 	VaultProvider string
-	// VaultProviderConfig 各 provider 的配置节：WINGMAN_VAULT_<NAME>_* 环境
-	// 变量去公共前缀后的大写键值（如 WINGMAN_VAULT_LOCAL_SESSION_TTL →
-	// LOCAL_SESSION_TTL）。值原样透传，由 provider 自行解析校验。
+	// VaultProviderConfig per-provider config section: upper-case key-value pairs of WINGMAN_VAULT_<NAME>_*
+	// environment variables stripped of the common prefix (e.g. WINGMAN_VAULT_LOCAL_SESSION_TTL →
+	// LOCAL_SESSION_TTL). Values are passed through verbatim; each provider parses/validates them itself.
 	VaultProviderConfig map[string]string
 }
 
-// filepathAbs 以变量形式间接引用 filepath.Abs，便于测试注入失败场景
-// （cwd 不可用等平台相关行为无法跨平台稳定复现）。
+// filepathAbs indirectly references filepath.Abs through a variable so tests can inject failure scenarios
+// (platform-specific behaviors such as an unavailable cwd cannot be reproduced reliably across platforms).
 var filepathAbs = filepath.Abs
 
 func Load() (Config, error) {
@@ -128,10 +130,11 @@ func Addr(cfg Config) string {
 	return fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
 }
 
-// vaultProviderConfig 收集 provider 配置节：环境变量 WINGMAN_VAULT_<NAME>_
-// * 去公共前缀后的大写键值（如 WINGMAN_VAULT_LOCAL_SESSION_TTL →
-// LOCAL_SESSION_TTL）；选择项 WINGMAN_VAULT_PROVIDER 本身除外。值原样
-// 透传，解析与校验由 provider 实现负责。
+// vaultProviderConfig collects per-provider config sections: upper-case key-value pairs of
+// WINGMAN_VAULT_<NAME>_* environment variables stripped of the common prefix (e.g.
+// WINGMAN_VAULT_LOCAL_SESSION_TTL → LOCAL_SESSION_TTL); the selector WINGMAN_VAULT_PROVIDER
+// itself is excluded. Values are passed through verbatim; parsing and validation are the
+// provider implementation's responsibility.
 func vaultProviderConfig() map[string]string {
 	const prefix = "WINGMAN_VAULT_"
 	out := map[string]string{}

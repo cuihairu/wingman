@@ -21,9 +21,9 @@ func NewProfileHandler(db *gorm.DB) *ProfileHandler {
 	return &ProfileHandler{db: db}
 }
 
-// HandleGetProfile 获取当前用户资料
-// @Summary      获取当前用户资料
-// @Description  返回当前登录用户的基本资料与角色
+// HandleGetProfile returns the current user's profile
+// @Summary      Get the current user's profile
+// @Description  Returns the basic profile and role of the currently logged-in user
 // @Tags         profile
 // @Produce      json
 // @Security     BearerAuth
@@ -39,9 +39,9 @@ func (h *ProfileHandler) HandleGetProfile(c *gin.Context) {
 	c.JSON(http.StatusOK, profilePayload(user))
 }
 
-// HandleGetGames 获取用户游戏列表
-// @Summary      用户游戏列表
-// @Description  预留接口，当前返回空列表
+// HandleGetGames returns the user's game list
+// @Summary      User game list
+// @Description  Placeholder endpoint; currently returns an empty list
 // @Tags         profile
 // @Produce      json
 // @Security     BearerAuth
@@ -54,9 +54,9 @@ func (h *ProfileHandler) HandleGetGames(c *gin.Context) {
 	})
 }
 
-// HandleGetPermissions 获取当前用户权限码
-// @Summary      获取当前用户权限码（resource:action 展开）
-// @Description  返回当前用户的权限码列表（admin 附加通配符 *）
+// HandleGetPermissions returns the current user's permission codes
+// @Summary      Get the current user's permission codes (expanded as resource:action)
+// @Description  Returns the current user's list of permission codes (admin gets the wildcard * appended)
 // @Tags         profile
 // @Produce      json
 // @Security     BearerAuth
@@ -77,7 +77,7 @@ func (h *ProfileHandler) HandleGetPermissions(c *gin.Context) {
 		codes = []string{}
 	}
 
-	// 权限码作为前端 access token（resource:action 形式，与 access.ts 对齐）
+	// Permission codes serve as frontend access tokens (resource:action form, aligned with access.ts)
 	permissionIDs := codes
 	if isAdmin && !contains(permissionIDs, rbac.Wildcard) {
 		permissionIDs = append([]string{rbac.Wildcard}, permissionIDs...)
@@ -97,7 +97,7 @@ func (h *ProfileHandler) HandleGetPermissions(c *gin.Context) {
 	})
 }
 
-// codeToPermission 将权限码展开为前端期望的 {resource, actions[]} 结构
+// codeToPermission expands a permission code into the {resource, actions[]} structure the frontend expects
 func codeToPermission(code string) gin.H {
 	resource, action := code, "*"
 	if idx := strings.Index(code, ":"); idx > 0 {
@@ -111,14 +111,14 @@ func codeToPermission(code string) gin.H {
 	}
 }
 
-// HandleUpdateProfile 更新当前用户资料
-// @Summary      更新当前用户资料
-// @Description  支持更新 nickname/email/phone/avatar（可选字段）
+// HandleUpdateProfile updates the current user's profile
+// @Summary      Update the current user's profile
+// @Description  Supports updating nickname/email/phone/avatar (all optional fields)
 // @Tags         profile
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  object  true  "资料字段"  example({"nickname":"Alice","email":"a@example.com"})
+// @Param        request  body  object  true  "profile fields"  example({"nickname":"Alice","email":"a@example.com"})
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
@@ -168,14 +168,14 @@ func (h *ProfileHandler) HandleUpdateProfile(c *gin.Context) {
 	})
 }
 
-// HandleUpdatePassword 修改当前用户密码
-// @Summary      修改当前用户密码
-// @Description  校验旧密码与新密码强度后更新
+// HandleUpdatePassword changes the current user's password
+// @Summary      Change the current user's password
+// @Description  Verifies the old password and the strength of the new password before updating
 // @Tags         profile
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request  body  object  true  "新旧密码"  example({"oldPassword":"...","newPassword":"..."})
+// @Param        request  body  object  true  "old and new passwords"  example({"oldPassword":"...","newPassword":"..."})
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse

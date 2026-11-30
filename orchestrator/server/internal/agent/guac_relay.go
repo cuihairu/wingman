@@ -10,42 +10,49 @@ import (
 	"sync/atomic"
 )
 
-// Guacamole 目标转发（设计修正 2026-10-02，自 cockpit guac_relay.go 移植）：
-// guacd 的目标连接不再直拨 hostname——server 常与目标不同网段（guacd 在云上、
-// 目标在 agent 所在内网），云/NAT 拓扑下直拨必败。每条 Guacamole 会话起一个
-// 回环中继 listener：guacd 拨中继，字节流经 agent TCP 链路的代理协议
-// （proxy.new/proxy.data/proxy.close Notify 帧，data 为 base64），agent 从
-// 自己网络位拨 target。hostname 语义随之变为「agent 侧可达的地址」。
+// Guacamole target forwarding (design correction 2026-10-02, ported from cockpit
+// guac_relay.go): guacd's connection to the target no longer dials the hostname directly — the
+// server is often on a different network segment from the target (guacd in the cloud, the
+// target on the agent's intranet), so a direct dial always fails in cloud/NAT topologies.
+// Each Guacamole session starts a loopback relay listener: guacd dials the relay, the byte
+// stream travels over the proxy protocol of the agent TCP link (proxy.new/proxy.data/
+// proxy.close Notify frames, data is base64), and the agent dials the target from its own
+// network position. The hostname semantics thus become "an address reachable from the agent
+// side".
 //
-// 载荷形状与 cockpit 的代理管线保持一致（proxyId/proxyType/connId/newConn、
-// data base64），便于两项目的 agent 实现共享协议语义（DG-6 共享基建）。
+// The payload shape stays consistent with cockpit's proxy pipeline (proxyId/proxyType/connId/
+// newConn, data base64) so both projects' agent implementations can share the protocol
+// semantics (DG-6 shared infrastructure).
 //
-// 网络拓扑约束：中继绑 server 本机回环，guacd 必须与 server 同机（或共享
-// 回环可见性）——与录制目录同路径双挂（WINGMAN_GUACD_RECORDING_PATH）是
-// 同一前提，见 deployments/desktop/README.md 的部署拓扑。
+// Network topology constraint: the relay binds the server's local loopback, so guacd must be
+// co-located with the server (or share loopback visibility) — the same precondition as the
+// dual-mount of the recording directory path (WINGMAN_GUACD_RECORDING_PATH). See the deployment
+// topology in deployments/desktop/README.md.
 
-// GuacRelayPrefix Guacamole 转发会话的 proxyId 前缀。server 侧 proxy.data/
-// proxy.close/proxy.error 按前缀路由（同 logs:/inbox. 等类型命名惯例），不进
-// 端口转发的配置面。
+// GuacRelayPrefix is the proxyId prefix for Guacamole forwarding sessions. The server routes
+// proxy.data/proxy.close/proxy.error by prefix (same type-naming convention as logs:/inbox.),
+// keeping it out of the port-forwarding configuration surface.
 const GuacRelayPrefix = "guac:"
 
-// GuacRelaySendFunc server → agent 方向的 Notify 帧发送口。
+// GuacRelaySendFunc is the server → agent Notify frame send port.
 type GuacRelaySendFunc func(agentID, msgType string, data map[string]any) error
 
-// NotifyRegistry 中继发送所需的注册表能力（*Registry 满足）。
+// NotifyRegistry is the registry capability needed for relay sends (*Registry satisfies it).
 type NotifyRegistry interface {
 	GetClient(agentID string) (AgentConn, bool)
 }
 
-// notifySender 支持推送 Notify 帧的连接（*agentConn 实现；测试假连接可不实现，
-// 此时按「agent 不支持代理协议」失败）。
+// notifySender is a connection that supports pushing Notify frames (implemented by
+// *agentConn; test fake connections may not implement it, in which case it fails as
+// "agent does not support the proxy protocol").
 type notifySender interface {
 	SendNotify(msgType string, data map[string]any) error
 }
 
-// GuacRelaySendToAgent 经注册表查找 agent 连接并发送 Notify 帧。
-// agent 不在线 / 连接不支持 Notify 推送时返回错误，中继随即拆链——
-// guacd 侧表现为 connect 失败，而非挂到超时。
+// GuacRelaySendToAgent looks up the agent connection via the registry and sends a Notify
+// frame. Returns an error when the agent is offline or its connection does not support Notify
+// push, and the relay tears down immediately — the guacd side then sees a connect failure
+// rather than hanging until timeout.
 func GuacRelaySendToAgent(registry NotifyRegistry, agentID, msgType string, data map[string]any) error {
 	if registry == nil {
 		return fmt.Errorf("registry unavailable")
@@ -61,25 +68,26 @@ func GuacRelaySendToAgent(registry NotifyRegistry, agentID, msgType string, data
 	return sender.SendNotify(msgType, data)
 }
 
-// GuacRelay 一条 Guacamole 会话的目标转发器。
+// GuacRelay is the target forwarder for one Guacamole session.
 type GuacRelay struct {
 	agentID string
 	proxyID string
-	target  string // agent 侧视角的 host:port
+	target  string // host:port from the agent-side perspective
 	send    GuacRelaySendFunc
 
 	ln net.Listener
 
 	mu    sync.Mutex
-	conns map[string]net.Conn // connID → guacd 侧连接
+	conns map[string]net.Conn // connID → guacd-side connection
 	seq   atomic.Uint64
 
 	closeOnce sync.Once
 }
 
-// guacRelayReg 会话级转发器注册表（proxyID → relay）。包级同 terminal 会话
-// 惯例；agentConn.handleNotify 的 proxy.* 分支按前缀路由到这里。测试可用
-// 真实 handleNotify 分发路径（listener.go）验证回程路由，无需 Server 句柄。
+// guacRelayReg is the session-level forwarder registry (proxyID → relay). Package-level,
+// following the terminal session convention; the proxy.* branch of agentConn.handleNotify
+// routes by prefix to here. Tests can use the real handleNotify dispatch path (listener.go)
+// to verify the return routing without a Server handle.
 var (
 	guacRelayRegMu sync.Mutex
 	guacRelayReg   = map[string]*GuacRelay{}
@@ -91,8 +99,9 @@ func guacRelayLookup(proxyID string) *GuacRelay {
 	return guacRelayReg[proxyID]
 }
 
-// StartGuacRelay 起中继 listener。返回 relay 与「guacd 应拨的地址」
-// （127.0.0.1:<ephemeral>，进 connect 指令的 hostname/port 参数）。
+// StartGuacRelay starts the relay listener. Returns the relay and "the address guacd should
+// dial" (127.0.0.1:<ephemeral>, which goes into the hostname/port parameters of the connect
+// instruction).
 func StartGuacRelay(agentID, proxyID, target string, send GuacRelaySendFunc) (*GuacRelay, string, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -113,7 +122,8 @@ func StartGuacRelay(agentID, proxyID, target string, send GuacRelaySendFunc) (*G
 	return r, ln.Addr().String(), nil
 }
 
-// Close 幂等关闭：listener + 全部 guacd 侧连接（并逐一通知 agent 拆链）。
+// Close closes idempotently: the listener + all guacd-side connections (notifying the agent of
+// each teardown).
 func (r *GuacRelay) Close() {
 	r.closeOnce.Do(func() {
 		guacRelayRegMu.Lock()
@@ -136,21 +146,23 @@ func (r *GuacRelay) acceptLoop() {
 	for {
 		conn, err := r.ln.Accept()
 		if err != nil {
-			return // listener 已关（会话结束）
+			return // listener already closed (session ended)
 		}
 		go r.handleConn(conn)
 	}
 }
 
-// handleConn guacd 的一次拨入：注册连接 → 让 agent 拨目标 → 起 guacd→agent 泵。
-// 注册先于 proxy.new：agent 回程数据到达时 connID 必已可路由。
+// handleConn handles one guacd dial-in: register the connection → have the agent dial the
+// target → start the guacd→agent pump. Registration happens before proxy.new: by the time the
+// agent's return data arrives, the connID must already be routable.
 func (r *GuacRelay) handleConn(conn net.Conn) {
 	connID := fmt.Sprintf("%s-%d", r.proxyID, r.seq.Add(1))
 	r.mu.Lock()
 	r.conns[connID] = conn
 	r.mu.Unlock()
 
-	// 裸 TCP 分支：agent 不解析协议内容，协议端点是 guacd（SSH/RDP/VNC 都是）
+	// Raw TCP branch: the agent does not parse protocol content; the protocol endpoint is guacd
+	// (true for SSH/RDP/VNC alike)
 	if err := r.send(r.agentID, "proxy.new", map[string]any{
 		"proxyId":   r.proxyID,
 		"proxyType": "tcp",
@@ -165,9 +177,10 @@ func (r *GuacRelay) handleConn(conn net.Conn) {
 	r.pumpToAgent(conn, connID)
 }
 
-// pumpToAgent guacd → agent 方向泵。出口（EOF/错误）即拆链并通知 agent。
-// data 在入队/写帧前必须拷贝（buf 是复用读缓冲，异步序列化前会被下次
-// Read 覆写——cockpit 0767b8b 的 RDP 间歇崩即此竞态，移植必带）。
+// pumpToAgent is the guacd → agent direction pump. Exit (EOF/error) tears down the link and
+// notifies the agent. data must be copied before enqueueing/writing the frame (buf is a reused
+// read buffer that the next Read overwrites before async serialization — the intermittent RDP
+// crash in cockpit 0767b8b was exactly this race; keep it when porting).
 func (r *GuacRelay) pumpToAgent(conn net.Conn, connID string) {
 	defer r.removeConn(connID, "guacd closed")
 	buf := make([]byte, 32*1024)
@@ -194,8 +207,9 @@ func (r *GuacRelay) pumpToAgent(conn net.Conn, connID string) {
 	}
 }
 
-// removeConn 拆一条连接：关 guacd 侧 socket + 通知 agent（幂等——agent 侧
-// 先关时会收到对不存在 connID 的 proxy.close，静默忽略）。
+// removeConn tears down one connection: closes the guacd-side socket + notifies the agent
+// (idempotent — if the agent side closes first, it receives a proxy.close for a nonexistent
+// connID, which is silently ignored).
 func (r *GuacRelay) removeConn(connID, reason string) {
 	r.mu.Lock()
 	conn, ok := r.conns[connID]
@@ -215,7 +229,7 @@ func (r *GuacRelay) removeConn(connID, reason string) {
 	})
 }
 
-// guacRelayDeliver agent → guacd 方向（handleNotify 的 proxy.data 路由进）。
+// guacRelayDeliver is the agent → guacd direction (routed in from handleNotify's proxy.data).
 func guacRelayDeliver(proxyID, connID string, data []byte) error {
 	r := guacRelayLookup(proxyID)
 	if r == nil {
@@ -234,8 +248,8 @@ func guacRelayDeliver(proxyID, connID string, data []byte) error {
 	return err
 }
 
-// guacRelayHandleClose agent 侧关闭（目标断开/写错误）→ 关 guacd 侧连接，
-// guacd 随之向浏览器走协议层错误路径。
+// guacRelayHandleClose handles an agent-side close (target disconnect/write error) → closes
+// the guacd-side connection; guacd then takes the protocol-level error path toward the browser.
 func guacRelayHandleClose(proxyID, connID, reason string) {
 	r := guacRelayLookup(proxyID)
 	if r == nil {
@@ -244,15 +258,16 @@ func guacRelayHandleClose(proxyID, connID, reason string) {
 	r.removeConn(connID, "target closed: "+reason)
 }
 
-// guacRelayHandleError agent 拨目标失败 → 关 guacd 侧连接，让 guacd 的
-// connect 立即失败而非挂到超时。
+// guacRelayHandleError handles an agent dial-target failure → closes the guacd-side connection
+// so guacd's connect fails immediately rather than hanging until timeout.
 func guacRelayHandleError(proxyID, connID, errMsg string) {
 	r := guacRelayLookup(proxyID)
 	if r == nil {
 		return
 	}
 	if connID == "" {
-		// 无 connId 的错误无法定位连接，整条中继拆掉（guacd connect 必败）
+		// An error without connId cannot locate a connection; tear down the whole relay
+		// (guacd connect will necessarily fail)
 		log.Printf("Guacamole relay: agent error (no connId), closing relay %s: %s", proxyID, errMsg)
 		r.Close()
 		return

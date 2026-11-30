@@ -22,18 +22,18 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回全部权限码目录，支持按分类过滤；需要 users:manage 或 roles:manage 权限",
+                "description": "Returns the full catalog of permission codes, optionally filtered by category; requires users:manage or roles:manage",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "admin-roles"
                 ],
-                "summary": "权限目录（resource:action）",
+                "summary": "Permission catalog (resource:action)",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "按分类过滤",
+                        "description": "Filter by category",
                         "name": "category",
                         "in": "query"
                     }
@@ -74,14 +74,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回全部角色（内置优先）；需要 roles:manage 权限（admin 自动放行）",
+                "description": "Returns all roles (built-in roles first); requires the roles:manage permission (admin is allowed automatically)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "admin-roles"
                 ],
-                "summary": "角色列表",
+                "summary": "List roles",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -116,7 +116,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "新建自定义角色并绑定权限（内置 admin code 保留）；需要 roles:manage 权限",
+                "description": "Creates a custom role and binds permissions (the built-in admin code is reserved); requires roles:manage",
                 "consumes": [
                     "application/json"
                 ],
@@ -126,10 +126,10 @@ const docTemplate = `{
                 "tags": [
                     "admin-roles"
                 ],
-                "summary": "创建角色",
+                "summary": "Create a role",
                 "parameters": [
                     {
-                        "description": "角色定义",
+                        "description": "role definition",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -186,18 +186,18 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按 code（或兼容 :id 形式）返回单个角色及其权限",
+                "description": "Returns a single role and its permissions by code (also accepts the legacy :id form)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "admin-roles"
                 ],
-                "summary": "角色详情",
+                "summary": "Role details",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "角色 code",
+                        "description": "role code",
                         "name": "code",
                         "in": "path",
                         "required": true
@@ -243,7 +243,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "自定义角色可改名称/描述，权限可更新（admin 角色保持通配不变）；需要 roles:manage 权限",
+                "description": "Custom roles can change name/description and permissions (the admin role keeps its wildcard); requires roles:manage",
                 "consumes": [
                     "application/json"
                 ],
@@ -253,17 +253,17 @@ const docTemplate = `{
                 "tags": [
                     "admin-roles"
                 ],
-                "summary": "更新角色",
+                "summary": "Update a role",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "角色 code",
+                        "description": "role code",
                         "name": "code",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "角色更新",
+                        "description": "role update",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -312,18 +312,18 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "删除自定义角色并清理权限关联；内置角色或仍被用户引用时拒绝；需要 roles:manage 权限",
+                "description": "Deletes a custom role and clears its permission links; rejects built-in roles or roles still assigned to users; requires roles:manage",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "admin-roles"
                 ],
-                "summary": "删除角色",
+                "summary": "Delete a role",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "角色 code",
+                        "description": "role code",
                         "name": "code",
                         "in": "path",
                         "required": true
@@ -377,38 +377,38 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回不含密码字段的安全用户信息；需要 users:manage 权限",
+                "description": "Returns safe user information without password fields; requires users:manage permission",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "admin-users"
                 ],
-                "summary": "用户列表（分页/过滤）",
+                "summary": "List users (pagination/filtering)",
                 "parameters": [
                     {
                         "type": "integer",
                         "default": 1,
-                        "description": "页码",
+                        "description": "page number",
                         "name": "page",
                         "in": "query"
                     },
                     {
                         "type": "integer",
                         "default": 20,
-                        "description": "每页条数",
+                        "description": "items per page",
                         "name": "size",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "角色过滤",
+                        "description": "role filter",
                         "name": "role",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "关键字",
+                        "description": "keyword",
                         "name": "keyword",
                         "in": "query"
                     }
@@ -447,7 +447,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "校验用户名格式/密码强度/角色存在性后创建；需要 users:manage 权限",
+                "description": "Validates the username format/password strength/role existence, then creates the user; requires users:manage permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -457,10 +457,10 @@ const docTemplate = `{
                 "tags": [
                     "admin-users"
                 ],
-                "summary": "创建用户",
+                "summary": "Create a user",
                 "parameters": [
                     {
-                        "description": "用户创建",
+                        "description": "user creation",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -517,18 +517,18 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回不含密码字段的安全用户信息；需要 users:manage 权限",
+                "description": "Returns safe user information without password fields; requires users:manage permission",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "admin-users"
                 ],
-                "summary": "用户详情",
+                "summary": "User details",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "用户 ID",
+                        "description": "user ID",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -574,7 +574,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "更新角色/启用状态，不改密码；需要 users:manage 权限",
+                "description": "Updates the role/active status without changing the password; requires users:manage permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -584,17 +584,17 @@ const docTemplate = `{
                 "tags": [
                     "admin-users"
                 ],
-                "summary": "更新用户",
+                "summary": "Update a user",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "用户 ID",
+                        "description": "user ID",
                         "name": "id",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "更新字段",
+                        "description": "fields to update",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -649,18 +649,18 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "禁止删除自身与内置 admin 账户；需要 users:manage 权限",
+                "description": "Deleting yourself or the builtin admin account is forbidden; requires users:manage permission",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "admin-users"
                 ],
-                "summary": "删除用户",
+                "summary": "Delete a user",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "用户 ID",
+                        "description": "user ID",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -714,7 +714,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "管理员重置任意用户密码（校验强度）；需要 users:manage 权限",
+                "description": "Lets an admin reset any user's password (strength is validated); requires users:manage permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -724,17 +724,17 @@ const docTemplate = `{
                 "tags": [
                     "admin-users"
                 ],
-                "summary": "重置用户密码",
+                "summary": "Reset a user's password",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "用户 ID",
+                        "description": "user ID",
                         "name": "id",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "新密码",
+                        "description": "new password",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -784,6 +784,123 @@ const docTemplate = `{
                 }
             }
         },
+        "/agent-tokens": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "返回全部 agent 注册 token（只含前缀，不含哈希与明文）",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent-tokens"
+                ],
+                "summary": "注册 token 列表",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "生成新 token；明文只在本次响应返回一次，库内仅存哈希。agentId 非空时与该 agent 绑定",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent-tokens"
+                ],
+                "summary": "签发注册 token",
+                "parameters": [
+                    {
+                        "description": "{label, agentId?}",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent-tokens/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "吊销后该 token 立即失效（已吊销返回 success:true 幂等）",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent-tokens"
+                ],
+                "summary": "吊销注册 token",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Token ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/agents": {
             "get": {
                 "security": [
@@ -823,17 +940,17 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按选择器（agentIds/tags 并集）对多台 agent 并发下发 run_script。\n脚本路径先经服务端解析（非法路径 400 且不下发）。部分失败不算整体失败：\n一律 200，逐台结果在 results 标注（离线 agent 记 \"agent offline\"）。",
+                "description": "Concurrently dispatches run_script to multiple agents selected by selector (union of agentIds/tags).\nThe script path is resolved server-side first (invalid paths return 400 and nothing is dispatched). Partial failure is not an\noverall failure: always HTTP 200, per-agent results are flagged in results (offline agents recorded as \"agent offline\").",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "scripts"
                 ],
-                "summary": "批量运行脚本",
+                "summary": "Batch run script",
                 "parameters": [
                     {
-                        "description": "选择器 + 脚本路径",
+                        "description": "selector + script path",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -877,17 +994,17 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按选择器对多台 agent 并发下发 stop_script，语义同批量运行脚本",
+                "description": "Concurrently dispatches stop_script to multiple agents by selector, with the same semantics as batch run script",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "scripts"
                 ],
-                "summary": "批量停止脚本",
+                "summary": "Batch stop script",
                 "parameters": [
                     {
-                        "description": "选择器 + 执行 ID",
+                        "description": "selector + execution ID",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -931,17 +1048,17 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按选择器对多台 agent 并发下发 trigger.add，配置字段与单 agent\nPOST /api/agents/:agentId/triggers 完全一致（name 必填）",
+                "description": "Concurrently dispatches trigger.add to multiple agents by selector, with config fields exactly identical to the\nsingle-agent POST /api/agents/:agentId/triggers (name required)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "agents"
                 ],
-                "summary": "批量下发触发器",
+                "summary": "Batch trigger dispatch",
                 "parameters": [
                     {
-                        "description": "选择器 + 触发器配置",
+                        "description": "selector + trigger config",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -1162,14 +1279,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "经 agent 通道读取 runtime TriggerManager 的 trigger.list；任何登录用户可读",
+                "description": "Reads runtime TriggerManager's trigger.list through the agent channel; readable by any logged-in user",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "agents"
                 ],
-                "summary": "Agent 触发器列表",
+                "summary": "Agent trigger list",
                 "parameters": [
                     {
                         "type": "string",
@@ -1208,7 +1325,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "经 agent 通道下发 trigger.add（Dispatcher Reuse，配置透传 runtime TriggerManager）；需要 agents:manage 权限",
+                "description": "Dispatches trigger.add through the agent channel (Dispatcher Reuse, config passed through to runtime TriggerManager); requires agents:manage permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -1218,7 +1335,7 @@ const docTemplate = `{
                 "tags": [
                     "agents"
                 ],
-                "summary": "新增 Agent 触发器",
+                "summary": "Create Agent trigger",
                 "parameters": [
                     {
                         "type": "string",
@@ -1229,7 +1346,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "触发器配置（name 必填）",
+                        "description": "trigger config (name required)",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -1280,7 +1397,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "经 agent 通道下发 trigger.toggle（启用↔停用翻转）；需要 agents:manage 权限",
+                "description": "Dispatches trigger.toggle through the agent channel (flips enabled↔disabled); requires agents:manage permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -1290,7 +1407,7 @@ const docTemplate = `{
                 "tags": [
                     "agents"
                 ],
-                "summary": "切换 Agent 触发器启用状态",
+                "summary": "Toggle Agent trigger enabled state",
                 "parameters": [
                     {
                         "type": "string",
@@ -1301,7 +1418,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "触发器 ID",
+                        "description": "trigger ID",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -1358,7 +1475,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "经 agent 通道下发 trigger.update（部分字段更新，未提供的字段保持原值）；需要 agents:manage 权限",
+                "description": "Dispatches trigger.update through the agent channel (partial-field update; omitted fields keep their original values); requires agents:manage permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -1368,7 +1485,7 @@ const docTemplate = `{
                 "tags": [
                     "agents"
                 ],
-                "summary": "更新 Agent 触发器",
+                "summary": "Update Agent trigger",
                 "parameters": [
                     {
                         "type": "string",
@@ -1381,13 +1498,13 @@ const docTemplate = `{
                     {
                         "type": "integer",
                         "example": 42,
-                        "description": "触发器 ID",
+                        "description": "trigger ID",
                         "name": "triggerId",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "触发器配置（部分字段）",
+                        "description": "trigger config (partial fields)",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -1442,14 +1559,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "经 agent 通道下发 trigger.remove；需要 agents:manage 权限",
+                "description": "Dispatches trigger.remove through the agent channel; requires agents:manage permission",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "agents"
                 ],
-                "summary": "删除 Agent 触发器",
+                "summary": "Delete Agent trigger",
                 "parameters": [
                     {
                         "type": "string",
@@ -1462,7 +1579,7 @@ const docTemplate = `{
                     {
                         "type": "integer",
                         "example": 42,
-                        "description": "触发器 ID",
+                        "description": "trigger ID",
                         "name": "triggerId",
                         "in": "path",
                         "required": true
@@ -1502,6 +1619,449 @@ const docTemplate = `{
                     },
                     "502": {
                         "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/update/download/{id}": {
+            "get": {
+                "description": "Public read-only: returns the artifact file with an X-Release-Sha256 response header for client verification",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "update"
+                ],
+                "summary": "Download an auto-update artifact",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "release ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/update/latest": {
+            "get": {
+                "description": "Public read-only: returns the latest manifest (version/url/sha256/size/notes);",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "update"
+                ],
+                "summary": "Query the latest auto-update release",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "defaults to stable",
+                        "name": "channel",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "defaults to windows",
+                        "name": "platform",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "defaults to amd64",
+                        "name": "arch",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/update/publish": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Admin uploads the installer artifact; the server measures sha256/size and stores the release;",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "update"
+                ],
+                "summary": "Publish an auto-update release",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "installer artifact",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "x.y.z[-suffix]",
+                        "name": "version",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "stable/beta/nightly",
+                        "name": "channel",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "windows/macos/linux",
+                        "name": "platform",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "amd64/arm64",
+                        "name": "arch",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "release notes",
+                        "name": "notes",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "true=mandatory update",
+                        "name": "mandatory",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/update/releases": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Admin: lists all release records (newest first)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "update"
+                ],
+                "summary": "List auto-update releases",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/assets": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns all assets in server-side storage (name/size/sha256/uploadedAt).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "assets"
+                ],
+                "summary": "List assets",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Uploads a script companion file such as a template image to server-side asset storage (1MB limit; same name overwrites,\nwith sha256 updated along with the content serving as an implicit version number).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "assets"
+                ],
+                "summary": "Upload an asset",
+                "parameters": [
+                    {
+                        "description": "asset name + base64 content",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AssetUploadRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Deletes the server-side asset content and metadata; does not cascade to distributed agent copies.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "assets"
+                ],
+                "summary": "Delete an asset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "asset name",
+                        "name": "name",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/assets/content": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the raw content bytes by asset name (Content-Type: application/octet-stream).",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "assets"
+                ],
+                "summary": "Asset content",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "asset name",
+                        "name": "name",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "asset content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/assets/sync": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Sends asset.sync concurrently to multiple agents selected by the selector (union of agentIds/tags):\nthe server-side asset content is inlined as base64 (same approach as run_script inlining), agents write it to their\nlocal asset directories, and the response data includes the written paths for each agent. Partial failures do not count as an overall failure:\nalways returns 200, with per-agent outcomes in results (offline agents are marked \"agent offline\").",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "assets"
+                ],
+                "summary": "Distribute an asset",
+                "parameters": [
+                    {
+                        "description": "selector + asset name",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AssetSyncRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BatchSummaryResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -1594,14 +2154,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "断点由 VSCode 直连 runtime 管理，server 不中转；固定返回 501 与直连指引；仅 admin 角色可访问",
+                "description": "Breakpoints are managed by VSCode directly against the runtime, with no server proxy; fixed 501 with direct-attach instructions; admin role only",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "debugger"
                 ],
-                "summary": "获取断点（直连模式）",
+                "summary": "Get breakpoints (direct attach mode)",
                 "responses": {
                     "401": {
                         "description": "Unauthorized",
@@ -1610,7 +2170,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "非 admin 角色",
+                        "description": "non-admin role",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -1629,14 +2189,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "断点由 VSCode 直连 runtime 管理，server 不中转；固定返回 501 与直连指引；仅 admin 角色可访问",
+                "description": "Breakpoints are managed by VSCode directly against the runtime, with no server proxy; fixed 501 with direct-attach instructions; admin role only",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "debugger"
                 ],
-                "summary": "设置断点（直连模式）",
+                "summary": "Set breakpoints (direct attach mode)",
                 "responses": {
                     "401": {
                         "description": "Unauthorized",
@@ -1645,7 +2205,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "非 admin 角色",
+                        "description": "non-admin role",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -1666,14 +2226,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "调试命令由 VSCode 直连 runtime 执行，server 不中转；固定返回 501 与直连指引；仅 admin 角色可访问",
+                "description": "Debug commands are executed by VSCode directly against the runtime, with no server proxy; fixed 501 with direct-attach instructions; admin role only",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "debugger"
                 ],
-                "summary": "调试命令（直连模式）",
+                "summary": "Debugger command (direct attach mode)",
                 "responses": {
                     "401": {
                         "description": "Unauthorized",
@@ -1682,7 +2242,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "非 admin 角色",
+                        "description": "non-admin role",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -1703,14 +2263,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "调试协议是双向流（断点/单步/变量），不适合请求/响应模型；固定返回 501 与 VSCode 直连指引；仅 admin 角色可访问",
+                "description": "The debug protocol is a bidirectional stream (breakpoints/stepping/variables), which does not fit the request/response model; fixed 501 with VSCode direct-attach instructions; admin role only",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "debugger"
                 ],
-                "summary": "调试器连接（直连模式）",
+                "summary": "Debugger connect (direct attach mode)",
                 "responses": {
                     "401": {
                         "description": "Unauthorized",
@@ -1719,7 +2279,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "非 admin 角色",
+                        "description": "non-admin role",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -1740,14 +2300,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "EmmyLua 调试由 VSCode 直连 runtime 调试端口（默认 9966），server 不中转；返回各 agent 的 host:port、可达性与 launch.json 片段；仅 admin 角色可访问",
+                "description": "EmmyLua debugging uses VSCode directly against the runtime debug port (default 9966), with no server proxy; returns each agent's host:port, reachability, and launch.json snippet; admin role only",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "debugger"
                 ],
-                "summary": "调试器信息（直连模式）",
+                "summary": "Debugger info (direct attach mode)",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1762,7 +2322,124 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "非 admin 角色",
+                        "description": "non-admin role",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/executions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns execution records in reverse chronological order with pagination, supports status/agentId filtering; any logged-in user can access",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "executions"
+                ],
+                "summary": "List execution records",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Page number (default 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Items per page (default 20, max 100)",
+                        "name": "pageSize",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by status (queued/running/succeeded/failed/cancelled/timeout/lost)",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by executing agent",
+                        "name": "agentId",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/executions/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns a single execution record by its auto-increment database id (ExecutionView); any logged-in user can access",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "executions"
+                ],
+                "summary": "Execution record details",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "auto-increment execution record id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "invalid id",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "record not found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -1841,26 +2518,26 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "分页返回当前用户可见的消息（直发本人 + 广播；admin 看全部）",
+                "description": "Returns a paginated list of messages visible to the current user (direct to them + broadcasts; admin sees all)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "messages"
                 ],
-                "summary": "列出站内消息（per-user 已读状态）",
+                "summary": "List in-app messages (with per-user read state)",
                 "parameters": [
                     {
                         "type": "integer",
                         "default": 1,
-                        "description": "页码",
+                        "description": "Page number",
                         "name": "page",
                         "in": "query"
                     },
                     {
                         "type": "integer",
                         "default": 20,
-                        "description": "每页条数（最大 100）",
+                        "description": "Items per page (max 100)",
                         "name": "pageSize",
                         "in": "query"
                     },
@@ -1901,14 +2578,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "将当前用户所有可见的未读消息写入已读记录",
+                "description": "Writes read records for every visible unread message of the current user",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "messages"
                 ],
-                "summary": "全部标记已读",
+                "summary": "Mark all as read",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1939,14 +2616,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回当前用户可见且未读的消息条数",
+                "description": "Returns the number of visible messages the current user has not read",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "messages"
                 ],
-                "summary": "未读消息数（per-user）",
+                "summary": "Unread message count (per-user)",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1971,18 +2648,18 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "为当前用户幂等写入 message_reads 记录（广播消息按用户隔离）",
+                "description": "Idempotently writes a message_reads record for the current user (broadcast messages are isolated per user)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "messages"
                 ],
-                "summary": "标记消息已读",
+                "summary": "Mark a message as read",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "消息 ID",
+                        "description": "message ID",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -2017,6 +2694,58 @@ const docTemplate = `{
                 }
             }
         },
+        "/remote/file-ops": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "After-the-fact audit reporting for SFTP browser downloads/uploads; the session/agent/operator are resolved by the server from the ticket, counterparts in the request body are not trusted; list actions are not audited and are rejected outright",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "remote"
+                ],
+                "summary": "Report a remote file operation (audit)",
+                "parameters": [
+                    {
+                        "description": "operation payload (action: download/upload, result: ok/fail)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.fileOpReport"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/remote/recordings": {
             "get": {
                 "security": [
@@ -2024,14 +2753,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "列出 guacd 录制目录中的 .mjs 会话录像（按修改时间倒序）；录制未配置返回 501 指引",
+                "description": "Lists .mjs session recordings in the guacd recording directory (newest first by modification time); returns 501 guidance when recording is not configured",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "remote"
                 ],
-                "summary": "会话录像列表",
+                "summary": "List session recordings",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -2062,18 +2791,18 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "删除指定 .mjs 录像；记 desktop.recording_delete 审计",
+                "description": "Deletes the specified .mjs recording; writes a desktop.recording_delete audit entry",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "remote"
                 ],
-                "summary": "删除会话录像",
+                "summary": "Delete a session recording",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "录像文件名（basename，.mjs 后缀）",
+                        "description": "recording file name (basename with .mjs suffix)",
                         "name": "name",
                         "in": "path",
                         "required": true
@@ -2121,18 +2850,18 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "下载指定 .mjs 录像（Guacamole session 格式，可用 guacenc 离线转 mp4）；记 desktop.recording_download 审计",
+                "description": "Downloads the specified .mjs recording (Guacamole session format, convertible offline to mp4 with guacenc); writes a desktop.recording_download audit entry",
                 "produces": [
                     "application/octet-stream"
                 ],
                 "tags": [
                     "remote"
                 ],
-                "summary": "下载会话录像",
+                "summary": "Download a session recording",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "录像文件名（basename，.mjs 后缀）",
+                        "description": "recording file name (basename with .mjs suffix)",
                         "name": "name",
                         "in": "path",
                         "required": true
@@ -2179,80 +2908,80 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "分页查询已结束的 Guacamole 远程桌面会话审计（按开始时间倒序），支持按 agent/协议/操作者/模式/录制/状态/时间范围过滤；返回带 total 与分组/汇总的报表数据",
+                "description": "Paginated query of ended Guacamole remote desktop session audits (descending by start time), with filters by agent/protocol/operator/mode/recording/status/time range; returns report data with total, groups, and summary",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "remote"
                 ],
-                "summary": "远程桌面会话审计列表",
+                "summary": "Remote desktop session audit list",
                 "parameters": [
                     {
                         "type": "integer",
                         "default": 1,
-                        "description": "页码",
+                        "description": "page number",
                         "name": "page",
                         "in": "query"
                     },
                     {
                         "type": "integer",
                         "default": 20,
-                        "description": "每页条数（最大 200）",
+                        "description": "page size (max 200)",
                         "name": "size",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "按目标 agent 过滤",
+                        "description": "filter by target agent",
                         "name": "agentId",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "按协议过滤（rdp/vnc/ssh）",
+                        "description": "filter by protocol (rdp/vnc/ssh)",
                         "name": "protocol",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "按操作者过滤",
+                        "description": "filter by operator",
                         "name": "operator",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "按状态过滤（closed/failed）",
+                        "description": "filter by status (closed/failed)",
                         "name": "status",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "按模式过滤：view=监看 / control=接管",
+                        "description": "filter by mode: view=view-only / control=takeover",
                         "name": "mode",
                         "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "只看有录像的会话",
+                        "description": "only sessions with a recording",
                         "name": "record",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "起始时间（RFC3339）",
+                        "description": "start time (RFC3339)",
                         "name": "start",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "结束时间（RFC3339）",
+                        "description": "end time (RFC3339)",
                         "name": "end",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "分组维度：protocol/operator/agentId（默认 protocol）",
+                        "description": "grouping dimension: protocol/operator/agentId (default protocol)",
                         "name": "groupBy",
                         "in": "query"
                     }
@@ -2287,7 +3016,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "为指定 agent 签发一次性 guacamole 连接票据（5 分钟有效，单次使用）；host 取注册表上报 IP；接管模式额外要求 desktop:control；record=true 需服务端已配置录制双路径",
+                "description": "Issues a one-time Guacamole connection ticket for an agent (valid 5 minutes, single use); host comes from the registry-reported IP; takeover mode additionally requires desktop:control; record=true requires both server-side recording paths to be configured",
                 "consumes": [
                     "application/json"
                 ],
@@ -2297,10 +3026,10 @@ const docTemplate = `{
                 "tags": [
                     "remote"
                 ],
-                "summary": "签发远程桌面连接票据",
+                "summary": "Issue a remote desktop connection ticket",
                 "parameters": [
                     {
-                        "description": "连接参数（protocol: rdp/vnc/ssh）",
+                        "description": "Connection parameters (protocol: rdp/vnc/ssh)",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2350,6 +3079,374 @@ const docTemplate = `{
                 }
             }
         },
+        "/remote/vault/change-password": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Verifies the current password then rewraps the DEK with the new one; stored credential ciphertext is unaffected",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "remote"
+                ],
+                "summary": "Change the vault master password",
+                "parameters": [
+                    {
+                        "description": "Current and new master passwords",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "currentPassword": {
+                                    "type": "string"
+                                },
+                                "newPassword": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/remote/vault/credentials": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Contains only metadata such as label/target/username and a \"has password\" flag; neither ciphertext nor plaintext ever leaves",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "remote"
+                ],
+                "summary": "List vault credentials (metadata only)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "At most one entry per (agent, protocol, port); saving again counts as an update; the vault must be unlocked first",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "remote"
+                ],
+                "summary": "Save or update a credential",
+                "parameters": [
+                    {
+                        "description": "Credential (empty password/privateKey means keep the old value)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "423": {
+                        "description": "Locked",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/remote/vault/credentials/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "remote"
+                ],
+                "summary": "Delete a credential",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "423": {
+                        "description": "Locked",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/remote/vault/export": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requires unlock and explicit confirm=true; contents are master-password-encrypted ciphertext with no plaintext credentials",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "remote"
+                ],
+                "summary": "Export the vault (ciphertext bundle)",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Explicit confirmation of export",
+                        "name": "confirm",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "423": {
+                        "description": "Locked",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/remote/vault/lock": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Immediately discards the in-memory unlock session (idempotent); later lookups/management require unlocking again",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "remote"
+                ],
+                "summary": "Lock the vault",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/remote/vault/setup": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Generates a KDF salt and random DEK, wraps the DEK with a master-password-derived KEK for storage; repeated setup returns 409",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "remote"
+                ],
+                "summary": "Set the vault master password for the first time",
+                "parameters": [
+                    {
+                        "description": "Master password (\u003e=8 characters)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "masterPassword": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/remote/vault/status": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Whether a master password is set and whether currently unlocked (including the idle auto-lock countdown baseline)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "remote"
+                ],
+                "summary": "Vault status",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/remote/vault/unlock": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Verifies the master password and enters the unlocked state (auto-locks when idle); consecutive failures are audited",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "remote"
+                ],
+                "summary": "Unlock the vault",
+                "parameters": [
+                    {
+                        "description": "Master password",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "masterPassword": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/scripts": {
             "get": {
                 "security": [
@@ -2357,14 +3454,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回 DB 中登记的全部脚本（名称/路径/描述/运行状态）；同时在 /api/v1/scripts 注册。任何登录用户可读（/api 路径），/api/v1 路径需 admin 角色",
+                "description": "Returns all scripts registered in the DB (name/path/description/run status); also registered at /api/v1/scripts. Readable by any logged-in user (/api path); the /api/v1 path requires the admin role",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "scripts"
                 ],
-                "summary": "脚本列表",
+                "summary": "Script list",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -2392,7 +3489,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按 name 生成 Lua 模板文件并写入 DB 记录；名称做路径穿越/空字节/长度校验；需要 scripts:edit 权限（/api/v1 路径需 admin 角色）",
+                "description": "Generates a Lua template file from name and writes a DB record; the name is checked for path traversal/null bytes/length; requires scripts:edit permission (/api/v1 path requires the admin role)",
                 "consumes": [
                     "application/json"
                 ],
@@ -2402,10 +3499,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "创建脚本",
+                "summary": "Create a script",
                 "parameters": [
                     {
-                        "description": "脚本元信息",
+                        "description": "Script metadata",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2422,7 +3519,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "非法名称（路径穿越/空字节/超长）或请求体格式错误",
+                        "description": "Invalid name (path traversal/null bytes/too long) or malformed request body",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2440,7 +3537,7 @@ const docTemplate = `{
                         }
                     },
                     "500": {
-                        "description": "模板文件写入失败",
+                        "description": "Failed to write template file",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2453,7 +3550,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按路径删除脚本文件与 DB 记录；入口有 DELETE /scripts、POST /scripts/delete（/api/v1 路径为 DELETE /api/v1/scripts）；需要 scripts:edit 权限",
+                "description": "Deletes the script file and DB record by path; available as DELETE /scripts and POST /scripts/delete (the /api/v1 path is DELETE /api/v1/scripts); requires scripts:edit permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -2463,10 +3560,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "删除脚本",
+                "summary": "Delete a script",
                 "parameters": [
                     {
-                        "description": "脚本路径",
+                        "description": "Script path",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2483,7 +3580,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "路径非法或穿越 scripts 目录",
+                        "description": "Invalid path or path escapes the scripts directory",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2501,7 +3598,7 @@ const docTemplate = `{
                         }
                     },
                     "500": {
-                        "description": "文件删除失败",
+                        "description": "Failed to delete file",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2516,7 +3613,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按路径返回脚本全文（路径经 store 安全校验，禁止穿越 scripts 目录）；任何登录用户可读",
+                "description": "Returns the full script source by path (the path is validated by the store and must not escape the scripts directory); readable by any logged-in user",
                 "consumes": [
                     "application/json"
                 ],
@@ -2526,10 +3623,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "读取脚本内容",
+                "summary": "Read script content",
                 "parameters": [
                     {
-                        "description": "脚本路径",
+                        "description": "Script path",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2540,14 +3637,14 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "data 为脚本全文字符串",
+                        "description": "data is the full script source string",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
                         }
                     },
                     "400": {
-                        "description": "路径非法或穿越 scripts 目录",
+                        "description": "Invalid path or path escapes the scripts directory",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2565,7 +3662,7 @@ const docTemplate = `{
                         }
                     },
                     "500": {
-                        "description": "文件读取失败",
+                        "description": "Failed to read file",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2580,7 +3677,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按路径删除脚本文件与 DB 记录；入口有 DELETE /scripts、POST /scripts/delete（/api/v1 路径为 DELETE /api/v1/scripts）；需要 scripts:edit 权限",
+                "description": "Deletes the script file and DB record by path; available as DELETE /scripts and POST /scripts/delete (the /api/v1 path is DELETE /api/v1/scripts); requires scripts:edit permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -2590,10 +3687,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "删除脚本",
+                "summary": "Delete a script",
                 "parameters": [
                     {
-                        "description": "脚本路径",
+                        "description": "Script path",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2610,7 +3707,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "路径非法或穿越 scripts 目录",
+                        "description": "Invalid path or path escapes the scripts directory",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2628,7 +3725,7 @@ const docTemplate = `{
                         }
                     },
                     "500": {
-                        "description": "文件删除失败",
+                        "description": "Failed to delete file",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2643,7 +3740,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "分页读取某次执行的持久化日志（offset/limit，limit 1-500 缺省 100，按 id 升序）；需要 scripts:run 权限",
+                "description": "Reads persisted logs for an execution with pagination (offset/limit, limit 1-500 default 100, ordered by id ascending); requires scripts:run permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -2653,10 +3750,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "脚本执行日志",
+                "summary": "Script execution logs",
                 "parameters": [
                     {
-                        "description": "执行 ID 与分页",
+                        "description": "Execution ID and pagination",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2673,7 +3770,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "请求体格式错误",
+                        "description": "Malformed request body",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2700,7 +3797,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "经 agent 通道下发 run_script（30s 超时）并将脚本标记为 running，写审计日志；需要 scripts:run 权限",
+                "description": "Sends run_script via the agent channel (30s timeout), marks the script as running, and writes an audit log; requires scripts:run permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -2710,10 +3807,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "运行脚本",
+                "summary": "Run a script",
                 "parameters": [
                     {
-                        "description": "脚本与目标 agent",
+                        "description": "Script and target agent",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2730,7 +3827,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "路径非法或请求体格式错误",
+                        "description": "Invalid path or malformed request body",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2748,7 +3845,7 @@ const docTemplate = `{
                         }
                     },
                     "502": {
-                        "description": "agent 不在线或命令执行失败",
+                        "description": "Agent offline or command execution failed",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2763,7 +3860,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "覆盖写入脚本文件（路径经 store 安全校验）；需要 scripts:edit 权限",
+                "description": "Overwrites the script file (path validated by the store); requires scripts:edit permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -2773,10 +3870,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "保存脚本内容",
+                "summary": "Save script content",
                 "parameters": [
                     {
-                        "description": "脚本路径与内容",
+                        "description": "Script path and content",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2793,7 +3890,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "路径非法或请求体格式错误",
+                        "description": "Invalid path or malformed request body",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2811,7 +3908,7 @@ const docTemplate = `{
                         }
                     },
                     "500": {
-                        "description": "文件写入失败",
+                        "description": "Failed to write file",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2826,7 +3923,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "经 agent 通道下发 stop_script（10s 超时）并将脚本标记为 stopped，写审计日志；需要 scripts:run 权限",
+                "description": "Sends stop_script via the agent channel (10s timeout), marks the script as stopped, and writes an audit log; requires scripts:run permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -2836,10 +3933,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "停止脚本",
+                "summary": "Stop a script",
                 "parameters": [
                     {
-                        "description": "执行 ID 与目标 agent",
+                        "description": "Execution ID and target agent",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2856,7 +3953,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "请求体格式错误",
+                        "description": "Malformed request body",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2874,7 +3971,7 @@ const docTemplate = `{
                         }
                     },
                     "502": {
-                        "description": "agent 不在线或命令执行失败",
+                        "description": "Agent offline or command execution failed",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -2977,13 +4074,49 @@ const docTemplate = `{
             }
         },
         "/teams": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lists all teams (ascending by teamId), including member-device mappings; team runtime state is held\nby the TeamManager in the agent channel and is lost on service restart, so this reflects only the current online view. Requires agents:manage permission",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Team list",
+                "responses": {
+                    "200": {
+                        "description": "data is an array of team views",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
             "post": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
                 ],
-                "description": "创建多 agent 协作团队，创建者（当前登录用户）即 leader；runtime agent 随后通过 team.join（teamId + memberId + agentId）加入该团队。需要 agents:manage 权限",
+                "description": "Creates a multi-agent collaboration team; the creator (currently logged-in user) becomes the leader; runtime agents then join the team via team.join (teamId + memberId + agentId). Requires agents:manage permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -2993,10 +4126,10 @@ const docTemplate = `{
                 "tags": [
                     "teams"
                 ],
-                "summary": "创建团队",
+                "summary": "Create team",
                 "parameters": [
                     {
-                        "description": "团队信息",
+                        "description": "team info",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3007,14 +4140,14 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "data.teamId 为新建团队 ID",
+                        "description": "data.teamId is the new team ID",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
                         }
                     },
                     "400": {
-                        "description": "请求体格式错误或名称为空",
+                        "description": "malformed request body or empty name",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3027,6 +4160,130 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/teams/{teamId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "View of a single team (base fields + the memberAgents member-to-device mapping). Requires agents:manage permission",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Team details",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "team ID",
+                        "name": "teamId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "data is the team view",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "team does not exist (or has been disbanded)",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/teams/{teamId}/messages": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Resolves the team's member-to-device mapping and enqueues one inbox.message for each device-bound member\n(the TeamManager notification callback pushes it to online agents in real time; offline members keep it in the in-memory buffer);\nmembers without a bound device are recorded in skipped. Requires agents:manage permission",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Deliver an inbox message to all team members",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "team ID",
+                        "name": "teamId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "message type and message body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TeamMessageRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "data is the per-member push summary",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "malformed request body or empty messageType",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "team does not exist (or has been disbanded)",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3189,14 +4446,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回当前登录用户的基本资料与角色",
+                "description": "Returns the basic profile and role of the currently logged-in user",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "profile"
                 ],
-                "summary": "获取当前用户资料",
+                "summary": "Get the current user's profile",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -3219,7 +4476,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "支持更新 nickname/email/phone/avatar（可选字段）",
+                "description": "Supports updating nickname/email/phone/avatar (all optional fields)",
                 "consumes": [
                     "application/json"
                 ],
@@ -3229,10 +4486,10 @@ const docTemplate = `{
                 "tags": [
                     "profile"
                 ],
-                "summary": "更新当前用户资料",
+                "summary": "Update the current user's profile",
                 "parameters": [
                     {
-                        "description": "资料字段",
+                        "description": "profile fields",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3277,14 +4534,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "预留接口，当前返回空列表",
+                "description": "Placeholder endpoint; currently returns an empty list",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "profile"
                 ],
-                "summary": "用户游戏列表",
+                "summary": "User game list",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -3309,7 +4566,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "校验旧密码与新密码强度后更新",
+                "description": "Verifies the old password and the strength of the new password before updating",
                 "consumes": [
                     "application/json"
                 ],
@@ -3319,10 +4576,10 @@ const docTemplate = `{
                 "tags": [
                     "profile"
                 ],
-                "summary": "修改当前用户密码",
+                "summary": "Change the current user's password",
                 "parameters": [
                     {
-                        "description": "新旧密码",
+                        "description": "old and new passwords",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3367,14 +4624,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回当前用户的权限码列表（admin 附加通配符 *）",
+                "description": "Returns the current user's list of permission codes (admin gets the wildcard * appended)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "profile"
                 ],
-                "summary": "获取当前用户权限码（resource:action 展开）",
+                "summary": "Get the current user's permission codes (expanded as resource:action)",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -3457,14 +4714,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回 DB 中登记的全部脚本（名称/路径/描述/运行状态）；同时在 /api/v1/scripts 注册。任何登录用户可读（/api 路径），/api/v1 路径需 admin 角色",
+                "description": "Returns all scripts registered in the DB (name/path/description/run status); also registered at /api/v1/scripts. Readable by any logged-in user (/api path); the /api/v1 path requires the admin role",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "scripts"
                 ],
-                "summary": "脚本列表",
+                "summary": "Script list",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -3492,7 +4749,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按 name 生成 Lua 模板文件并写入 DB 记录；名称做路径穿越/空字节/长度校验；需要 scripts:edit 权限（/api/v1 路径需 admin 角色）",
+                "description": "Generates a Lua template file from name and writes a DB record; the name is checked for path traversal/null bytes/length; requires scripts:edit permission (/api/v1 path requires the admin role)",
                 "consumes": [
                     "application/json"
                 ],
@@ -3502,10 +4759,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "创建脚本",
+                "summary": "Create a script",
                 "parameters": [
                     {
-                        "description": "脚本元信息",
+                        "description": "Script metadata",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3522,7 +4779,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "非法名称（路径穿越/空字节/超长）或请求体格式错误",
+                        "description": "Invalid name (path traversal/null bytes/too long) or malformed request body",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3540,7 +4797,7 @@ const docTemplate = `{
                         }
                     },
                     "500": {
-                        "description": "模板文件写入失败",
+                        "description": "Failed to write template file",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3553,7 +4810,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按路径删除脚本文件与 DB 记录；入口有 DELETE /scripts、POST /scripts/delete（/api/v1 路径为 DELETE /api/v1/scripts）；需要 scripts:edit 权限",
+                "description": "Deletes the script file and DB record by path; available as DELETE /scripts and POST /scripts/delete (the /api/v1 path is DELETE /api/v1/scripts); requires scripts:edit permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -3563,10 +4820,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "删除脚本",
+                "summary": "Delete a script",
                 "parameters": [
                     {
-                        "description": "脚本路径",
+                        "description": "Script path",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3583,7 +4840,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "路径非法或穿越 scripts 目录",
+                        "description": "Invalid path or path escapes the scripts directory",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3601,7 +4858,7 @@ const docTemplate = `{
                         }
                     },
                     "500": {
-                        "description": "文件删除失败",
+                        "description": "Failed to delete file",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3616,7 +4873,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按路径返回脚本全文（路径经 store 安全校验，禁止穿越 scripts 目录）；任何登录用户可读",
+                "description": "Returns the full script source by path (the path is validated by the store and must not escape the scripts directory); readable by any logged-in user",
                 "consumes": [
                     "application/json"
                 ],
@@ -3626,10 +4883,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "读取脚本内容",
+                "summary": "Read script content",
                 "parameters": [
                     {
-                        "description": "脚本路径",
+                        "description": "Script path",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3640,14 +4897,14 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "data 为脚本全文字符串",
+                        "description": "data is the full script source string",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
                         }
                     },
                     "400": {
-                        "description": "路径非法或穿越 scripts 目录",
+                        "description": "Invalid path or path escapes the scripts directory",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3665,7 +4922,7 @@ const docTemplate = `{
                         }
                     },
                     "500": {
-                        "description": "文件读取失败",
+                        "description": "Failed to read file",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3680,7 +4937,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "分页读取某次执行的持久化日志（offset/limit，limit 1-500 缺省 100，按 id 升序）；需要 scripts:run 权限",
+                "description": "Reads persisted logs for an execution with pagination (offset/limit, limit 1-500 default 100, ordered by id ascending); requires scripts:run permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -3690,10 +4947,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "脚本执行日志",
+                "summary": "Script execution logs",
                 "parameters": [
                     {
-                        "description": "执行 ID 与分页",
+                        "description": "Execution ID and pagination",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3710,7 +4967,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "请求体格式错误",
+                        "description": "Malformed request body",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3737,7 +4994,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "经 agent 通道下发 run_script（30s 超时）并将脚本标记为 running，写审计日志；需要 scripts:run 权限",
+                "description": "Sends run_script via the agent channel (30s timeout), marks the script as running, and writes an audit log; requires scripts:run permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -3747,10 +5004,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "运行脚本",
+                "summary": "Run a script",
                 "parameters": [
                     {
-                        "description": "脚本与目标 agent",
+                        "description": "Script and target agent",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3767,7 +5024,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "路径非法或请求体格式错误",
+                        "description": "Invalid path or malformed request body",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3785,7 +5042,7 @@ const docTemplate = `{
                         }
                     },
                     "502": {
-                        "description": "agent 不在线或命令执行失败",
+                        "description": "Agent offline or command execution failed",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3800,7 +5057,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "覆盖写入脚本文件（路径经 store 安全校验）；需要 scripts:edit 权限",
+                "description": "Overwrites the script file (path validated by the store); requires scripts:edit permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -3810,10 +5067,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "保存脚本内容",
+                "summary": "Save script content",
                 "parameters": [
                     {
-                        "description": "脚本路径与内容",
+                        "description": "Script path and content",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3830,7 +5087,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "路径非法或请求体格式错误",
+                        "description": "Invalid path or malformed request body",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3848,7 +5105,7 @@ const docTemplate = `{
                         }
                     },
                     "500": {
-                        "description": "文件写入失败",
+                        "description": "Failed to write file",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3863,7 +5120,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "经 agent 通道下发 stop_script（10s 超时）并将脚本标记为 stopped，写审计日志；需要 scripts:run 权限",
+                "description": "Sends stop_script via the agent channel (10s timeout), marks the script as stopped, and writes an audit log; requires scripts:run permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -3873,10 +5130,10 @@ const docTemplate = `{
                 "tags": [
                     "scripts"
                 ],
-                "summary": "停止脚本",
+                "summary": "Stop a script",
                 "parameters": [
                     {
-                        "description": "执行 ID 与目标 agent",
+                        "description": "Execution ID and target agent",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3893,7 +5150,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "请求体格式错误",
+                        "description": "Malformed request body",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3911,7 +5168,7 @@ const docTemplate = `{
                         }
                     },
                     "502": {
-                        "description": "agent 不在线或命令执行失败",
+                        "description": "Agent offline or command execution failed",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4112,17 +5369,17 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "内置模板目录：单步监控/并行采集/串行流水线/fan-out/独立步骤类型 wait-condition-screenshot；可直接作为创建工作流的 steps 骨架",
+                "description": "Built-in templates: single-step monitoring / parallel collection / serial pipeline / fan-out / standalone step types wait-condition-screenshot; usable directly as the steps skeleton for creating a workflow",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "workflows"
                 ],
-                "summary": "工作流模板库",
+                "summary": "Workflow template catalog",
                 "responses": {
                     "200": {
-                        "description": "data 为模板数组（name/description/steps）",
+                        "description": "data is the template array (name/description/steps)",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
@@ -4144,14 +5401,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回所有工作流记录（含状态：pending/running/completed/failed/cancelled）；任何登录用户可读",
+                "description": "Returns all workflow records (including status: pending/running/completed/failed/cancelled); readable by any logged-in user",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "workflows"
                 ],
-                "summary": "工作流列表",
+                "summary": "Workflow list",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -4166,7 +5423,7 @@ const docTemplate = `{
                         }
                     },
                     "500": {
-                        "description": "数据库查询失败",
+                        "description": "Database query failed",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4179,7 +5436,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "校验步骤定义（依赖关系/worker 存在性）后提交引擎调度，调度失败时回滚 DB 记录；需要 workflows:run 权限",
+                "description": "Validates the step definitions (dependency relations / worker existence) then submits to the engine; rolls back the DB record if scheduling fails; requires workflows:run permission",
                 "consumes": [
                     "application/json"
                 ],
@@ -4189,10 +5446,10 @@ const docTemplate = `{
                 "tags": [
                     "workflows"
                 ],
-                "summary": "创建工作流",
+                "summary": "Create a workflow",
                 "parameters": [
                     {
-                        "description": "工作流定义",
+                        "description": "Workflow definition",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -4203,14 +5460,14 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "data.workflowId 为新建工作流 ID",
+                        "description": "data.workflowId is the new workflow ID",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
                         }
                     },
                     "400": {
-                        "description": "步骤校验失败或请求体格式错误",
+                        "description": "Step validation failed or malformed request body",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4228,7 +5485,7 @@ const docTemplate = `{
                         }
                     },
                     "500": {
-                        "description": "序列化或 DB 写入失败",
+                        "description": "Serialization or DB write failed",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4243,19 +5500,19 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回工作流定义、步骤状态与共享上下文快照（运行中与已结束均可查询）",
+                "description": "Returns the workflow definition, step statuses, and shared context snapshot (both running and finished workflows can be queried)",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "workflows"
                 ],
-                "summary": "工作流详情",
+                "summary": "Workflow details",
                 "parameters": [
                     {
                         "type": "integer",
                         "example": 1,
-                        "description": "工作流 ID",
+                        "description": "Workflow ID",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -4269,7 +5526,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "id 非数字",
+                        "description": "id is not a number",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4281,7 +5538,7 @@ const docTemplate = `{
                         }
                     },
                     "404": {
-                        "description": "工作流不存在",
+                        "description": "Workflow not found",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4296,19 +5553,19 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "取消运行中的工作流（通知引擎中止后续步骤）并写审计日志；需要 workflows:run 权限",
+                "description": "Cancels a running workflow (notifies the engine to stop subsequent steps) and writes an audit log; requires workflows:run permission",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "workflows"
                 ],
-                "summary": "取消工作流",
+                "summary": "Cancel a workflow",
                 "parameters": [
                     {
                         "type": "integer",
                         "example": 1,
-                        "description": "工作流 ID",
+                        "description": "Workflow ID",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -4322,7 +5579,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "id 非数字或工作流不可取消",
+                        "description": "id is not a number or the workflow cannot be cancelled",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4349,19 +5606,19 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "合并 DB 记录与引擎内存快照，返回单步的实时执行状态（status/message/workerId/起止时间）；任何登录用户可读",
+                "description": "Merges the DB record with the engine's in-memory snapshot to return a step's live execution status (status/message/workerId/start and end times); readable by any logged-in user",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "workflows"
                 ],
-                "summary": "工作流步骤状态",
+                "summary": "Workflow step status",
                 "parameters": [
                     {
                         "type": "integer",
                         "example": 1,
-                        "description": "工作流 ID",
+                        "description": "Workflow ID",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -4369,7 +5626,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "example": "s1",
-                        "description": "步骤 ID",
+                        "description": "Step ID",
                         "name": "stepId",
                         "in": "path",
                         "required": true
@@ -4383,7 +5640,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "id 非数字",
+                        "description": "id is not a number",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4395,7 +5652,7 @@ const docTemplate = `{
                         }
                     },
                     "404": {
-                        "description": "步骤状态记录不存在",
+                        "description": "Step status record not found",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4410,19 +5667,19 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "汇总步骤状态中按 workerId 去重的 worker（agent）信息；任何登录用户可读",
+                "description": "Aggregates worker (agent) information deduplicated by workerId from step statuses; readable by any logged-in user",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "workflows"
                 ],
-                "summary": "工作流 worker 列表",
+                "summary": "Workflow worker list",
                 "parameters": [
                     {
                         "type": "integer",
                         "example": 1,
-                        "description": "工作流 ID",
+                        "description": "Workflow ID",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -4436,7 +5693,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "id 非数字",
+                        "description": "id is not a number",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4464,6 +5721,59 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.AssetSyncRequest": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "agentIds": {
+                    "description": "agentIds list of target agent IDs",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "agent-001"
+                    ]
+                },
+                "name": {
+                    "description": "Name is the server-side asset name (must exist in server storage)",
+                    "type": "string",
+                    "example": "login_button.png"
+                },
+                "tags": {
+                    "description": "tags match by tag (a member is selected if any tag matches)",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "prod"
+                    ]
+                }
+            }
+        },
+        "handlers.AssetUploadRequest": {
+            "description": "Asset name allowlist [A-Za-z0-9][A-Za-z0-9._-]{0,127} (no path separators, prevents traversal).",
+            "type": "object",
+            "required": [
+                "contentBase64",
+                "name"
+            ],
+            "properties": {
+                "contentBase64": {
+                    "description": "ContentBase64 is the base64-encoded content (base64.StdEncoding)",
+                    "type": "string",
+                    "example": "iVBORw0KGgo="
+                },
+                "name": {
+                    "description": "Name is the asset name (file name on disk, extension preserved)",
+                    "type": "string",
+                    "example": "login_button.png"
+                }
+            }
+        },
         "handlers.BatchAgentResult": {
             "type": "object",
             "properties": {
@@ -4472,7 +5782,7 @@ const docTemplate = `{
                     "example": "agent-001"
                 },
                 "error": {
-                    "description": "Error 失败原因（\"agent offline\" / 命令错误详情等）",
+                    "description": "Error failure reason (\"agent offline\" / command error details, etc.)",
                     "type": "string",
                     "example": "agent offline"
                 },
@@ -4489,7 +5799,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "agentIds": {
-                    "description": "agentIds 目标 agent ID 列表",
+                    "description": "agentIds list of target agent IDs",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -4499,12 +5809,12 @@ const docTemplate = `{
                     ]
                 },
                 "path": {
-                    "description": "Path 相对 scripts 目录的脚本路径（每台 agent 下发同一路径）",
+                    "description": "Path script path relative to the scripts directory (the same path is dispatched to every agent)",
                     "type": "string",
                     "example": "demo.lua"
                 },
                 "tags": {
-                    "description": "tags 按标签匹配（命中任一标签即入选）",
+                    "description": "tags match by tag (a member is selected if any tag matches)",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -4522,7 +5832,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "agentIds": {
-                    "description": "agentIds 目标 agent ID 列表",
+                    "description": "agentIds list of target agent IDs",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -4532,12 +5842,12 @@ const docTemplate = `{
                     ]
                 },
                 "executionId": {
-                    "description": "ExecutionID 执行 ID（等于脚本名，与单 agent stop_script 一致）",
+                    "description": "ExecutionID execution ID (equal to the script name, consistent with single-agent stop_script)",
                     "type": "string",
                     "example": "demo"
                 },
                 "tags": {
-                    "description": "tags 按标签匹配（命中任一标签即入选）",
+                    "description": "tags match by tag (a member is selected if any tag matches)",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -4549,28 +5859,28 @@ const docTemplate = `{
             }
         },
         "handlers.BatchSummary": {
-            "description": "部分失败不算整体失败：HTTP 200，逐台在 results 标注。",
+            "description": "Partial failure is not an overall failure: HTTP 200, flagged per agent in results.",
             "type": "object",
             "properties": {
                 "failed": {
-                    "description": "Failed 失败台数（含离线）",
+                    "description": "Failed number of failed agents (including offline)",
                     "type": "integer",
                     "example": 2
                 },
                 "results": {
-                    "description": "Results 逐台结果（与目标顺序一致）",
+                    "description": "Results per-agent results (in target order)",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handlers.BatchAgentResult"
                     }
                 },
                 "succeeded": {
-                    "description": "Succeeded 成功台数",
+                    "description": "Succeeded number of successful agents",
                     "type": "integer",
                     "example": 3
                 },
                 "total": {
-                    "description": "Total 匹配的目标 agent 数",
+                    "description": "Total number of matched target agents",
                     "type": "integer",
                     "example": 5
                 }
@@ -4598,14 +5908,14 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "actions": {
-                    "description": "actions 触发动作序列（RunScript/Click/KeyPress/Type/StopScript/\nPauseScript/ShowMessage/PlayAudio/Log/Delay）",
+                    "description": "actions trigger action sequence (RunScript/Click/KeyPress/Type/StopScript/\nPauseScript/ShowMessage/PlayAudio/Log/Delay)",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handlers.TriggerActionRequest"
                     }
                 },
                 "agentIds": {
-                    "description": "agentIds 目标 agent ID 列表",
+                    "description": "agentIds list of target agent IDs",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -4615,7 +5925,7 @@ const docTemplate = `{
                     ]
                 },
                 "condition": {
-                    "description": "condition 触发条件（11 种类型：ColorFound/ColorLost/ImageFound/ImageLost/\nWindowOpened/WindowClosed/ProcessStarted/ProcessStopped/TimeElapsed/\nHotkeyPressed/PixelChanged）",
+                    "description": "condition trigger condition (11 types: ColorFound/ColorLost/ImageFound/ImageLost/\nWindowOpened/WindowClosed/ProcessStarted/ProcessStopped/TimeElapsed/\nHotkeyPressed/PixelChanged)",
                     "allOf": [
                         {
                             "$ref": "#/definitions/handlers.TriggerConditionRequest"
@@ -4631,7 +5941,7 @@ const docTemplate = `{
                     "example": true
                 },
                 "name": {
-                    "description": "触发器名称（新增时必填，runtime 缺省 Unnamed Trigger）",
+                    "description": "trigger name (required on create; runtime default is Unnamed Trigger)",
                     "type": "string",
                     "example": "hp-watch"
                 },
@@ -4640,7 +5950,7 @@ const docTemplate = `{
                     "example": false
                 },
                 "tags": {
-                    "description": "tags 按标签匹配（命中任一标签即入选）",
+                    "description": "tags match by tag (a member is selected if any tag matches)",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -4659,10 +5969,10 @@ const docTemplate = `{
             "properties": {
                 "description": {
                     "type": "string",
-                    "example": "血量监控示例脚本"
+                    "example": "sample health monitoring script"
                 },
                 "name": {
-                    "description": "脚本名（不含扩展名时自动补 .lua；禁止路径穿越字符）",
+                    "description": "Script name (.lua is appended automatically if no extension is given; path traversal characters are rejected).",
                     "type": "string",
                     "example": "demo"
                 }
@@ -4687,12 +5997,12 @@ const docTemplate = `{
             ],
             "properties": {
                 "description": {
-                    "description": "团队描述",
+                    "description": "team description",
                     "type": "string",
-                    "example": "夜间挂机协同小队"
+                    "example": "night-time farming squad"
                 },
                 "name": {
-                    "description": "团队名称（必填）",
+                    "description": "team name (required)",
                     "type": "string",
                     "example": "night-farm"
                 }
@@ -4706,22 +6016,22 @@ const docTemplate = `{
             ],
             "properties": {
                 "description": {
-                    "description": "工作流描述",
+                    "description": "Workflow description.",
                     "type": "string",
-                    "example": "单步监控流水线"
+                    "example": "single-step monitoring pipeline"
                 },
                 "name": {
-                    "description": "工作流名称",
+                    "description": "Workflow name.",
                     "type": "string",
                     "example": "monitor"
                 },
                 "sharedContext": {
-                    "description": "跨步骤共享上下文（步骤间传参）",
+                    "description": "Context shared across steps (parameter passing between steps).",
                     "type": "object",
                     "additionalProperties": {}
                 },
                 "steps": {
-                    "description": "步骤列表（type: script/wait/condition/screenshot；通过 dependsOn 声明依赖）",
+                    "description": "Step list (type: script/wait/condition/screenshot; dependencies declared via dependsOn).",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/models.WorkflowStep"
@@ -4733,29 +6043,29 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "agents": {
-                    "description": "各 agent 的调试端点",
+                    "description": "debug endpoints for each agent",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handlers.agentDebugEndpoint"
                     }
                 },
                 "defaultPort": {
-                    "description": "runtime 默认调试端口",
+                    "description": "runtime default debug port",
                     "type": "integer",
                     "example": 9966
                 },
                 "description": {
-                    "description": "模式说明",
+                    "description": "mode explanation",
                     "type": "string",
                     "example": "Lua debugging via EmmyLua: VSCode attaches directly to the runtime debug port."
                 },
                 "launchConfig": {
-                    "description": "VSCode launch.json 片段",
+                    "description": "VSCode launch.json snippet",
                     "type": "object",
                     "additionalProperties": {}
                 },
                 "mode": {
-                    "description": "固定为 direct_attach",
+                    "description": "always direct_attach",
                     "type": "string",
                     "example": "direct_attach"
                 },
@@ -4764,7 +6074,7 @@ const docTemplate = `{
                     "example": true
                 },
                 "vscodeExtension": {
-                    "description": "推荐的 VSCode 扩展",
+                    "description": "recommended VSCode extension",
                     "type": "string",
                     "example": "tangzx.emmylua"
                 }
@@ -4774,22 +6084,22 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "error": {
-                    "description": "说明调试协议不经 server 中转",
+                    "description": "explains that the debug protocol is not proxied through the server",
                     "type": "string",
                     "example": "EmmyLua debugging is not proxied through the server. Use VSCode EmmyLua to attach directly to the runtime debug port."
                 },
                 "hint": {
-                    "description": "获取各 agent 调试端点的入口",
+                    "description": "entry point for fetching each agent's debug endpoint",
                     "type": "string",
                     "example": "GET /api/debugger/info returns each agent's debug endpoint and a VSCode launch.json snippet."
                 },
                 "mode": {
-                    "description": "固定为 direct_attach",
+                    "description": "always direct_attach",
                     "type": "string",
                     "example": "direct_attach"
                 },
                 "operation": {
-                    "description": "触发本次拒绝的操作名",
+                    "description": "name of the operation that triggered this rejection",
                     "type": "string",
                     "example": "connect"
                 },
@@ -4798,7 +6108,7 @@ const docTemplate = `{
                     "example": false
                 },
                 "vscodeExtension": {
-                    "description": "推荐的 VSCode 扩展",
+                    "description": "recommended VSCode extension",
                     "type": "string",
                     "example": "tangzx.emmylua"
                 }
@@ -4853,17 +6163,17 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "level": {
-                    "description": "日志级别（info/warn/error）",
+                    "description": "Log level (info/warn/error).",
                     "type": "string",
                     "example": "info"
                 },
                 "message": {
-                    "description": "日志内容",
+                    "description": "Log message.",
                     "type": "string",
                     "example": "script started"
                 },
                 "timestamp": {
-                    "description": "毫秒时间戳",
+                    "description": "Millisecond timestamp.",
                     "type": "integer",
                     "example": 1712937600000
                 }
@@ -4891,17 +6201,17 @@ const docTemplate = `{
             ],
             "properties": {
                 "executionId": {
-                    "description": "执行 ID（脚本名）",
+                    "description": "Execution ID (script name).",
                     "type": "string",
                     "example": "demo"
                 },
                 "limit": {
-                    "description": "每页条数（1-500，缺省 100）",
+                    "description": "Page size (1-500, default 100).",
                     "type": "integer",
                     "example": 100
                 },
                 "offset": {
-                    "description": "分页偏移（0 起）",
+                    "description": "Pagination offset (0-based).",
                     "type": "integer",
                     "example": 0
                 }
@@ -4911,12 +6221,12 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "agent": {
-                    "description": "agent 通道的原始响应（command result data）",
+                    "description": "Raw response from the agent channel (command result data).",
                     "type": "object",
                     "additionalProperties": {}
                 },
                 "executionId": {
-                    "description": "本次执行 ID（等于脚本名，停止时使用）",
+                    "description": "This execution ID (equal to the script name, used when stopping).",
                     "type": "string",
                     "example": "demo"
                 }
@@ -4929,12 +6239,12 @@ const docTemplate = `{
             ],
             "properties": {
                 "agentId": {
-                    "description": "目标 Agent ID（缺省自动选择首个在线 agent）",
+                    "description": "Target agent ID (if omitted, the first online agent is selected).",
                     "type": "string",
                     "example": "agent-001"
                 },
                 "path": {
-                    "description": "相对 scripts 目录的脚本路径",
+                    "description": "Script path relative to the scripts directory.",
                     "type": "string",
                     "example": "demo.lua"
                 }
@@ -4960,12 +6270,12 @@ const docTemplate = `{
             ],
             "properties": {
                 "content": {
-                    "description": "脚本全文（Lua 源码）",
+                    "description": "Full script source (Lua code).",
                     "type": "string",
                     "example": "function main() print(\"hi\") end"
                 },
                 "path": {
-                    "description": "相对 scripts 目录的脚本路径",
+                    "description": "Script path relative to the scripts directory.",
                     "type": "string",
                     "example": "demo.lua"
                 }
@@ -4995,7 +6305,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "path": {
-                    "description": "相对 scripts 目录的脚本路径",
+                    "description": "Script path relative to the scripts directory.",
                     "type": "string",
                     "example": "demo.lua"
                 }
@@ -5020,12 +6330,12 @@ const docTemplate = `{
             ],
             "properties": {
                 "agentId": {
-                    "description": "目标 Agent ID（缺省自动选择首个在线 agent）",
+                    "description": "Target agent ID (if omitted, the first online agent is selected).",
                     "type": "string",
                     "example": "agent-001"
                 },
                 "executionId": {
-                    "description": "执行 ID（脚本名，run 响应中的 executionId）",
+                    "description": "Execution ID (script name, executionId in the run response).",
                     "type": "string",
                     "example": "demo"
                 }
@@ -5039,6 +6349,9 @@ const docTemplate = `{
                     "example": true
                 }
             }
+        },
+        "handlers.TeamMessageRequest": {
+            "type": "object"
         },
         "handlers.TriggerActionRequest": {
             "type": "object",
@@ -5097,14 +6410,14 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "actions": {
-                    "description": "actions 触发动作序列（RunScript/Click/KeyPress/Type/StopScript/\nPauseScript/ShowMessage/PlayAudio/Log/Delay）",
+                    "description": "actions trigger action sequence (RunScript/Click/KeyPress/Type/StopScript/\nPauseScript/ShowMessage/PlayAudio/Log/Delay)",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handlers.TriggerActionRequest"
                     }
                 },
                 "condition": {
-                    "description": "condition 触发条件（11 种类型：ColorFound/ColorLost/ImageFound/ImageLost/\nWindowOpened/WindowClosed/ProcessStarted/ProcessStopped/TimeElapsed/\nHotkeyPressed/PixelChanged）",
+                    "description": "condition trigger condition (11 types: ColorFound/ColorLost/ImageFound/ImageLost/\nWindowOpened/WindowClosed/ProcessStarted/ProcessStopped/TimeElapsed/\nHotkeyPressed/PixelChanged)",
                     "allOf": [
                         {
                             "$ref": "#/definitions/handlers.TriggerConditionRequest"
@@ -5120,7 +6433,7 @@ const docTemplate = `{
                     "example": true
                 },
                 "name": {
-                    "description": "触发器名称（新增时必填，runtime 缺省 Unnamed Trigger）",
+                    "description": "trigger name (required on create; runtime default is Unnamed Trigger)",
                     "type": "string",
                     "example": "hp-watch"
                 },
@@ -5158,7 +6471,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "id": {
-                    "description": "runtime 分配的触发器 ID（trigger.list 返回的字符串数字）",
+                    "description": "trigger ID assigned by the runtime (numeric string returned by trigger.list)",
                     "type": "string",
                     "example": "42"
                 }
@@ -5168,22 +6481,22 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "endTime": {
-                    "description": "结束时间（毫秒）",
+                    "description": "End time (milliseconds).",
                     "type": "integer",
                     "example": 1712937620000
                 },
                 "startTime": {
-                    "description": "开始时间（毫秒）",
+                    "description": "Start time (milliseconds).",
                     "type": "integer",
                     "example": 1712937610000
                 },
                 "status": {
-                    "description": "步骤状态",
+                    "description": "Step status.",
                     "type": "string",
                     "example": "completed"
                 },
                 "stepId": {
-                    "description": "该 worker 承担的首个步骤 ID",
+                    "description": "ID of the first step handled by this worker.",
                     "type": "string",
                     "example": "s1"
                 },
@@ -5213,52 +6526,52 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "createdTime": {
-                    "description": "创建时间（毫秒）",
+                    "description": "Creation time (milliseconds).",
                     "type": "integer",
                     "example": 1712937600000
                 },
                 "description": {
-                    "description": "描述",
+                    "description": "Description.",
                     "type": "string",
-                    "example": "单步监控流水线"
+                    "example": "single-step monitoring pipeline"
                 },
                 "endTime": {
-                    "description": "结束时间（毫秒，未结束为 0）",
+                    "description": "End time (milliseconds, 0 if not finished).",
                     "type": "integer",
                     "example": 1712937620000
                 },
                 "id": {
-                    "description": "工作流 ID",
+                    "description": "Workflow ID.",
                     "type": "integer",
                     "example": 1
                 },
                 "name": {
-                    "description": "名称",
+                    "description": "Name.",
                     "type": "string",
                     "example": "monitor"
                 },
                 "sharedContext": {
-                    "description": "共享上下文快照",
+                    "description": "Shared context snapshot.",
                     "type": "object",
                     "additionalProperties": {}
                 },
                 "startTime": {
-                    "description": "开始时间（毫秒，未开始为 0）",
+                    "description": "Start time (milliseconds, 0 if not started).",
                     "type": "integer",
                     "example": 1712937610000
                 },
                 "status": {
-                    "description": "状态：pending/running/completed/failed/cancelled",
+                    "description": "Status: pending/running/completed/failed/cancelled.",
                     "type": "string",
                     "example": "completed"
                 },
                 "stepStatus": {
-                    "description": "各步骤实时状态（stepId → 状态）",
+                    "description": "Live status of each step (stepId → status).",
                     "type": "object",
                     "additionalProperties": {}
                 },
                 "steps": {
-                    "description": "步骤定义列表",
+                    "description": "Step definition list.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/models.WorkflowStep"
@@ -5315,6 +6628,39 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.fileOpReport": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "Action is the operation: download / upload (list is not audited; receiving it yields 400)",
+                    "type": "string"
+                },
+                "attempts": {
+                    "description": "Attempts is the actual attempt count (\u003e1 when a retry succeeded; 1~5)",
+                    "type": "integer"
+                },
+                "error": {
+                    "description": "Error is the final failure reason (optionally reported when result=fail, truncated before storage)",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "Path is the remote absolute path (including the file name; the server only\nenforces length/readability constraints and does not interpret semantics)",
+                    "type": "string"
+                },
+                "result": {
+                    "description": "Result is \"ok\" / \"fail\"",
+                    "type": "string"
+                },
+                "sizeBytes": {
+                    "description": "SizeBytes is the file size in bytes (optional, reported when the client knows it)",
+                    "type": "integer"
+                },
+                "ticket": {
+                    "description": "Ticket is a consumed one-time connection ticket (session lookup key)",
+                    "type": "string"
+                }
+            }
+        },
         "handlers.ticketRequest": {
             "type": "object",
             "properties": {
@@ -5331,7 +6677,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "port": {
-                    "description": "0 = 协议默认端口",
+                    "description": "0 = protocol default port",
                     "type": "integer"
                 },
                 "protocol": {
@@ -5341,7 +6687,11 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "record": {
-                    "description": "会话录制（需服务端已配置录制，设计 §16）",
+                    "description": "session recording (requires server-side recording config, design §16)",
+                    "type": "boolean"
+                },
+                "useSaved": {
+                    "description": "UseSaved fills missing fields from credentials saved in the vault (shortcut,\nvault.go); values supplied explicitly in the request take precedence.",
                     "type": "boolean"
                 },
                 "username": {
@@ -5376,10 +6726,30 @@ const docTemplate = `{
                 "path": {
                     "type": "string"
                 },
+                "sha256": {
+                    "description": "Sha256 当前内容的版本指纹（Sha256Of；创建/保存时更新，列表懒回填）",
+                    "type": "string"
+                },
                 "status": {
                     "type": "string"
                 },
                 "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.StepRequirements": {
+            "type": "object",
+            "properties": {
+                "capabilities": {
+                    "description": "Capabilities 要求节点具备的全部能力；空 = 不限。",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "platform": {
+                    "description": "Platform 要求的平台标识（android/desktop/...）；空 = 不限。",
                     "type": "string"
                 }
             }
@@ -5482,6 +6852,9 @@ const docTemplate = `{
                     "type": "object",
                     "additionalProperties": true
                 },
+                "requires": {
+                    "$ref": "#/definitions/models.StepRequirements"
+                },
                 "retryBackoffSeconds": {
                     "description": "重试退避基数（秒，默认 2，指数翻倍）",
                     "type": "integer"
@@ -5507,7 +6880,7 @@ const docTemplate = `{
     },
     "securityDefinitions": {
         "BearerAuth": {
-            "description": "\"Bearer \u003cJWT\u003e\"（由 POST /api/v1/auth/login 获取）",
+            "description": "\"Bearer \u003cJWT\u003e\" (obtained via POST /api/v1/auth/login)",
             "type": "apiKey",
             "name": "Authorization",
             "in": "header"
@@ -5522,7 +6895,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/api",
 	Schemes:          []string{},
 	Title:            "Wingman Orchestrator API",
-	Description:      "Wingman 远程中控编排器 HTTP API（auth / RBAC / agent / script / workflow / messages / settings）。\n架构约束：Dashboard 与远程客户端只连接本 server，不直连 runtime。",
+	Description:      "Wingman remote control orchestrator HTTP API (auth / RBAC / agent / script / workflow / messages / settings).\nArchitecture constraint: Dashboard and remote clients connect only to this server, never directly to runtime.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

@@ -1,10 +1,11 @@
-// Package rbac 提供基于角色-权限的访问控制解析与内置种子数据。
+// Package rbac provides role-permission-based access control resolution and builtin seed data.
 //
-// 设计要点：
-//   - User.Role 为字符串角色码（与现有 JWT claims / RoleRequired 兼容），对应 Role.Code。
-//   - admin 角色作为超级用户，PermissionRequired 与权限解析对其直接放行。
-//   - 权限码采用 "resource:action" 形式（如 users:manage），与 dashboard access.ts 对齐；
-//     "*" 表示通配全部权限。
+// Design notes:
+//   - User.Role is a string role code (compatible with existing JWT claims / RoleRequired),
+//     corresponding to Role.Code.
+//   - The admin role is a superuser; PermissionRequired and permission resolution pass it through.
+//   - Permission codes use the "resource:action" form (e.g. users:manage), aligned with the
+//     dashboard access.ts; "*" is the wildcard for all permissions.
 package rbac
 
 import (
@@ -15,49 +16,49 @@ import (
 	"gorm.io/gorm"
 )
 
-// AdminRole 超级用户角色码
+// AdminRole is the superuser role code
 const AdminRole = "admin"
 
-// Wildcard 通配权限码
+// Wildcard is the wildcard permission code
 const Wildcard = "*"
 
-// builtinPermissions 内置权限目录（resource:action）
+// builtinPermissions is the builtin permission catalog (resource:action)
 var builtinPermissions = []models.Permission{
-	{Code: "users:manage", Name: "用户管理", Description: "创建/编辑/删除用户及重置密码", Category: "admin", Builtin: true},
-	{Code: "roles:manage", Name: "角色管理", Description: "创建/编辑角色并分配权限", Category: "admin", Builtin: true},
-	{Code: "agents:view", Name: "查看 Agent", Description: "查看 agent 列表与状态", Category: "agent", Builtin: true},
-	{Code: "agents:manage", Name: "管理 Agent", Description: "关闭 agent 等控制操作", Category: "agent", Builtin: true},
-	{Code: "agenttokens:manage", Name: "管理注册 Token", Description: "签发/吊销 agent 注册 token（A3-P2，默认仅 admin）", Category: "admin", Builtin: true},
-	{Code: "scripts:view", Name: "查看脚本", Description: "查看脚本列表与内容", Category: "script", Builtin: true},
-	{Code: "scripts:edit", Name: "编辑脚本", Description: "创建/保存/删除脚本", Category: "script", Builtin: true},
-	{Code: "scripts:run", Name: "运行脚本", Description: "启动/停止脚本", Category: "script", Builtin: true},
-	{Code: "assets:manage", Name: "管理资产", Description: "上传/删除模板图片等资产并下发 agent（默认未授予内置角色，仅 admin）", Category: "script", Builtin: true},
-	{Code: "workflows:view", Name: "查看工作流", Description: "查看工作流列表与详情", Category: "workflow", Builtin: true},
-	{Code: "workflows:run", Name: "运行工作流", Description: "提交/取消工作流", Category: "workflow", Builtin: true},
-	{Code: "monitor:view", Name: "监控查看", Description: "查看实时监控与截图", Category: "monitor", Builtin: true},
-	{Code: "desktop:view", Name: "桌面监看", Description: "以只读方式监看 agent 桌面（远程桌面像素面）", Category: "agent", Builtin: true},
-	{Code: "desktop:control", Name: "桌面接管", Description: "接管 agent 桌面键鼠（含监看能力）", Category: "agent", Builtin: true},
-	{Code: "audit:view", Name: "审计查看", Description: "查看登录/操作审计日志", Category: "admin", Builtin: true},
-	{Code: "settings:view", Name: "查看设置", Description: "读取系统设置", Category: "settings", Builtin: true},
-	{Code: "settings:edit", Name: "编辑设置", Description: "更新系统设置", Category: "settings", Builtin: true},
-	{Code: "debugger:use", Name: "调试器", Description: "使用 Lua 调试器", Category: "debugger", Builtin: true},
+	{Code: "users:manage", Name: "User management", Description: "Create/edit/delete users and reset passwords", Category: "admin", Builtin: true},
+	{Code: "roles:manage", Name: "Role management", Description: "Create/edit roles and assign permissions", Category: "admin", Builtin: true},
+	{Code: "agents:view", Name: "View agents", Description: "View the agent list and status", Category: "agent", Builtin: true},
+	{Code: "agents:manage", Name: "Manage agents", Description: "Control operations such as stopping an agent", Category: "agent", Builtin: true},
+	{Code: "agenttokens:manage", Name: "Manage registration tokens", Description: "Issue/revoke agent registration tokens (A3-P2, admin only by default)", Category: "admin", Builtin: true},
+	{Code: "scripts:view", Name: "View scripts", Description: "View the script list and contents", Category: "script", Builtin: true},
+	{Code: "scripts:edit", Name: "Edit scripts", Description: "Create/save/delete scripts", Category: "script", Builtin: true},
+	{Code: "scripts:run", Name: "Run scripts", Description: "Start/stop scripts", Category: "script", Builtin: true},
+	{Code: "assets:manage", Name: "Manage assets", Description: "Upload/delete assets such as template images and deliver them to agents (not granted to builtin roles by default, admin only)", Category: "script", Builtin: true},
+	{Code: "workflows:view", Name: "View workflows", Description: "View the workflow list and details", Category: "workflow", Builtin: true},
+	{Code: "workflows:run", Name: "Run workflows", Description: "Submit/cancel workflows", Category: "workflow", Builtin: true},
+	{Code: "monitor:view", Name: "View monitoring", Description: "View live monitoring and screenshots", Category: "monitor", Builtin: true},
+	{Code: "desktop:view", Name: "Desktop viewing", Description: "View an agent's desktop read-only (remote desktop pixel surface)", Category: "agent", Builtin: true},
+	{Code: "desktop:control", Name: "Desktop control", Description: "Take over an agent's desktop keyboard and mouse (includes viewing)", Category: "agent", Builtin: true},
+	{Code: "audit:view", Name: "View audit logs", Description: "View login/operation audit logs", Category: "admin", Builtin: true},
+	{Code: "settings:view", Name: "View settings", Description: "Read system settings", Category: "settings", Builtin: true},
+	{Code: "settings:edit", Name: "Edit settings", Description: "Update system settings", Category: "settings", Builtin: true},
+	{Code: "debugger:use", Name: "Debugger", Description: "Use the Lua debugger", Category: "debugger", Builtin: true},
 }
 
-// builtinRoles 内置角色及其权限码
+// builtinRoles is the set of builtin roles and their permission codes
 var builtinRoles = []struct {
 	Role  models.Role
 	Codes []string
 }{
 	{
-		Role:  models.Role{Code: AdminRole, Name: "管理员", Description: "超级用户，拥有全部权限", Builtin: true},
+		Role:  models.Role{Code: AdminRole, Name: "Administrator", Description: "Superuser with all permissions", Builtin: true},
 		Codes: allPermissionCodes(),
 	},
 	{
-		Role:  models.Role{Code: "operator", Name: "操作员", Description: "可运行脚本/工作流并监控", Builtin: true},
+		Role:  models.Role{Code: "operator", Name: "Operator", Description: "Can run scripts/workflows and view monitoring", Builtin: true},
 		Codes: []string{"agents:view", "agents:manage", "scripts:view", "scripts:edit", "scripts:run", "workflows:view", "workflows:run", "monitor:view", "desktop:view", "desktop:control", "audit:view", "settings:view"},
 	},
 	{
-		Role:  models.Role{Code: "viewer", Name: "只读用户", Description: "仅查看权限", Builtin: true},
+		Role:  models.Role{Code: "viewer", Name: "Read-only user", Description: "View-only permissions", Builtin: true},
 		Codes: []string{"agents:view", "scripts:view", "workflows:view", "monitor:view", "desktop:view", "audit:view", "settings:view"},
 	},
 }
@@ -71,13 +72,14 @@ func allPermissionCodes() []string {
 	return codes
 }
 
-// Seed 内置权限与角色。幂等：已存在则跳过；权限目录缺失时补齐。
+// Seed seeds builtin permissions and roles. It is idempotent: existing entries are skipped;
+// missing entries in the permission catalog are filled in.
 func Seed(db *gorm.DB) error {
 	if db == nil {
 		return errors.New("rbac: nil db")
 	}
 
-	// 1. 权限目录（使用 Find 而非 First，避免 ErrRecordNotFound 日志噪音）
+	// 1. permission catalog (use Find rather than First to avoid ErrRecordNotFound log noise)
 	for _, p := range builtinPermissions {
 		var existing models.Permission
 		db.Where("code = ?", p.Code).Limit(1).Find(&existing)
@@ -94,7 +96,7 @@ func Seed(db *gorm.DB) error {
 		}
 	}
 
-	// 2. 角色 + 权限分配
+	// 2. roles + permission assignments
 	for _, br := range builtinRoles {
 		var role models.Role
 		db.Where("code = ?", br.Role.Code).Limit(1).Find(&role)
@@ -108,7 +110,7 @@ func Seed(db *gorm.DB) error {
 			db.Model(&role).Updates(map[string]any{"name": br.Role.Name, "description": br.Role.Description, "builtin": true})
 		}
 
-		// 内置角色每次启动同步权限（保证目录完整）
+		// sync permissions for builtin roles on every startup (keeps the catalog complete)
 		if role.Builtin {
 			var perms []models.Permission
 			if err := db.Where("code IN ?", br.Codes).Find(&perms).Error; err != nil {
@@ -123,12 +125,13 @@ func Seed(db *gorm.DB) error {
 	return nil
 }
 
-// IsAdmin 判断角色码是否为超级用户
+// IsAdmin reports whether a role code is the superuser
 func IsAdmin(roleCode string) bool {
 	return strings.EqualFold(strings.TrimSpace(roleCode), AdminRole)
 }
 
-// RolePermissionCodes 解析角色拥有的权限码。admin 直接返回通配；角色不存在返回空。
+// RolePermissionCodes resolves the permission codes held by a role. admin resolves directly to
+// the wildcard; an unknown role resolves to empty.
 func RolePermissionCodes(db *gorm.DB, roleCode string) ([]string, error) {
 	if IsAdmin(roleCode) {
 		return []string{Wildcard}, nil
@@ -144,7 +147,8 @@ func RolePermissionCodes(db *gorm.DB, roleCode string) ([]string, error) {
 	return role.PermissionCodes(), nil
 }
 
-// UserPermissionCodes 解析用户权限码（经其角色）。用户不存在或未激活返回空。
+// UserPermissionCodes resolves a user's permission codes (via their role). An unknown or
+// inactive user resolves to empty.
 func UserPermissionCodes(db *gorm.DB, userID uint) ([]string, error) {
 	var user models.User
 	result := db.Select("id, role, active").Where("id = ?", userID).Limit(1).Find(&user)
@@ -157,7 +161,8 @@ func UserPermissionCodes(db *gorm.DB, userID uint) ([]string, error) {
 	return RolePermissionCodes(db, user.Role)
 }
 
-// HasPermission 判断用户是否拥有指定权限。admin 放行；通配 "*" 放行。
+// HasPermission reports whether a user holds the given permission. admin and the "*"
+// wildcard are allowed through.
 func HasPermission(db *gorm.DB, userID uint, required string) (bool, error) {
 	codes, err := UserPermissionCodes(db, userID)
 	if err != nil {
@@ -172,7 +177,8 @@ func HasPermission(db *gorm.DB, userID uint, required string) (bool, error) {
 	return false, nil
 }
 
-// EnsureRoleExists 校验角色码在角色表中存在（用于创建/更新用户时校验 Role 字段）
+// EnsureRoleExists verifies that a role code exists in the roles table (used to validate the
+// Role field when creating/updating users)
 func EnsureRoleExists(db *gorm.DB, roleCode string) (bool, error) {
 	if IsAdmin(roleCode) {
 		return true, nil

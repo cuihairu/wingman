@@ -12,13 +12,15 @@ import (
 	"unsafe"
 )
 
-// Broadcaster 由 pkg/websocket 的 Hub 实现（依赖倒置：本包不导入 websocket 包）。
+// Broadcaster is implemented by the Hub in pkg/websocket (dependency inversion: this package
+// does not import the websocket package).
 type Broadcaster interface {
 	BroadcastAgentEvent(eventType string, data any)
 	BroadcastEvent(eventType string, data any)
 }
 
-// AgentRegistrar 由同包的 Registry 实现（listener 与 registry 的解耦点）。
+// AgentRegistrar is implemented by Registry in the same package (the decoupling point between
+// listener and registry).
 type AgentRegistrar interface {
 	Register(agentID, hostname, ip string, conn any)
 	Unregister(agentID string)
@@ -62,12 +64,14 @@ type FrameListener struct {
 	stopOnce  sync.Once
 	onScript  ScriptOutputHandler
 	teamMgr   *TeamManager
-	// agentTokens agent 注册 token 白名单；空 = 关闭注册鉴权（向后兼容）。
-	// 支持 多 token 并存以平滑轮换。见 docs/agent-token-auth-design.md §3。
+	// agentTokens is the agent register token whitelist; empty = register auth disabled
+	// (backward compatible). Multiple tokens may coexist for smooth rotation.
+	// See docs/agent-token-auth-design.md §3.
 	agentTokens []string
-	// tokenStore per-agent token DB 源（A3-P2，§6.2）；nil = 未启用。
-	// 与 env 白名单双源并存：任一命中即放行（演进只加不改），迁移期 env
-	// 兜底、清空 env 后即纯 DB 管理面模式。
+	// tokenStore is the per-agent token DB source (A3-P2, §6.2); nil = not enabled.
+	// It coexists with the env whitelist as dual sources: a hit on either passes (evolution
+	// only adds, never changes); during migration env is the fallback, and once env is
+	// cleared the pure DB management-plane mode takes over.
 	tokenStore *TokenStore
 }
 
@@ -84,13 +88,15 @@ type agentConn struct {
 	nextSeq uint32
 	pending map[uint32]*pendingResponse
 
-	// challengeStarted CAS 门：challenge 型注册的挑战在独立 goroutine 完成，
-	// 期间同连接再来的 register 一律拒绝（防并发双重注册）。
+	// challengeStarted is a CAS gate: the challenge for challenge-style registration runs in
+	// a separate goroutine; any further register arriving on the same connection during that
+	// window is rejected (guards against concurrent double registration).
 	challengeStarted atomic.Bool
 
-	// settled CAS 门：注册终态（成功入册 / 拒绝断连）谁先到谁生效——
-	// 异步挑战期间连接被并发路径断开时，挑战 goroutine 的后到结果作废，
-	// 不会向 Registry 登记一条已关闭的连接。
+	// settled is a CAS gate: whichever registration terminal state arrives first (successful
+	// entry / rejected disconnect) takes effect — if the connection is closed by a concurrent
+	// path during the async challenge, the challenge goroutine's later result is discarded and
+	// a closed connection is never registered with the Registry.
 	settled atomic.Bool
 }
 
@@ -103,13 +109,15 @@ func NewFrameListener(registry AgentRegistrar, broadcast Broadcaster) *FrameList
 		stopCh:    make(chan struct{}),
 		teamMgr:   NewTeamManager(),
 	}
-	// 装配收件箱实时下发：TeamManager 消息入队后经此回调推送给在线 agent
+	// Wire up real-time inbox delivery: after a TeamManager message is enqueued, this
+	// callback pushes it to the online agent
 	l.teamMgr.SetMessageNotifier(l.deliverInboxMessage)
 	return l
 }
 
 // SetAgentTokens sets the agent register token whitelist (empty disables auth).
-// 配合 SetTeamManager 风格：构造后注入，既有调用方与测试不受影响。
+// Follows the SetTeamManager style: injected after construction, so existing callers and
+// tests are unaffected.
 func (l *FrameListener) SetAgentTokens(tokens []string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -123,9 +131,10 @@ func (l *FrameListener) authEnabled() bool {
 	return len(l.agentTokens) > 0
 }
 
-// tokenValid 用 constant-time 比对校验 token（防时序侧信道逐字节猜测），
-// 任一白名单项命中即通过。仅应在 authEnabled() 为真（白名单非空）时调用——
-// 调用点 handleRegister 已守卫，此处不再处理空白名单。
+// tokenValid validates a token with constant-time comparison (defends against timing
+// side-channel byte-by-byte guessing); a hit on any whitelist entry passes. It should only be
+// called when authEnabled() is true (non-empty whitelist) — the call site handleRegister
+// already guards this, so an empty whitelist is not handled here.
 func (l *FrameListener) tokenValid(token string) bool {
 	l.mu.RLock()
 	tokens := l.agentTokens
@@ -142,7 +151,8 @@ func (l *FrameListener) tokenValid(token string) bool {
 }
 
 // SetTokenStore sets the per-agent token DB source (nil disables DB auth).
-// 与 SetTeamManager 同风格：构造后注入，既有调用方与测试不受影响。
+// Same style as SetTeamManager: injected after construction, so existing callers and tests
+// are unaffected.
 func (l *FrameListener) SetTokenStore(store *TokenStore) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -176,8 +186,9 @@ func (l *FrameListener) authRequired() bool {
 
 // SetTeamManager sets the team manager (for testing/customization).
 func (l *FrameListener) SetTeamManager(tm *TeamManager) {
-	// 先在锁外装配通知回调：deliverInboxMessage 在 TeamManager 锁内会获取 l.mu，
-	// 此处若持 l.mu 再取 TeamManager 锁会形成反序加锁（死锁风险）。
+	// Wire the notification callback outside the lock first: deliverInboxMessage acquires
+	// l.mu while inside the TeamManager lock; taking the TeamManager lock here while holding
+	// l.mu would create reverse-order locking (deadlock risk).
 	if tm != nil {
 		tm.SetMessageNotifier(l.deliverInboxMessage)
 	}
@@ -193,7 +204,8 @@ func (l *FrameListener) GetTeamManager() *TeamManager {
 	return l.teamMgr
 }
 
-// determineByteOrder 依宿主机字节序返回帧编解码使用的 ByteOrder（纯函数，便于测试）。
+// determineByteOrder returns the ByteOrder used for frame encoding/decoding based on the host
+// byte order (a pure function, easy to test).
 func determineByteOrder(hostLittle bool) binary.ByteOrder {
 	if hostLittle {
 		return binary.LittleEndian
@@ -201,7 +213,7 @@ func determineByteOrder(hostLittle bool) binary.ByteOrder {
 	return binary.BigEndian
 }
 
-// hostIsLittleEndian 探测宿主机是否为小端字节序。
+// hostIsLittleEndian detects whether the host is little-endian.
 func hostIsLittleEndian() bool {
 	var x uint16 = 0x0102
 	return *(*byte)(unsafe.Pointer(&x)) == 0x02
@@ -296,8 +308,9 @@ func (l *FrameListener) acceptLoop() {
 	}
 }
 
-// getConnByAgent 返回该 agentID 当前活跃的连接；agent 离线时返回 nil。
-// 锁序：l.mu → ac.mu（getAgentID）。仓库中不存在 ac.mu → l.mu 的路径，安全。
+// getConnByAgent returns the currently active connection for the agentID; returns nil when
+// the agent is offline. Lock order: l.mu → ac.mu (getAgentID). No ac.mu → l.mu path exists
+// in the repo, so this is safe.
 func (l *FrameListener) getConnByAgent(agentID string) *agentConn {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
@@ -309,7 +322,8 @@ func (l *FrameListener) getConnByAgent(agentID string) *agentConn {
 	return nil
 }
 
-// hasOtherConnForAgent 判断除 excludeConnID 外是否还有活跃连接以该 agentID 注册。
+// hasOtherConnForAgent reports whether any active connection other than excludeConnID is
+// registered with the agentID.
 func (l *FrameListener) hasOtherConnForAgent(agentID, excludeConnID string) bool {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
@@ -321,17 +335,18 @@ func (l *FrameListener) hasOtherConnForAgent(agentID, excludeConnID string) bool
 	return false
 }
 
-// deliverInboxMessage 把新入队的收件箱消息实时推送给在线 agent（TeamManager 通知回调）。
-// agent 离线时不推送，消息保留在内存缓冲中；断连时由 readLoop 清理缓冲。
-// 契约与 runtime inbox 模块一致（lib/wingman/src/script/modules/inbox_module.cpp
-// handleMessage/handleInboxMessage）：notify type = "inbox.message"，
-// 字段 msgId / messageType / payload / timestamp。
-// 注意：调用方持有 TeamManager 锁，此处只允许获取 l.mu / ac.mu，
-// 不得重入 TeamManager 的加锁方法。
+// deliverInboxMessage pushes newly enqueued inbox messages to online agents in real time
+// (the TeamManager notification callback). When the agent is offline nothing is pushed and
+// the message stays in the in-memory buffer; readLoop cleans up the buffer on disconnect.
+// The contract matches the runtime inbox module (lib/wingman/src/script/modules/inbox_module.cpp
+// handleMessage/handleInboxMessage): notify type = "inbox.message",
+// fields msgId / messageType / payload / timestamp.
+// Note: the caller holds the TeamManager lock, so only l.mu / ac.mu may be acquired here;
+// never re-enter the TeamManager's locking methods.
 func (l *FrameListener) deliverInboxMessage(agentID string, msg *InboxMessage) {
 	ac := l.getConnByAgent(agentID)
 	if ac == nil {
-		return // agent 离线：保持内存缓冲
+		return // agent offline: keep the in-memory buffer
 	}
 	ac.sendNotify("inbox.message", map[string]any{
 		"msgId":       msg.MsgID,

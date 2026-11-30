@@ -1,13 +1,13 @@
 // @title           Wingman Orchestrator API
 // @version         1.0
-// @description     Wingman 远程中控编排器 HTTP API（auth / RBAC / agent / script / workflow / messages / settings）。
-// @description     架构约束：Dashboard 与远程客户端只连接本 server，不直连 runtime。
+// @description     Wingman remote control orchestrator HTTP API (auth / RBAC / agent / script / workflow / messages / settings).
+// @description     Architecture constraint: Dashboard and remote clients connect only to this server, never directly to runtime.
 // @host            localhost:9527
 // @BasePath        /api
 // @securityDefinitions.apikey BearerAuth
 // @in header
 // @name Authorization
-// @description "Bearer <JWT>"（由 POST /api/v1/auth/login 获取）
+// @description "Bearer <JWT>" (obtained via POST /api/v1/auth/login)
 package main
 
 import (
@@ -42,15 +42,15 @@ func main() {
 	}
 }
 
-// seedRBAC 内置 RBAC 角色/权限种子（包级变量以便测试注入失败场景）。
+// seedRBAC seeds built-in RBAC roles/permissions (package-level variable so tests can inject failure scenarios).
 var seedRBAC = rbac.Seed
 
-// processStartedAt 进程启动时间（uptime 指标基准）。
+// processStartedAt process start time (baseline for the uptime metric).
 var processStartedAt = time.Now()
 
-// run 装配并启动整个编排器。从 main 中提取以便测试覆盖：
-// 配置/数据库/迁移失败与端口占用均以 error 返回而非直接退出进程。
-// gin 中间件与全部路由注册收口在 handlers.RegisterRoutes。
+// run assembles and starts the whole orchestrator. Extracted from main so tests can cover:
+// configuration/database/migration failures and port conflicts return errors instead of exiting the process.
+// Gin middleware and all route registration are centralized in handlers.RegisterRoutes.
 func run() error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -61,7 +61,7 @@ func run() error {
 		return fmt.Errorf("failed to create data directory: %w", err)
 	}
 
-	// 自动更新制品根目录（admin 发布落盘点，ROADMAP M8.1）
+	// Auto-update artifacts root directory (where admin publishes releases, ROADMAP M8.1)
 	if err := os.MkdirAll(cfg.UpdatesDir, 0755); err != nil {
 		return fmt.Errorf("failed to create updates directory: %w", err)
 	}
@@ -78,7 +78,7 @@ func run() error {
 	authHandler := handlers.NewAuthHandler(db)
 	authHandler.InitAdmin()
 
-	// 内置 RBAC 角色/权限种子
+	// Seed built-in RBAC roles/permissions
 	if err := seedRBAC(db); err != nil {
 		log.Printf("Failed to seed RBAC: %v", err)
 	}
@@ -86,21 +86,22 @@ func run() error {
 	wsHub := websocket.NewHub()
 	go wsHub.Run()
 
-	// Agent 注册表
+	// Agent registry
 	registry := agent.NewRegistry(wsHub)
 	registry.SetTagStore(agentstore.NewAgentTagStore(db))
 	registry.SetCapabilityStore(agentstore.NewAgentCapabilityStore(db))
 	go registry.StartHeartbeatCheck()
 
-	// TCP Frame Listener（接受 runtime outbound 连接）
+	// TCP Frame Listener (accepts runtime outbound connections)
 	// Note: cfg.AgentAddr is the listening address for runtime connections,
 	// not a target address for dialing (deprecated old approach).
 	frameListener := agent.NewFrameListener(registry, wsHub)
-	// agent 注册 token 鉴权（WINGMAN_AGENT_TOKENS，空=关闭；
-	// docs/agent-token-auth-design.md §3）
+	// agent registration token auth (WINGMAN_AGENT_TOKENS; empty = disabled;
+	// docs/agent-token-auth-design.md §3)
 	frameListener.SetAgentTokens(cfg.AgentTokens)
-	// per-agent token DB 源（A3-P2 安全演进；docs/agent-token-auth-design.md §6.2）——
-	// 与 env 白名单双源并存：任一命中即放行，清空 env 后即纯 DB 管理面模式
+	// per-agent token DB source (A3-P2 security evolution; docs/agent-token-auth-design.md §6.2) —
+	// coexists with the env allowlist as two sources: a match in either grants access;
+	// clearing env leaves pure DB-based management mode
 	frameListener.SetTokenStore(agent.NewTokenStore(db))
 	agentListenAddr := cfg.AgentAddr
 	go func() {
@@ -109,7 +110,7 @@ func run() error {
 		}
 	}()
 
-	// 脚本输出持久化回调
+	// Script output persistence callback
 	frameListener.SetScriptOutputHandler(func(agentID string, data map[string]any) {
 		scriptID, _ := data["scriptId"].(string)
 		message, _ := data["message"].(string)
@@ -124,32 +125,35 @@ func run() error {
 		})
 	})
 
-	// 工作流引擎
+	// Workflow engine
 	wfEngine := workflow.NewEngine(db, registry, wsHub, cfg.ScriptsDir)
 
-	// 像素面票据管理器 + Guacamole 网关（远程桌面经 guacd 翻译；
-	// docs/remote-gateway-guacamole-design.md §4/DG-6）。会话录像检索
-	// 经共享卷目录读取（设计 §16），录制双路径未配置时 handler 侧 501
+	// Pixel-surface ticket manager + Guacamole gateway (remote desktop translated via guacd;
+	// docs/remote-gateway-guacamole-design.md §4/DG-6). Session recording lookup reads
+	// from the shared volume directory (design §16); if either recording path is unconfigured,
+	// the handler returns 501.
 	desktopTickets := remoteticket.NewManager()
 	defer desktopTickets.Stop()
 	guacamoleHandler := handlers.NewGuacamoleHandler(db, registry, desktopTickets,
 		cfg.GuacdAddr, cfg.GuacdDrivePath, cfg.GuacdRecordingPath, cfg.RecordingDir)
 	recordingsHandler := handlers.NewRecordingsHandler(db, cfg.RecordingDir)
-	// 会话审计报表（设计 §11 P1）：与网关同库，网关在会话结束时落终态行
+	// Session audit reports (design §11 P1): same DB as the gateway, which writes the terminal row when a session ends
 	remoteSessionsHandler := handlers.NewRemoteSessionHandler(db)
-	// 文件操作审计上报（设计 §15.1）：与网关同库；票据→会话反解走网关快照
+	// File-operation audit reporting (design §15.1): same DB as the gateway; ticket-to-session resolution uses the gateway snapshot
 	fileOpsHandler := handlers.NewRemoteFileOpsHandler(db, guacamoleHandler)
-	// 密钥保险箱 provider 装配（WINGMAN_VAULT_PROVIDER，默认 local）：配置
-	// 选实现，业务面只依赖 vault.Active()——换实现不改业务代码。未知名/
-	// 构造失败启动即炸，不静默降级。
+	// Vault provider setup (WINGMAN_VAULT_PROVIDER, default local): configuration
+	// selects the implementation; business code only depends on vault.Active(), so
+	// switching implementations needs no business-code changes. Unknown names or
+	// construction failures abort startup — no silent fallback.
 	if err := vault.Activate(cfg.VaultProvider, vault.Options{DB: db, Config: cfg.VaultProviderConfig}); err != nil {
 		return fmt.Errorf("init vault provider: %w", err)
 	}
-	// 密钥保险箱（远程凭据加密存储 + 连接快捷调用）：主口令派生 KEK 包裹
-	// per-user DEK，解锁期驻留内存（models/vault.go 头注释）
+	// Vault (encrypted storage of remote credentials + quick connect): the master
+	// password derives a KEK that wraps a per-user DEK, held in memory while unlocked
+	// (see header comment in models/vault.go)
 	vaultHandler := handlers.NewVaultHandler(db)
 
-	// gin engine 与全部路由（中间件/静态资源/API）由 handlers 包统一装配
+	// The Gin engine and all routes (middleware/static assets/API) are assembled centrally by the handlers package
 	r := gin.New()
 	handlers.RegisterRoutes(r, handlers.RouterDeps{
 		DB:             db,
@@ -175,7 +179,7 @@ func run() error {
 
 	srv := &http.Server{Addr: addr, Handler: r}
 
-	// 信号驱动优雅关闭：SIGTERM/SIGINT 触发 drain，而非进程立即退出。
+	// Signal-driven graceful shutdown: SIGTERM/SIGINT triggers a drain rather than an immediate process exit.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -191,12 +195,13 @@ func run() error {
 	return waitHTTPServer(ctx, srv, errCh, frameListener, registry, db)
 }
 
-// waitHTTPServer 阻塞等待 HTTP server 结束（启动失败）或收到退出信号，
-// 执行相应关闭流程并返回 run() 的最终错误（提取为独立函数以便测试覆盖各分支）。
+// waitHTTPServer blocks until the HTTP server ends (startup failure) or an exit signal arrives,
+// performs the corresponding shutdown flow, and returns run()'s final error (extracted as a
+// separate function so tests can cover each branch).
 func waitHTTPServer(ctx context.Context, srv *http.Server, errCh <-chan error, frameListener *agent.FrameListener, registry *agent.Registry, db *gorm.DB) error {
 	select {
 	case err := <-errCh:
-		// HTTP 启动失败（如端口占用）：清理已启动的后台组件后返回错误。
+		// HTTP startup failure (e.g. port in use): clean up already-started background components, then return the error.
 		shutdownComponents(frameListener, registry, db)
 		if err != nil {
 			return fmt.Errorf("failed to start server: %w", err)
@@ -204,7 +209,7 @@ func waitHTTPServer(ctx context.Context, srv *http.Server, errCh <-chan error, f
 		return nil
 
 	case <-ctx.Done():
-		// SIGTERM/SIGINT：先优雅排空在途 HTTP 请求（带超时），再停组件。
+		// SIGTERM/SIGINT: first gracefully drain in-flight HTTP requests (with a timeout), then stop components.
 		log.Printf("Shutdown signal received, draining HTTP connections...")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -217,8 +222,8 @@ func waitHTTPServer(ctx context.Context, srv *http.Server, errCh <-chan error, f
 	}
 }
 
-// shutdownComponents 按依赖逆序停止后台组件并释放数据库连接。
-// 各组件的 Stop 均由 sync.Once 保护，重复调用安全。
+// shutdownComponents stops background components in reverse dependency order and releases the DB connection.
+// Each component's Stop is guarded by sync.Once, so repeated calls are safe.
 func shutdownComponents(frameListener *agent.FrameListener, registry *agent.Registry, db *gorm.DB) {
 	frameListener.Stop()
 	registry.Stop()
