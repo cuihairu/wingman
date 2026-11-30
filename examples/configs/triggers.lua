@@ -1,53 +1,55 @@
--- Wingman 触发器配置示例（可运行脚本）
--- 用 wingman.smarttrigger 编程式构建触发器：create -> addCondition/addAction
--- -> setCheckInterval -> start。
+-- Wingman trigger configuration example (runnable script)
+-- Build triggers programmatically with wingman.smarttrigger: create -> addCondition/addAction
+-- -> setCheckInterval -> start.
 --
--- 与「配置文件」的差别（旧版本此文件写成全局 triggers 表，运行时无加载器消费）：
--- 触发器没有独立的配置文件格式，条件与动作必须经 addCondition/addAction 传入；
--- 没有「冷却」字段（冷却 = WAIT 动作 + setCheckInterval 检查间隔）；
--- 没有「启用」字段（禁用 = 已 create 但未 start）。
+-- Difference from a "config file" (in older versions this file was a global triggers
+-- table with no runtime loader consuming it):
+-- Triggers have no standalone config file format; conditions and actions must be
+-- passed via addCondition/addAction;
+-- There is no "cooldown" field (cooldown = WAIT action + setCheckInterval check interval);
+-- There is no "enabled" field (disabled = created but not started).
 
 local wingman = require("wingman")
 
--- 1. 技能冷却检测：技能图标变绿 (0x00FF00) -> 按 1 键，随后等 500ms 冷却
-if not wingman.smarttrigger.create("技能冷却检测") then
-    error("创建触发器失败: 技能冷却检测")
+-- 1. Skill cooldown detection: skill icon turns green (0x00FF00) -> press key 1, then wait 500ms for cooldown
+if not wingman.smarttrigger.create("SkillCooldownCheck") then
+    error("Failed to create trigger: SkillCooldownCheck")
 end
-wingman.smarttrigger.addCondition("技能冷却检测", {
+wingman.smarttrigger.addCondition("SkillCooldownCheck", {
     type = "COLOR_FOUND",
     color = 0x00FF00,
     tolerance = 10,
     region = { x = 100, y = 100, width = 50, height = 50 }
 })
-wingman.smarttrigger.addAction("技能冷却检测", { type = "KEY_PRESS", key = 49 })
-wingman.smarttrigger.addAction("技能冷却检测", { type = "WAIT", waitMs = 500 })
-wingman.smarttrigger.setCheckInterval("技能冷却检测", 500)
+wingman.smarttrigger.addAction("SkillCooldownCheck", { type = "KEY_PRESS", key = 49 })
+wingman.smarttrigger.addAction("SkillCooldownCheck", { type = "WAIT", waitMs = 500 })
+wingman.smarttrigger.setCheckInterval("SkillCooldownCheck", 500)
 
--- 2. 血量监控：血量条区域变红 (0xFF0000) -> 按 2 键喝药
-wingman.smarttrigger.create("血量监控")
-wingman.smarttrigger.addCondition("血量监控", {
+-- 2. Health monitoring: health bar region turns red (0xFF0000) -> press key 2 to drink a potion
+wingman.smarttrigger.create("HealthMonitor")
+wingman.smarttrigger.addCondition("HealthMonitor", {
     type = "COLOR_FOUND",
     color = 0xFF0000,
     tolerance = 15,
     region = { x = 50, y = 50, width = 20, height = 20 }
 })
-wingman.smarttrigger.addAction("血量监控", { type = "KEY_PRESS", key = 50 })
-wingman.smarttrigger.setCheckInterval("血量监控", 2000)
+wingman.smarttrigger.addAction("HealthMonitor", { type = "KEY_PRESS", key = 50 })
+wingman.smarttrigger.setCheckInterval("HealthMonitor", 2000)
 
--- 3. 蓝量监控：仅构建不启动（等价于旧版的「默认禁用」）
-wingman.smarttrigger.create("蓝量监控")
-wingman.smarttrigger.addCondition("蓝量监控", {
+-- 3. Mana monitoring: build only, do not start (equivalent to the old "disabled by default")
+wingman.smarttrigger.create("ManaMonitor")
+wingman.smarttrigger.addCondition("ManaMonitor", {
     type = "COLOR_FOUND",
     color = 0x0000FF,
     tolerance = 15,
     region = { x = 50, y = 80, width = 20, height = 20 }
 })
-wingman.smarttrigger.addAction("蓝量监控", { type = "KEY_PRESS", key = 51 })
-wingman.smarttrigger.setCheckInterval("蓝量监控", 5000)
+wingman.smarttrigger.addAction("ManaMonitor", { type = "KEY_PRESS", key = 51 })
+wingman.smarttrigger.setCheckInterval("ManaMonitor", 5000)
 
--- 启动已配置完成的触发器；start 透传真实结果（无条件/动作时返回 false）
-for _, name in ipairs({ "技能冷却检测", "血量监控" }) do
-    print(("启动 %s: %s（运行中: %s）")
+-- Start the configured triggers; start passes through the real result (returns false when there are no conditions/actions)
+for _, name in ipairs({ "SkillCooldownCheck", "HealthMonitor" }) do
+    print(("Starting %s: %s (running: %s)")
         :format(name, tostring(wingman.smarttrigger.start(name)),
                 tostring(wingman.smarttrigger.isRunning(name))))
 end

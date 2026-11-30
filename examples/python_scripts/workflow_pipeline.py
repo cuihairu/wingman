@@ -1,31 +1,39 @@
-# Wingman 工作流编排示例
-# orchestration.submit_workflow：任务依赖（dependsOn）、分支条件（when）、
-# 并发额度（maxParallel）与产出聚合（上游 result 经 get_workflow 读取）。
+# Wingman workflow orchestration example
+# orchestration.submit_workflow: task dependencies (dependsOn), branch
+# conditions (when), concurrency limits (maxParallel), and output aggregation
+# (the upstream result is read via get_workflow).
 #
-# 注意：run/when 必须是线程安全可调用体——Python 函数即可；Lua 函数体会
-# 被提交即拒（发 orchestration.error 事件），所以工作流编排示例只给 Python。
-# 拒绝路径（坏定义/依赖环/非法 maxParallel）返回 None，事件面可见原因。
+# Note: run/when must be thread-safe callable bodies — a plain Python function
+# works; a Lua function body is rejected at submission (an orchestration.error
+# event is emitted), which is why the workflow orchestration example ships
+# Python only.
+# Rejection paths (bad definition / dependency cycle / illegal maxParallel)
+# return None, with the reason visible on the event bus.
 #
-# 沙箱提示：脚本默认沙箱运行，import 仅放行 wingman——轮询等待用
-# wingman.util.sleep(毫秒)，不要 import time。
+# Sandbox note: scripts run sandboxed by default and imports only allow
+# wingman — poll waits with wingman.util.sleep(milliseconds); do not import
+# time.
 
 import wingman
 
-print("=== 工作流编排示例 ===")
+print("=== Workflow Orchestration Example ===")
 
-# ========== 定义任务 ==========
+# ========== Define tasks ==========
 
-# 上游产出任意 ScriptValue（Int/String/Object...），原样落进快照 result 字段
+# An upstream task may return any ScriptValue (Int/String/Object...), stored
+# as-is into the snapshot's result field
 def fetch():
     return {"items": [1, 2, 3], "source": "demo"}
 
-# 下游在 run 内经 get_workflow 读上游 result，实现数据流组合
+# Downstream tasks read the upstream result via get_workflow inside run to
+# compose data flow
 def process():
     snap = wingman.orchestration.get_workflow(wf_id)
     upstream = next(t for t in snap["tasks"] if t["id"] == "fetch")
     return sum(upstream["result"]["items"])
 
-# when 守卫：前置满足后的调度点求值一次；False 走条件链 skipped（不算失败）
+# when guard: evaluated once at the scheduling point after dependencies are
+# satisfied; False follows the conditional chain into skipped (not a failure)
 def should_report():
     return True
 
@@ -33,29 +41,30 @@ def report():
     snap = wingman.orchestration.get_workflow(wf_id)
     for t in snap["tasks"]:
         if t["id"] == "process":
-            print(f"上报处理结果: {t['result']}")
+            print(f"reporting process result: {t['result']}")
     return "reported"
 
 wf_id = wingman.orchestration.submit_workflow({
     "name": "demo-pipeline",
-    "maxParallel": 1,  # 默认 1 串行；>1 时依赖边仍优先于并发额度
+    "maxParallel": 1,  # default 1 (serial); when >1 dependency edges still take precedence over the concurrency limit
     "tasks": [
         {"id": "fetch", "run": fetch, "timeoutMs": 5000},
         {"id": "process", "run": process, "dependsOn": ["fetch"]},
         {"id": "report", "run": report, "dependsOn": ["process"], "when": should_report},
-        # 分支示例：条件不成立的任务沿依赖图连锁 skipped，工作流仍 succeeded
+        # Branching example: tasks whose condition fails are skipped along
+        # the dependency chain, and the workflow still ends as succeeded
         {"id": "report_zh", "run": report, "dependsOn": ["process"],
          "when": lambda: False},
     ],
 })
 
 if wf_id is None:
-    print("工作流被拒绝（查 orchestration.error 事件）")
+    print("workflow rejected (check orchestration.error events)")
     raise SystemExit(1)
 
 print("workflowId =", wf_id)
 
-# ========== 轮询到终局 ==========
+# ========== Poll until settled ==========
 
 while True:
     snap = wingman.orchestration.get_workflow(wf_id)
@@ -63,19 +72,19 @@ while True:
         break
     wingman.util.sleep(100)
 
-print("--- 快照 ---")
+print("--- Snapshot ---")
 print("status =", snap["status"])
 for t in snap["tasks"]:
     extra = f" result={t['result']}" if "result" in t else ""
     extra += f" error={t['error']}" if "error" in t else ""
     print(f"  {t['id']}: {t['status']}{extra}")
 
-# ========== 拒绝路径示例 ==========
+# ========== Rejection path example ==========
 
-# 未知前置引用：提交即拒
+# Unknown upstream reference: rejected at submission
 bad = wingman.orchestration.submit_workflow({
     "tasks": [{"id": "a", "run": fetch, "dependsOn": ["ghost"]}],
 })
-print("坏定义提交返回:", bad)  # None
+print("bad definition submission returned:", bad)  # None
 
-print("=== 完成 ===")
+print("=== Done ===")

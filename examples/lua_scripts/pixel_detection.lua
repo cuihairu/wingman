@@ -1,19 +1,19 @@
--- 像素颜色检测示例
--- 演示如何查找屏幕上的特定颜色
+-- Pixel color detection example
+-- Demonstrates how to find a specific color on screen
 
 local wingman = require("wingman")
 
-print("=== 像素颜色检测示例 ===")
+print("=== Pixel Color Detection Example ===")
 
--- 定义要查找的颜色 (红色 0xFF0000)
+-- Define the color to look for (red 0xFF0000)
 local targetColor = 0xFF0000
-local tolerance = 10  -- 容差值
+local tolerance = 10  -- tolerance value
 
--- 获取屏幕尺寸
+-- Get the screen size
 local screenW = wingman.screen.getScreenWidth()
 local screenH = wingman.screen.getScreenHeight()
 
--- 定义搜索区域 (全屏)
+-- Define the search region (full screen)
 local region = {
     x = 0,
     y = 0,
@@ -21,22 +21,22 @@ local region = {
     height = screenH
 }
 
-print("正在查找颜色: 0x" .. string.format("%X", targetColor))
-print("搜索区域: " .. region.x .. "," .. region.y .. "," .. region.width .. "," .. region.height)
+print("Looking for color: 0x" .. string.format("%X", targetColor))
+print("Search region: " .. region.x .. "," .. region.y .. "," .. region.width .. "," .. region.height)
 
--- 查找单个颜色点（返回数组：result[1]=点表或nil，result[2]=是否找到）
+-- Find a single color point (returns array: result[1]=point table or nil, result[2]=whether found)
 local result = wingman.screen.findColor(targetColor, region, tolerance)
 
 if result[2] then
     local pt = result[1]
-    print(string.format("找到颜色在位置: (%d, %d)", pt.x, pt.y))
+    print(string.format("Color found at position: (%d, %d)", pt.x, pt.y))
 
-    -- 在该位置点击
+    -- Click at that position
     wingman.input.click(pt.x, pt.y)
-    print("已点击该位置")
+    print("Clicked that position")
 else
-    print("未找到指定颜色")
+    print("Specified color not found")
 end
 
 wingman.util.sleep(500)
-print("脚本执行完成!")
+print("Script finished!")

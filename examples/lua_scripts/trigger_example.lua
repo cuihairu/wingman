@@ -1,86 +1,86 @@
--- Wingman 触发器示例
--- 演示 wingman.smarttrigger 的创建、条件/动作配置、启停与状态查询
+-- Wingman trigger example
+-- Demonstrates wingman.smarttrigger creation, condition/action configuration, start/stop, and state queries
 
 local wingman = require("wingman")
 
-print("=== 触发器示例 ===")
+print("=== Trigger Example ===")
 
--- 1. 创建触发器
-local names = { "血量低自动喝药", "检测敌人并攻击", "提示文本出现自动确认" }
+-- 1. Create triggers
+local names = { "AutoPotionOnLowHP", "DetectEnemyAndAttack", "ConfirmOnPromptText" }
 for _, name in ipairs(names) do
     if wingman.smarttrigger.create(name) then
-        print("已创建触发器: " .. name)
+        print("Trigger created: " .. name)
     end
 end
 
--- 2. 配置条件与动作
+-- 2. Configure conditions and actions
 
--- 血量低自动喝药：血条区域出现红色 → 按 1 键 + 等待 2 秒（技能 CD）
-wingman.smarttrigger.addCondition("血量低自动喝药", {
+-- AutoPotionOnLowHP: red appears in the health bar region -> press key 1 + wait 2 seconds (skill CD)
+wingman.smarttrigger.addCondition("AutoPotionOnLowHP", {
     type = "COLOR_FOUND",
-    color = 0xFF0000,        -- 红色
+    color = 0xFF0000,        -- red
     tolerance = 10,
-    region = { x = 100, y = 100, width = 50, height = 50 }  -- 血条区域
+    region = { x = 100, y = 100, width = 50, height = 50 }  -- health bar region
 })
-wingman.smarttrigger.addAction("血量低自动喝药", { type = "KEY_PRESS", key = 49 })  -- 按 1 键
-wingman.smarttrigger.addAction("血量低自动喝药", { type = "WAIT", waitMs = 2000 })
-wingman.smarttrigger.setCheckInterval("血量低自动喝药", 500)
+wingman.smarttrigger.addAction("AutoPotionOnLowHP", { type = "KEY_PRESS", key = 49 })  -- press key 1
+wingman.smarttrigger.addAction("AutoPotionOnLowHP", { type = "WAIT", waitMs = 2000 })
+wingman.smarttrigger.setCheckInterval("AutoPotionOnLowHP", 500)
 
--- 检测敌人并攻击：全屏出现敌人图标 → 点击 + 依次按技能键
-wingman.smarttrigger.addCondition("检测敌人并攻击", {
+-- DetectEnemyAndAttack: enemy icon appears anywhere on screen -> click + press skill keys in sequence
+wingman.smarttrigger.addCondition("DetectEnemyAndAttack", {
     type = "IMAGE_FOUND",
-    template = "enemy.png",  -- 敌人图标
-    threshold = 0.85,        -- 85% 相似度
+    template = "enemy.png",  -- enemy icon
+    threshold = 0.85,        -- 85% similarity
     region = { x = 0, y = 0, width = 1920, height = 1080 }
 })
-wingman.smarttrigger.addAction("检测敌人并攻击", { type = "CLICK", x = 0, y = 0 })
-wingman.smarttrigger.addAction("检测敌人并攻击", { type = "WAIT", waitMs = 500 })
-wingman.smarttrigger.addAction("检测敌人并攻击", { type = "KEY_PRESS", key = 49 })  -- 技能 1
-wingman.smarttrigger.addAction("检测敌人并攻击", { type = "KEY_PRESS", key = 50 })  -- 技能 2
-wingman.smarttrigger.addAction("检测敌人并攻击", { type = "KEY_PRESS", key = 51 })  -- 技能 3
-wingman.smarttrigger.setCheckInterval("检测敌人并攻击", 1000)
+wingman.smarttrigger.addAction("DetectEnemyAndAttack", { type = "CLICK", x = 0, y = 0 })
+wingman.smarttrigger.addAction("DetectEnemyAndAttack", { type = "WAIT", waitMs = 500 })
+wingman.smarttrigger.addAction("DetectEnemyAndAttack", { type = "KEY_PRESS", key = 49 })  -- skill 1
+wingman.smarttrigger.addAction("DetectEnemyAndAttack", { type = "KEY_PRESS", key = 50 })  -- skill 2
+wingman.smarttrigger.addAction("DetectEnemyAndAttack", { type = "KEY_PRESS", key = 51 })  -- skill 3
+wingman.smarttrigger.setCheckInterval("DetectEnemyAndAttack", 1000)
 
--- 提示文本出现自动确认：OCR 命中"确认" → 日志提示
-wingman.smarttrigger.addCondition("提示文本出现自动确认", {
+-- ConfirmOnPromptText: OCR matches "Confirm" -> log a message
+wingman.smarttrigger.addCondition("ConfirmOnPromptText", {
     type = "OCR_CONTAINS",
-    text = "确认",
+    text = "Confirm",
     region = { x = 0, y = 0, width = 800, height = 200 }
 })
-wingman.smarttrigger.addAction("提示文本出现自动确认", { type = "LOG", message = "检测到确认提示！" })
-wingman.smarttrigger.setCheckInterval("提示文本出现自动确认", 1000)
+wingman.smarttrigger.addAction("ConfirmOnPromptText", { type = "LOG", message = "Confirmation prompt detected!" })
+wingman.smarttrigger.setCheckInterval("ConfirmOnPromptText", 1000)
 
-print("\n配置了 " .. #names .. " 个触发器:")
+print("\nConfigured " .. #names .. " triggers:")
 for i, name in ipairs(names) do
     print(string.format("  %d. %s", i, name))
 end
 
--- 3. 启动触发器
-print("\n启动触发器...")
+-- 3. Start the triggers
+print("\nStarting triggers...")
 for _, name in ipairs(names) do
     if wingman.smarttrigger.start(name) then
-        print("已启动: " .. name)
+        print("Started: " .. name)
     else
-        print("启动失败: " .. name)
+        print("Failed to start: " .. name)
     end
 end
 
--- 4. 查询运行状态
-print("\n运行状态:")
+-- 4. Query running state
+print("\nRunning state:")
 for _, name in ipairs(names) do
-    print(string.format("  %s 运行中: %s, 条件数: %d",
+    print(string.format("  %s running: %s, condition count: %d",
         name,
         tostring(wingman.smarttrigger.isRunning(name)),
         wingman.smarttrigger.getTriggerCount(name)))
 end
 
--- 5. 演示窗口期（触发器在后台按检查间隔轮询条件）
-print("\n触发器运行中（5 秒演示窗口）...")
+-- 5. Demo window (the trigger polls conditions in the background at the check interval)
+print("\nTriggers running (5 second demo window)...")
 wingman.util.sleep(5000)
 
--- 6. 停止并移除触发器
+-- 6. Stop and remove the triggers
 for _, name in ipairs(names) do
     wingman.smarttrigger.stop(name)
     wingman.smarttrigger.remove(name)
 end
 
-print("\n=== 触发器示例完成 ===")
+print("\n=== Trigger Example Finished ===")

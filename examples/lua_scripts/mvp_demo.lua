@@ -1,91 +1,91 @@
--- Wingman MVP 示例脚本
--- 演示基本的屏幕捕获和输入模拟功能
+-- Wingman MVP example script
+-- Demonstrates the basic screen capture and input simulation features
 
 local wingman = require("wingman")
 
-print("=== Wingman MVP 示例 ===")
+print("=== Wingman MVP Example ===")
 print()
 
--- 1. 获取屏幕信息
-print("1. 屏幕信息:")
+-- 1. Get screen information
+print("1. Screen info:")
 local screenWidth = wingman.screen.getScreenWidth()
 local screenHeight = wingman.screen.getScreenHeight()
-print("   屏幕尺寸: " .. screenWidth .. "x" .. screenHeight)
+print("   Screen size: " .. screenWidth .. "x" .. screenHeight)
 print()
 
--- 2. 截取屏幕
-print("2. 截取屏幕...")
+-- 2. Capture the screen
+print("2. Capturing the screen...")
 local captured = wingman.screen.captureRegion({ x = 0, y = 0, width = 800, height = 600 })
 if captured then
-    print("   截图成功: 800x600")
+    print("   Screenshot succeeded: 800x600")
 else
-    print("   截图失败")
+    print("   Screenshot failed")
 end
 print()
 
--- 3. 获取像素颜色
-print("3. 获取像素颜色:")
+-- 3. Get a pixel color
+print("3. Get pixel color:")
 local x = math.floor(screenWidth / 2)
 local y = math.floor(screenHeight / 2)
 local pixel = wingman.screen.getPixel(x, y)
 if pixel then
-    print("   屏幕中心 (" .. x .. "," .. y .. ") 颜色: RGB(" .. pixel.r .. "," .. pixel.g .. "," .. pixel.b .. ")")
+    print("   Screen center (" .. x .. "," .. y .. ") color: RGB(" .. pixel.r .. "," .. pixel.g .. "," .. pixel.b .. ")")
 end
 print()
 
--- 4. 查找颜色
-print("4. 查找白色像素:")
+-- 4. Find a color
+print("4. Find white pixels:")
 local white = { r = 255, g = 255, b = 255 }
 local result = wingman.screen.findColor(white, { x = 0, y = 0, width = 400, height = 300 }, 10)
 if result[2] then
-    print("   找到白色像素: (" .. result[1].x .. "," .. result[1].y .. ")")
+    print("   White pixel found: (" .. result[1].x .. "," .. result[1].y .. ")")
 else
-    print("   未找到白色像素")
+    print("   White pixel not found")
 end
 print()
 
--- 5. 前台窗口
-print("5. 前台窗口:")
+-- 5. Foreground window
+print("5. Foreground window:")
 local hwnd = wingman.window.getForeground()
 if hwnd and hwnd ~= 0 then
-    print("   前台窗口标题: " .. wingman.window.getTitle(hwnd))
+    print("   Foreground window title: " .. wingman.window.getTitle(hwnd))
 else
-    print("   无法获取前台窗口")
+    print("   Unable to get the foreground window")
 end
 print()
 
--- 6. 鼠标移动（带动画）
-print("6. 鼠标移动演示:")
+-- 6. Mouse move (with animation)
+print("6. Mouse move demo:")
 local targetX = 500
 local targetY = 300
-print("   移动鼠标到 (" .. targetX .. "," .. targetY .. ")")
-wingman.input.move(targetX, targetY, 500)  -- 500ms 动画
+print("   Moving the mouse to (" .. targetX .. "," .. targetY .. ")")
+wingman.input.move(targetX, targetY, 500)  -- 500ms animation
 wingman.input.delay(200)
 print()
 
--- 7. 点击演示
-print("7. 点击演示:")
-print("   执行左键单击...")
-wingman.input.click(targetX, targetY, 0)  -- 0=左键（默认）
+-- 7. Click demo
+print("7. Click demo:")
+print("   Performing a left click...")
+wingman.input.click(targetX, targetY, 0)  -- 0=left button (default)
 wingman.input.delay(500)
 print()
 
--- 8. 键盘演示
-print("8. 键盘演示:")
-print("   发送 'Hello' 文本...")
+-- 8. Keyboard demo
+print("8. Keyboard demo:")
+print("   Sending the 'Hello' text...")
 wingman.input.type("Hello")
 wingman.input.delay(200)
 print()
 
--- 9. 组合操作
-print("9. 组合操作:")
-print("   移动鼠标并点击...")
+-- 9. Combined operations
+print("9. Combined operations:")
+print("   Moving the mouse and clicking...")
 wingman.input.move(600, 350, 300)
 wingman.input.delay(100)
 wingman.input.click(600, 350)
 wingman.input.delay(300)
-wingman.input.key(0x1B)  -- ESC 键
+wingman.input.key(0x1B)  -- ESC key
 print()
 
-print("=== 示例完成 ===")
-print("提示: 按 Ctrl+C 退出脚本")
+print("=== Example finished ===")
+print("Tip: press Ctrl+C to exit the script")

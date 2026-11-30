@@ -1,145 +1,145 @@
--- Wingman 进程管理示例
--- 演示进程查找、启动、等待、终止等操作
+-- Wingman process management example
+-- Demonstrates process lookup, start, wait, and terminate operations
 
 local wingman = require("wingman")
 
-print("=== 进程管理示例 ===")
+print("=== Process Management Example ===")
 
--- 查找进程（返回数组：result[1]=PID或nil，result[2]=是否找到）
+-- Find a process (returns array: result[1]=PID or nil, result[2]=whether found)
 local function findProcess(name)
-    print(string.format("查找进程: %s", name))
+    print(string.format("Finding process: %s", name))
     local result = wingman.process.find(name)
     if result[2] then
         local pid = result[1]
-        print(string.format("找到进程! PID: %d", pid))
+        print(string.format("Process found! PID: %d", pid))
         return pid
     else
-        print("未找到进程")
+        print("Process not found")
         return 0
     end
 end
 
--- 启动进程
+-- Start a process
 local function startProcess(path, args)
     args = args or ""
-    print(string.format("启动进程: %s %s", path, args))
+    print(string.format("Starting process: %s %s", path, args))
     local pid = wingman.process.start(path, args)
     if pid ~= 0 then
-        print(string.format("进程已启动! PID: %d", pid))
+        print(string.format("Process started! PID: %d", pid))
         return pid
     else
-        print("启动进程失败")
+        print("Failed to start the process")
         return 0
     end
 end
 
--- 等待进程启动（waitFor 返回是否在超时内出现，成功后再 find 取 PID）
+-- Wait for a process to appear (waitFor returns whether it appeared within the timeout; call find afterwards to get the PID)
 local function waitForProcess(name, timeout)
     timeout = timeout or 10000
-    print(string.format("等待进程启动: %s (超时: %dms)", name, timeout))
+    print(string.format("Waiting for the process to start: %s (timeout: %dms)", name, timeout))
     if wingman.process.waitFor(name, timeout) then
         local result = wingman.process.find(name)
         local pid = result[2] and result[1] or 0
-        print(string.format("进程已启动! PID: %d", pid))
+        print(string.format("Process started! PID: %d", pid))
         return pid
     else
-        print("等待超时")
+        print("Wait timed out")
         return 0
     end
 end
 
--- 等待进程退出
+-- Wait for a process to exit
 local function waitForExit(pid, timeout)
     timeout = timeout or 30000
-    print(string.format("等待进程退出: PID=%d (超时: %dms)", pid, timeout))
+    print(string.format("Waiting for the process to exit: PID=%d (timeout: %dms)", pid, timeout))
     local result = wingman.process.wait(pid, timeout)
     if result then
-        print("进程已退出")
+        print("Process exited")
         return true
     else
-        print("等待超时或进程不存在")
+        print("Wait timed out or the process does not exist")
         return false
     end
 end
 
--- 终止进程
+-- Terminate a process
 local function terminateProcess(pid)
-    print(string.format("终止进程: PID=%d", pid))
+    print(string.format("Terminating process: PID=%d", pid))
     if wingman.process.terminate(pid) then
-        print("进程已终止")
+        print("Process terminated")
         return true
     else
-        print("终止进程失败")
+        print("Failed to terminate the process")
         return false
     end
 end
 
--- 检查进程是否存在
+-- Check whether a process exists
 local function processExists(pid)
     local exists = wingman.process.exists(pid)
-    print(string.format("进程 PID=%d %s", pid, exists and "存在" or "不存在"))
+    print(string.format("Process PID=%d %s", pid, exists and "exists" or "does not exist"))
     return exists
     end
 
--- 示例：记事本操作
+-- Example: notepad operations
 local function notepadExample()
-    print("\n--- 记事本进程示例 ---")
+    print("\n--- Notepad process example ---")
 
-    -- 查找记事本
+    -- Find notepad
     local pid = findProcess("notepad.exe")
 
-    -- 如果没找到，启动它
+    -- If not found, start it
     if pid == 0 then
-        print("记事本未运行，正在启动...")
+        print("Notepad is not running, starting it...")
         pid = startProcess("notepad.exe")
         if pid == 0 then
-            print("启动记事本失败")
+            print("Failed to start notepad")
             return
         end
         wingman.util.sleep(1000)
     end
 
-    -- 确认进程存在
+    -- Confirm the process exists
     if processExists(pid) then
-        print(string.format("记事本正在运行 (PID: %d)", pid))
+        print(string.format("Notepad is running (PID: %d)", pid))
 
-        -- 等待 3 秒后关闭
-        print("3 秒后将关闭记事本...")
+        -- Close it after 3 seconds
+        print("Closing notepad in 3 seconds...")
         wingman.util.sleep(3000)
 
         terminateProcess(pid)
     end
 end
 
--- 示例：游戏进程监控
+-- Example: game process monitoring
 local function gameMonitorExample()
-    print("\n--- 游戏进程监控示例 ---")
+    print("\n--- Game process monitoring example ---")
 
-    local gameProcess = "explorer.exe"  -- 示例用 explorer 代替游戏
+    local gameProcess = "explorer.exe"  -- explorer is used in place of a game in this example
 
-    print(string.format("监控进程: %s", gameProcess))
-    print("按 Ctrl+C 停止监控")
+    print(string.format("Monitoring process: %s", gameProcess))
+    print("Press Ctrl+C to stop monitoring")
 
     while true do
         local result = wingman.process.find(gameProcess)
-        -- 沙箱禁用 os：时间戳用 util.getTime（epoch 毫秒）
+        -- os disabled in sandbox: use util.getTime for timestamps (epoch milliseconds)
         if result[2] then
             print(string.format("[%d] %s (PID: %d)",
                 wingman.util.getTime(), gameProcess, result[1]))
         else
-            print(string.format("[%d] %s 未运行",
+            print(string.format("[%d] %s not running",
                 wingman.util.getTime(), gameProcess))
         end
 
-        wingman.util.sleep(5000)  -- 每 5 秒检查一次
+        wingman.util.sleep(5000)  -- check every 5 seconds
     end
 end
 
--- 运行示例
+-- Run examples
 findProcess("chrome.exe")
 notepadExample()
 
--- 取消注释以运行游戏监控示例
+-- Uncomment to run the game monitoring example
 -- gameMonitorExample()
 
-print("=== 完成 ===")
+print("=== Done ===")

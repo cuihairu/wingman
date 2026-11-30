@@ -1,18 +1,18 @@
--- 图像匹配示例
--- 演示如何使用 OpenCV 进行图像识别
+-- Image matching example
+-- Demonstrates how to do image recognition with OpenCV
 
 local wingman = require("wingman")
 
-print("=== 图像匹配示例 ===")
+print("=== Image Matching Example ===")
 
--- 模板图像路径 (需要准备一个小的 PNG 图片)
+-- Template image path (prepare a small PNG image)
 local templatePath = "template.png"
 
--- 获取屏幕尺寸
+-- Get the screen size
 local screenW = wingman.screen.getScreenWidth()
 local screenH = wingman.screen.getScreenHeight()
 
--- 定义搜索区域
+-- Define the search region
 local region = {
     x = 0,
     y = 0,
@@ -20,29 +20,29 @@ local region = {
     height = screenH
 }
 
--- 匹配阈值 (0.0 - 1.0, 越高越严格)
+-- Match threshold (0.0 - 1.0, higher is stricter)
 local threshold = 0.85
 
-print("正在查找图像: " .. templatePath)
-print("匹配阈值: " .. threshold)
+print("Looking for image: " .. templatePath)
+print("Match threshold: " .. threshold)
 
--- 查找图像（返回数组：result[1]=点表或nil，result[2]=是否找到）
+-- Find the image (returns array: result[1]=point table or nil, result[2]=whether found)
 local result = wingman.screen.findImage(templatePath, region, threshold)
 
 if result[2] then
     local pt = result[1]
-    print(string.format("找到图像在位置: (%d, %d)", pt.x, pt.y))
+    print(string.format("Image found at position: (%d, %d)", pt.x, pt.y))
 
-    -- 移动鼠标到该位置
-    wingman.input.move(pt.x, pt.y, 500) -- 500ms 平滑移动
+    -- Move the mouse to that position
+    wingman.input.move(pt.x, pt.y, 500) -- 500ms smooth move
     wingman.util.sleep(100)
 
-    -- 点击
+    -- Click
     wingman.input.click(pt.x, pt.y)
-    print("已点击该位置")
+    print("Clicked that position")
 else
-    print("未找到匹配的图像")
-    print("提示: 请确保 template.png 文件存在")
+    print("No matching image found")
+    print("Tip: make sure the template.png file exists")
 end
 
-print("脚本执行完成!")
+print("Script finished!")

@@ -1,162 +1,163 @@
--- Wingman KV 存储示例
--- 演示键值存储的各类操作
+-- Wingman KV store example
+-- Demonstrates the various key-value store operations
 
 local wingman = require("wingman")
 
-print("=== KV 存储示例 ===")
+print("=== KV Store Example ===")
 
--- ========== 字符串操作 ==========
+-- ========== String operations ==========
 
 local function stringExample()
-    print("\n--- 字符串操作 ---")
+    print("\n--- String operations ---")
 
-    -- 设置值
+    -- Set values
     wingman.kv.set("user:name", "Wingman User")
     wingman.kv.set("user:level", "42")
 
-    -- 获取值
+    -- Get values
     local name = wingman.kv.get("user:name")
     local level = wingman.kv.get("user:level")
-    print(string.format("用户: %s, 等级: %s", name, level))
+    print(string.format("User: %s, Level: %s", name, level))
 
-    -- 检查键是否存在
+    -- Check whether a key exists
     local exists = wingman.kv.exists("user:name")
-    print(string.format("'user:name' 存在: %s", exists and "是" or "否"))
+    print(string.format("'user:name' exists: %s", exists and "yes" or "no"))
 
-    -- 追加值（现行 kv 无 append，用读改写实现）
-    -- 沙箱禁用 os：时间戳用 util.getTime（epoch 毫秒）
-    wingman.kv.set("user:log", "登录时间(ms): " .. wingman.util.getTime() .. "\n")
-    wingman.kv.set("user:log", wingman.kv.get("user:log") .. "执行操作: 测试\n")
+    -- Append a value (current kv has no append; implement it with read-modify-write)
+    -- os disabled in sandbox: use util.getTime for timestamps (epoch milliseconds)
+    wingman.kv.set("user:log", "Login time (ms): " .. wingman.util.getTime() .. "\n")
+    wingman.kv.set("user:log", wingman.kv.get("user:log") .. "Action executed: test\n")
     local log = wingman.kv.get("user:log")
-    print("日志内容:")
+    print("Log content:")
     print(log)
 
-    -- 获取字符串长度
+    -- Get the string length
     local len = #name
-    print(string.format("'user:name' 长度: %d", len))
+    print(string.format("'user:name' length: %d", len))
 
-    -- 清理（delete 支持传键数组批量删除）
+    -- Clean up (delete accepts an array of keys for batch removal)
     wingman.kv.delete({ "user:name", "user:level", "user:log" })
 end
 
--- ========== 数字操作 ==========
+-- ========== Number operations ==========
 
 local function numberExample()
-    print("\n--- 数字操作 ---")
+    print("\n--- Number operations ---")
 
-    -- 设置初始值
+    -- Set initial values
     wingman.kv.set("counter:hits", "0")
     wingman.kv.set("counter:misses", "0")
 
-    -- 自增
+    -- Increment
     wingman.kv.incr("counter:hits")
     wingman.kv.incr("counter:hits")
     wingman.kv.incr("counter:hits")
-    print("点击次数: " .. wingman.kv.get("counter:hits"))
+    print("Click count: " .. wingman.kv.get("counter:hits"))
 
-    -- 自减（incr 传负步长等价 decr）
+    -- Decrement (incr with a negative step is equivalent to decr)
     wingman.kv.incr("counter:misses", -1)
-    print("未命中次数: " .. wingman.kv.get("counter:misses"))
+    print("Miss count: " .. wingman.kv.get("counter:misses"))
 
-    -- 按指定值增减
+    -- Increase/decrease by a given amount
     wingman.kv.incr("counter:hits", 10)
-    print("增加后点击: " .. wingman.kv.get("counter:hits"))
+    print("Clicks after increase: " .. wingman.kv.get("counter:hits"))
 
     wingman.kv.incr("counter:misses", -5)
-    print("减少后未命中: " .. wingman.kv.get("counter:misses"))
+    print("Misses after decrease: " .. wingman.kv.get("counter:misses"))
 
-    -- 清理
+    -- Clean up
     wingman.kv.delete({ "counter:hits", "counter:misses" })
 end
 
--- ========== Hash 操作 ==========
+-- ========== Hash operations ==========
 
 local function hashExample()
-    print("\n--- Hash 操作 ---")
+    print("\n--- Hash operations ---")
 
     local hashKey = "session:" .. wingman.util.getTime()
 
-    -- 设置字段
+    -- Set fields
     wingman.kv.hset(hashKey, "user_id", "12345")
     wingman.kv.hset(hashKey, "username", "wingman")
     wingman.kv.hset(hashKey, "login_time", wingman.util.getTime())
     wingman.kv.hset(hashKey, "ip", "192.168.1.100")
 
-    -- 获取单个字段
+    -- Get a single field
     local user = wingman.kv.hget(hashKey, "username")
-    print(string.format("用户名: %s", user))
+    print(string.format("Username: %s", user))
 
-    -- 获取所有字段
+    -- Get all fields
     local fields = wingman.kv.hgetall(hashKey)
-    print("所有字段:")
+    print("All fields:")
     for k, v in pairs(fields) do
         print(string.format("  %s: %s", k, v))
     end
 
-    -- 检查字段是否存在
+    -- Check whether fields exist
     local hasUser = wingman.kv.hexists(hashKey, "username")
     local hasEmail = wingman.kv.hexists(hashKey, "email")
-    print(string.format("有 username: %s, 有 email: %s", hasUser, hasEmail))
+    print(string.format("Has username: %s, has email: %s", hasUser, hasEmail))
 
-    -- 获取所有字段名
+    -- Get all field names
     local keys = wingman.kv.hkeys(hashKey)
-    print("字段名: " .. table.concat(keys, ", "))
+    print("Field names: " .. table.concat(keys, ", "))
 
-    -- 获取字段数量
+    -- Get the field count
     local count = #keys
-    print(string.format("字段数量: %d", count))
+    print(string.format("Field count: %d", count))
 
-    -- 清理
+    -- Clean up
     wingman.kv.delete(hashKey)
 end
 
--- ========== List 操作 ==========
+-- ========== List operations ==========
 
 local function listExample()
-    print("\n--- List 操作 ---")
+    print("\n--- List operations ---")
 
     local listKey = "queue:tasks"
 
-    -- 清空现有列表
+    -- Clear any existing list
     wingman.kv.delete(listKey)
 
-    -- 从左侧推入
+    -- Push from the left
     wingman.kv.lpush(listKey, "task1")
     wingman.kv.lpush(listKey, "task2")
     wingman.kv.lpush(listKey, "task3")
 
-    -- 从右侧推入
+    -- Push from the right
     wingman.kv.rpush(listKey, "task4")
 
-    -- 获取列表长度
+    -- Get the list length
     local len = wingman.kv.llen(listKey)
-    print(string.format("队列长度: %d", len))
+    print(string.format("Queue length: %d", len))
 
-    -- 获取范围
+    -- Get a range
     local items = wingman.kv.lrange(listKey, 0, -1)
-    print("所有任务:")
+    print("All tasks:")
     for i, item in ipairs(items) do
         print(string.format("  [%d] %s", i, item))
     end
 
-    -- 从左侧弹出
+    -- Pop from the left
     local task = wingman.kv.lpop(listKey)
-    print(string.format("处理任务: %s", task))
+    print(string.format("Processing task: %s", task))
 
-    -- 从右侧弹出
+    -- Pop from the right
     task = wingman.kv.rpop(listKey)
-    print(string.format("从右侧取出: %s", task))
+    print(string.format("Taken from the right: %s", task))
 
-    -- 索引访问（现行 kv 无 lindex，用 lrange 取单个元素）
+    -- Index access (current kv has no lindex; use lrange to fetch a single element)
     task = wingman.kv.lrange(listKey, 0, 0)[1]
-    print(string.format("第一个任务: %s", task))
+    print(string.format("First task: %s", task))
 
-    -- 清理
+    -- Clean up
     wingman.kv.delete(listKey)
 end
 
--- ========== Set 操作 ==========
--- 现行 kv 模块未提供 sadd/smembers 等集合原语，以下用 Hash 模拟集合语义
+-- ========== Set operations ==========
+-- The current kv module does not provide sadd/smembers or other set primitives;
+-- the following simulates set semantics with a Hash
 
 local function setAdd(key, member)
     wingman.kv.hset(key, member, "1")
@@ -196,93 +197,93 @@ local function setDiff(a, b)
 end
 
 local function setExample()
-    print("\n--- Set 操作（Hash 模拟） ---")
+    print("\n--- Set operations (Hash-based) ---")
 
     local setKey = "online:users"
 
-    -- 添加成员（重复添加幂等）
+    -- Add members (idempotent on duplicates)
     setAdd(setKey, "user1")
     setAdd(setKey, "user2")
     setAdd(setKey, "user3")
-    setAdd(setKey, "user2")  -- user2 重复
+    setAdd(setKey, "user2")  -- user2 duplicated
 
-    -- 获取成员数
+    -- Get the member count
     local count = #setMembers(setKey)
-    print(string.format("在线用户数: %d", count))
+    print(string.format("Online user count: %d", count))
 
-    -- 获取所有成员
+    -- Get all members
     local members = setMembers(setKey)
-    print("在线用户: " .. table.concat(members, ", "))
+    print("Online users: " .. table.concat(members, ", "))
 
-    -- 检查成员是否存在
+    -- Check whether a member exists
     local isOnline = wingman.kv.hexists(setKey, "user1")
-    print(string.format("user1 在线: %s", isOnline and "是" or "否"))
+    print(string.format("user1 online: %s", isOnline and "yes" or "no"))
 
-    -- 集合运算
+    -- Set operations
     local setKey2 = "vip:users"
     setAdd(setKey2, "user2")
     setAdd(setKey2, "user3")
     setAdd(setKey2, "user5")
 
-    -- 交集
+    -- Intersection
     local common = setIntersect(setMembers(setKey), setMembers(setKey2))
-    print("既是在线又是VIP: " .. table.concat(common, ", "))
+    print("Online and VIP: " .. table.concat(common, ", "))
 
-    -- 并集
+    -- Union
     local all = setUnion(setMembers(setKey), setMembers(setKey2))
-    print("所有用户: " .. table.concat(all, ", "))
+    print("All users: " .. table.concat(all, ", "))
 
-    -- 差集
+    -- Difference
     local diff = setDiff(setMembers(setKey), setMembers(setKey2))
-    print("在线但非VIP: " .. table.concat(diff, ", "))
+    print("Online but not VIP: " .. table.concat(diff, ", "))
 
-    -- 清理
+    -- Clean up
     wingman.kv.delete({ setKey, setKey2 })
 end
 
--- ========== 过期时间 ==========
+-- ========== Expiration ==========
 
 local function expiryExample()
-    print("\n--- 过期时间示例 ---")
+    print("\n--- Expiration example ---")
 
-    -- 设置带过期时间的键
+    -- Set a key with an expiration time
     wingman.kv.set("temp:data", "This will expire soon")
-    wingman.kv.expire("temp:data", 10)  -- 10 秒后过期
-    print("设置了 10 秒过期的键")
+    wingman.kv.expire("temp:data", 10)  -- expires after 10 seconds
+    print("Set a key that expires in 10 seconds")
 
-    -- 查看剩余时间
+    -- Check the remaining time
     local ttl = wingman.kv.ttl("temp:data")
-    print(string.format("剩余时间: %d 秒", ttl))
+    print(string.format("Remaining time: %d seconds", ttl))
 
     wingman.util.sleep(2000)
 
     ttl = wingman.kv.ttl("temp:data")
-    print(string.format("2 秒后剩余时间: %d 秒", ttl))
+    print(string.format("Remaining time after 2 seconds: %d seconds", ttl))
 
-    -- 设置时同时指定过期时间（options 表传 ttl）
+    -- Specify the expiration at set time (ttl passed via the options table)
     wingman.kv.set("temp:data2", "With TTL", { ttl = 5 })
-    print("设置了 5 秒过期的键")
+    print("Set a key that expires in 5 seconds")
 
-    -- 清理
+    -- Clean up
     wingman.kv.delete({ "temp:data", "temp:data2" })
 end
 
--- ========== 实用示例：游戏配置缓存 ==========
+-- ========== Practical example: game config cache ==========
 
 local function gameConfigExample()
-    print("\n--- 游戏配置缓存示例 ---")
+    print("\n--- Game config cache example ---")
 
     local configKey = "game:config:default"
 
-    -- 检查配置是否存在
+    -- Check whether the config exists
     if wingman.kv.exists(configKey) then
-        print("从缓存加载配置")
+        print("Loading config from cache")
         local configJson = wingman.kv.get(configKey)
         local config = wingman.json.decode(configJson)
-        print("配置:")
+        print("Config:")
         print(wingman.json.encode(config, 2))
     else
-        print("创建新配置")
+        print("Creating a new config")
         local config = {
             autoHP = true,
             hpThreshold = 30,
@@ -296,15 +297,15 @@ local function gameConfigExample()
         }
 
         wingman.kv.set(configKey, wingman.json.encode(config))
-        wingman.kv.expire(configKey, 3600)  -- 1 小时
-        print("配置已缓存")
+        wingman.kv.expire(configKey, 3600)  -- 1 hour
+        print("Config cached")
     end
 
-    -- 清理
+    -- Clean up
     wingman.kv.delete(configKey)
 end
 
--- 运行所有示例
+-- Run all examples
 stringExample()
 numberExample()
 hashExample()
@@ -313,4 +314,4 @@ setExample()
 expiryExample()
 gameConfigExample()
 
-print("\n=== 完成 ===")
+print("\n=== Done ===")

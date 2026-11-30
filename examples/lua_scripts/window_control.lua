@@ -1,51 +1,51 @@
--- 窗口控制示例
--- 演示如何操作窗口
+-- Window control example
+-- Demonstrates how to manipulate windows
 
 local wingman = require("wingman")
 
-print("=== 窗口控制示例 ===")
+print("=== Window Control Example ===")
 
--- 列出所有窗口
-print("正在枚举窗口...")
+-- List all windows
+print("Enumerating windows...")
 local windows = wingman.node.getWindows()
 for i, w in ipairs(windows) do
-    local mark = w.isForeground and " [前台]" or ""
+    local mark = w.isForeground and " [foreground]" or ""
     print(string.format("  [%d] %s (HWND: %d)%s", i, w.title, w.handle, mark))
 end
 
--- 查找特定窗口
-local targetTitle = "Notepad"  -- 记事本
-print("正在查找窗口: " .. targetTitle)
+-- Find a specific window
+local targetTitle = "Notepad"  -- Notepad
+print("Looking for window: " .. targetTitle)
 
 local result = wingman.window.find(targetTitle)
 
 if result[2] then
     local hwnd = result[1]
-    print("找到窗口!")
+    print("Window found!")
 
-    -- 获取窗口标题
+    -- Get the window title
     local title = wingman.window.getTitle(hwnd)
-    print("窗口标题: " .. title)
+    print("Window title: " .. title)
 
-    -- 获取窗口位置和大小
+    -- Get the window position and size
     local bounds = wingman.window.getBounds(hwnd)
-    print(string.format("窗口位置: %d, %d", bounds.x, bounds.y))
-    print(string.format("窗口大小: %d x %d", bounds.width, bounds.height))
+    print(string.format("Window position: %d, %d", bounds.x, bounds.y))
+    print(string.format("Window size: %d x %d", bounds.width, bounds.height))
 
-    -- 激活窗口
-    print("激活窗口...")
+    -- Activate the window
+    print("Activating window...")
     wingman.window.activate(hwnd)
     wingman.util.sleep(500)
 
-    -- 重新读取窗口边界
+    -- Re-read the window bounds
     bounds = wingman.window.getBounds(hwnd)
-    print(string.format("激活后窗口位置: %d, %d", bounds.x, bounds.y))
+    print(string.format("Window position after activation: %d, %d", bounds.x, bounds.y))
 
-    -- 注意: 现行 window 模块未提供 move/resize 接口
-    -- （可用能力: find/activate/getForeground/getTitle/getBounds/waitFor）
+    -- Note: the current window module provides no move/resize interface
+    -- (available capabilities: find/activate/getForeground/getTitle/getBounds/waitFor)
 else
-    print("未找到窗口: " .. targetTitle)
-    print("提示: 请先打开记事本窗口")
+    print("Window not found: " .. targetTitle)
+    print("Tip: open the Notepad window first")
 end
 
-print("脚本执行完成!")
+print("Script finished!")

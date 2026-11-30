@@ -1,94 +1,94 @@
--- Wingman HTTP API 示例
--- 演示 HTTP 请求和 JSON 处理
+-- Wingman HTTP API example
+-- Demonstrates HTTP requests and JSON handling
 
 local wingman = require("wingman")
 
-print("=== HTTP API 示例 ===")
+print("=== HTTP API Example ===")
 
--- GET 请求示例（http 模块第二参为 options 表，自定义头放在 options.headers）
+-- GET request example (the second argument of the http module is an options table; custom headers go in options.headers)
 local function getRequest(url, headers)
     headers = headers or {}
     print(string.format("GET: %s", url))
 
     local resp = wingman.http.get(url, {headers = headers})
-    print(string.format("状态码: %d", resp.status))
-    print(string.format("成功: %s", resp.success and "是" or "否"))
+    print(string.format("Status code: %d", resp.status))
+    print(string.format("Success: %s", resp.success and "yes" or "no"))
 
     if resp.success then
-        print(string.format("响应长度: %d 字节", #resp.body))
+        print(string.format("Response length: %d bytes", #resp.body))
         return resp.body
     else
-        print(string.format("错误: %s", resp.body))
+        print(string.format("Error: %s", resp.body))
         return nil
     end
 end
 
--- POST 请求示例
+-- POST request example
 local function postRequest(url, data, headers)
     headers = headers or {}
     print(string.format("POST: %s", url))
 
     local body = wingman.json.encode(data)
-    print(string.format("请求体: %s", body))
+    print(string.format("Request body: %s", body))
 
     local resp = wingman.http.post(url, body, {headers = headers})
-    print(string.format("状态码: %d", resp.status))
-    print(string.format("成功: %s", resp.success and "是" or "否"))
+    print(string.format("Status code: %d", resp.status))
+    print(string.format("Success: %s", resp.success and "yes" or "no"))
 
     if resp.success then
         local result = wingman.json.decode(resp.body)
         return result
     else
-        print(string.format("错误: %s", resp.body))
+        print(string.format("Error: %s", resp.body))
         return nil
     end
 end
 
--- 示例：调用 httpbin.org
+-- Example: call httpbin.org
 local function httpbinExample()
-    print("\n--- httpbin.org 示例 ---")
+    print("\n--- httpbin.org example ---")
 
-    -- GET 请求
+    -- GET request
     local body = getRequest("https://httpbin.org/get")
     if body then
         local data = wingman.json.decode(body)
-        print("响应数据:")
+        print("Response data:")
         print(wingman.json.encode(data, 2))
     end
 
     wingman.util.sleep(1000)
 
-    -- POST 请求
-    print("\nPOST 请求:")
-    -- 沙箱禁用 os：时间戳用 util.getTime（epoch 毫秒）
+    -- POST request
+    print("\nPOST request:")
+    -- os disabled in sandbox: use util.getTime for timestamps (epoch milliseconds)
     local result = postRequest("https://httpbin.org/post", {
         message = "Hello from Wingman",
         timestamp = wingman.util.getTime()
     })
     if result then
-        print("响应数据:")
+        print("Response data:")
         print(wingman.json.encode(result.json, 2))
     end
 end
 
--- 示例：调用本地 Wingman Server
+-- Example: call the local Wingman Server
 local function wingmanServerExample()
-    print("\n--- Wingman Server API 示例 ---")
+    print("\n--- Wingman Server API example ---")
 
     local baseUrl = "http://localhost:8080/api"
 
-    -- 获取服务器状态
-    print("获取服务器状态...")
+    -- Get server status
+    print("Getting server status...")
     local resp = wingman.http.get(baseUrl .. "/status")
     if resp.success then
         local data = wingman.json.decode(resp.body)
-        print(string.format("服务器状态: %s", data.status or "unknown"))
+        print(string.format("Server status: %s", data.status or "unknown"))
     else
-        print("服务器未响应，请先启动 wingman server")
+        print("Server not responding, please start the wingman server first")
     end
 
-    -- 执行 Lua 脚本
-    print("\n执行远程脚本...")
+    -- Execute a Lua script
+    print("\nExecuting remote script...")
     local script = [[
         local wingman = require("wingman")
         return {
@@ -105,14 +105,14 @@ local function wingmanServerExample()
 
     if resp.success then
         local data = wingman.json.decode(resp.body)
-        print("执行结果:")
+        print("Execution result:")
         print(wingman.json.encode(data, 2))
     end
 end
 
--- 示例：带自定义 headers 的请求
+-- Example: request with custom headers
 local function customHeadersExample()
-    print("\n--- 自定义 Headers 示例 ---")
+    print("\n--- Custom Headers example ---")
 
     local headers = {
         ["User-Agent"] = "Wingman/1.0",
@@ -123,34 +123,34 @@ local function customHeadersExample()
     local resp = wingman.http.get("https://httpbin.org/headers", {headers = headers})
     if resp then
         local data = wingman.json.decode(resp.body)
-        print("请求的 Headers:")
+        print("Request Headers:")
         print(wingman.json.encode(data.headers, 2))
     end
 end
 
--- 示例：错误处理
+-- Example: error handling
 local function errorHandlingExample()
-    print("\n--- 错误处理示例 ---")
+    print("\n--- Error handling example ---")
 
-    -- 无效的 URL
-    print("测试无效 URL:")
+    -- Invalid URL
+    print("Testing invalid URL:")
     local resp = wingman.http.get("http://this-domain-does-not-exist-12345.com")
-    print(string.format("成功: %s", resp.success and "是" or "否"))
+    print(string.format("Success: %s", resp.success and "yes" or "no"))
     if not resp.success then
-        print("错误处理成功!")
+        print("Error handling succeeded!")
     end
 
-    -- 超时处理（timeout 走 options 表）
-    print("\n测试超时:")
+    -- Timeout handling (timeout goes through the options table)
+    print("\nTesting timeout:")
     resp = wingman.http.get("https://httpbin.org/delay/10", {timeout = 2000})
-    print(string.format("成功: %s", resp.success and "是" or "否"))
+    print(string.format("Success: %s", resp.success and "yes" or "no"))
 end
 
--- 运行示例
--- 取消注释以运行特定示例
+-- Run examples
+-- Uncomment to run a specific example
 -- httpbinExample()
 -- wingmanServerExample()
 -- customHeadersExample()
 errorHandlingExample()
 
-print("=== 完成 ===")
+print("=== Done ===")

@@ -1,9 +1,9 @@
-/* wingman palette — logo.svg 主色 #fe7236 ×3 橙
- *   #fe7236  brand（链接、按钮、feature 图标）
+/* wingman palette — logo.svg primary color #fe7236, x3 orange ramp
+ *   #fe7236  brand (links, buttons, feature icons)
  *   #e5622b  hover
- *   #cc5422  active / 标题强调
- *   #ffb08a  暗色模式提亮
- * 其余沿用 VitePress 默认中性色，避免整站被染色。
+ *   #cc5422  active / heading emphasis
+ *   #ffb08a  brightened for dark mode
+ * Everything else keeps VitePress default neutrals so the site does not get tinted wholesale.
  */
 :root {
   --vp-c-brand-1: #fe7236;
@@ -15,8 +15,8 @@
   --vp-button-brand-hover-bg: #e5622b;
   --vp-button-brand-active-bg: #cc5422;
 
-  /* hero 名纯品牌色：不设 name-color/name-background，回落 --vp-c-brand-1
-     纯色（2026-10 主题审核批：字体渐变全站禁用） */
+  /* hero name in pure brand color: leave name-color/name-background unset so it
+     falls back to solid --vp-c-brand-1 (2026-10 theme review: font gradients banned site-wide) */
 
   --vp-custom-outline: #fe7236;
 
@@ -27,7 +27,7 @@
   }
 }
 
-/* 暗色：亮色系主色压暗会发闷，整体提一档 */
+/* Dark mode: darkening the bright-scheme primary looks dull, so lighten the whole ramp a step */
 .dark {
   --vp-c-brand-1: #ffb08a;
   --vp-c-brand-2: #fe7236;
@@ -41,12 +41,12 @@
   --vp-custom-outline: #ffb08a;
 }
 
-/* 行内代码沿用品牌色，替掉默认蓝 */
+/* Inline code uses the brand color, replacing the default blue */
 code {
   color: var(--vp-c-brand-1);
 }
 
-/* hero 名用纯品牌色,不用 VitePress 默认渐变名 */
+/* Hero name in pure brand color, not VitePress default gradient name */
 :root {
   --vp-home-hero-name-color: var(--vp-c-brand-1);
   --vp-home-hero-name-background: transparent;

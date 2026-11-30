@@ -1,10 +1,10 @@
-// 首访语言自动选择，全站单点（fleet 布局：root=en 英文首页，中文镜像 /zh/）。
-// 优先级：localStorage 手动选择 > navigator.language > 保持当前 locale。
-// 放在主题层而不是页内 <script setup>：跳转判定只有 root 页用得上，但点击
-// 记账（在 /zh/ 页点 English 回英文）两侧都需要——拆两份页内脚本必漂移，
-// 2026-10-18 那版 zh 页脚本「挂而不生效」正是这样过期的。
+// First-visit automatic language selection, single point for the whole site (fleet layout: root = English home, Chinese mirror at /zh/).
+// Priority: manual localStorage pick > navigator.language > keep the current locale.
+// Lives in the theme layer rather than per-page <script setup>: the redirect decision only matters on the root page, but the
+// click bookkeeping (clicking English on a /zh/ page to go back to English) is needed on both sides — splitting it into
+// two per-page scripts would drift apart; the 2026-10-18 zh-page script that "sat mounted but never took effect" went stale exactly that way.
 const KEY = 'wingman-lang-auto-picked'
-const BASE = '/wingman/' // 与 config.mts 的 base 同值；客户端代码 import 不到 mts，按旧脚本口径硬编码
+const BASE = '/wingman/' // same value as base in config.mts; client code cannot import the mts, so hardcode per the legacy-script convention
 const ROOT_PATH = BASE
 const ZH_PATH = BASE + 'zh/'
 
@@ -14,10 +14,10 @@ export function setupLangPick(): void {
   if (p === ROOT_PATH || p === ROOT_PATH.slice(0, -1)) {
     const picked = localStorage.getItem(KEY)
     if (picked === ZH_PATH || picked === ROOT_PATH) {
-      // 手动选择优先：只在落点与选择不一致时跳
+      // Manual pick wins: only redirect when the landing spot disagrees with the pick
       if (picked !== p) window.location.replace(picked)
     } else {
-      // 修复前的旧值（如已不存在的 index.en.html）直接清掉，走自动探测
+      // Stale pre-fix values (e.g. the long-gone index.en.html) get cleared outright, falling through to auto detection
       if (picked !== null) localStorage.removeItem(KEY)
       const langs = (navigator.languages?.length ? navigator.languages : [navigator.language]).map((l) =>
         l.toLowerCase()
@@ -30,7 +30,7 @@ export function setupLangPick(): void {
     (e) => {
       const a = (e.target as HTMLElement)?.closest?.('a') as HTMLAnchorElement | null
       const href = a?.getAttribute('href') || ''
-      // 两种形态都认：构建后站内链接是 /wingman/zh/…，md 源里是相对 zh/…
+      // Both shapes accepted: in-site links after build are /wingman/zh/…, in md sources they are relative zh/…
       if (href.startsWith(ZH_PATH) || href.startsWith('zh/')) localStorage.setItem(KEY, ZH_PATH)
       else if (href === ROOT_PATH || href === ROOT_PATH.slice(0, -1)) localStorage.setItem(KEY, ROOT_PATH)
     },

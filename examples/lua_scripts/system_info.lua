@@ -1,81 +1,81 @@
--- Wingman 系统信息示例
--- 演示如何获取系统和硬件信息
+-- Wingman system information example
+-- Demonstrates how to get system and hardware information
 
 local wingman = require("wingman")
 
-print("=== Wingman 系统信息 ===\n")
+print("=== Wingman System Info ===\n")
 
--- CPU 信息
-print("--- CPU 信息 ---")
+-- CPU information
+print("--- CPU info ---")
 local cpu = wingman.system.getCpuInfo()
-print(string.format("  厂商: %s", cpu.vendor))
-print(string.format("  型号: %s", cpu.brand))
-print(string.format("  核心: %d", cpu.cores))
-print(string.format("  线程: %d", cpu.threads))
-print(string.format("  最大频率: %d MHz", cpu.maxClock))
-print(string.format("  当前频率: %d MHz", cpu.currentClock))
-print(string.format("  使用率: %.1f%%", cpu.usage))
+print(string.format("  Vendor: %s", cpu.vendor))
+print(string.format("  Model: %s", cpu.brand))
+print(string.format("  Cores: %d", cpu.cores))
+print(string.format("  Threads: %d", cpu.threads))
+print(string.format("  Max frequency: %d MHz", cpu.maxClock))
+print(string.format("  Current frequency: %d MHz", cpu.currentClock))
+print(string.format("  Usage: %.1f%%", cpu.usage))
 
--- 内存信息
-print("\n--- 内存信息 ---")
+-- Memory information
+print("\n--- Memory info ---")
 local mem = wingman.system.getMemoryInfo()
-print(string.format("  总计: %.2f GB", mem.total / 1024 / 1024 / 1024))
-print(string.format("  可用: %.2f GB", mem.available / 1024 / 1024 / 1024))
-print(string.format("  已用: %.2f GB", mem.used / 1024 / 1024 / 1024))
-print(string.format("  使用率: %.1f%%", mem.usage))
+print(string.format("  Total: %.2f GB", mem.total / 1024 / 1024 / 1024))
+print(string.format("  Available: %.2f GB", mem.available / 1024 / 1024 / 1024))
+print(string.format("  Used: %.2f GB", mem.used / 1024 / 1024 / 1024))
+print(string.format("  Usage: %.1f%%", mem.usage))
 
--- 磁盘信息
-print("\n--- 磁盘信息 ---")
+-- Disk information
+print("\n--- Disk info ---")
 local disks = wingman.system.getDiskInfo()
 for i, disk in ipairs(disks) do
     print(string.format("  [%s]", disk.drive))
-    print(string.format("    总计: %.2f GB", disk.total / 1024 / 1024 / 1024))
-    print(string.format("    可用: %.2f GB", disk.free / 1024 / 1024 / 1024))
-    print(string.format("    文件系统: %s", disk.fileSystem))
+    print(string.format("    Total: %.2f GB", disk.total / 1024 / 1024 / 1024))
+    print(string.format("    Available: %.2f GB", disk.free / 1024 / 1024 / 1024))
+    print(string.format("    File system: %s", disk.fileSystem))
 end
 
--- GPU 信息
-print("\n--- GPU 信息 ---")
+-- GPU information
+print("\n--- GPU info ---")
 local gpus = wingman.system.getGpuInfo()
 for i, gpu in ipairs(gpus) do
     print(string.format("  [%d] %s", i, gpu.name))
 end
 
--- 操作系统信息
-print("\n--- 操作系统信息 ---")
+-- Operating system information
+print("\n--- OS info ---")
 local os = wingman.system.getOsInfo()
-print(string.format("  平台: %s", os.platform))
-print(string.format("  版本: %s", os.version))
-print(string.format("  构建号: %s", os.build))
-print(string.format("  架构: %s", os.architecture))
-print(string.format("  计算机名: %s", os.computerName))
-print(string.format("  用户名: %s", os.userName))
+print(string.format("  Platform: %s", os.platform))
+print(string.format("  Version: %s", os.version))
+print(string.format("  Build: %s", os.build))
+print(string.format("  Architecture: %s", os.architecture))
+print(string.format("  Computer name: %s", os.computerName))
+print(string.format("  User name: %s", os.userName))
 
--- 网络适配器
-print("\n--- 网络适配器 ---")
+-- Network adapters
+print("\n--- Network adapters ---")
 local adapters = wingman.system.getNetworkAdapters()
 for i, adapter in ipairs(adapters) do
     print(string.format("  [%d] %s", i, adapter.description))
     print(string.format("    MAC: %s", adapter.macAddress))
     print(string.format("    IP: %s", adapter.ipAddress))
-    print(string.format("    状态: %s", adapter.isUp and "UP" or "DOWN"))
+    print(string.format("    Status: %s", adapter.isUp and "UP" or "DOWN"))
 end
 
--- 显示器信息
-print("\n--- 显示器信息 ---")
+-- Display information
+print("\n--- Display info ---")
 local displays = wingman.system.getDisplayInfo()
 for i, display in ipairs(displays) do
     print(string.format("  [%d] %s", i, display.name))
-    print(string.format("    分辨率: %dx%d", display.width, display.height))
-    print(string.format("    刷新率: %d Hz", display.refreshRate))
-    print(string.format("    主显示器: %s", display.isPrimary and "是" or "否"))
+    print(string.format("    Resolution: %dx%d", display.width, display.height))
+    print(string.format("    Refresh rate: %d Hz", display.refreshRate))
+    print(string.format("    Primary display: %s", display.isPrimary and "yes" or "no"))
 end
 
--- 其他信息
-print("\n--- 其他信息 ---")
-print(string.format("  系统运行时间: %d 秒", wingman.system.getUptime()))
-print(string.format("  当前时间: %s", wingman.system.getDateTime()))
-print(string.format("  进程数: %d", wingman.system.getProcessCount()))
-print(string.format("  线程数: %d", wingman.system.getThreadCount()))
+-- Other information
+print("\n--- Other info ---")
+print(string.format("  System uptime: %d seconds", wingman.system.getUptime()))
+print(string.format("  Current time: %s", wingman.system.getDateTime()))
+print(string.format("  Process count: %d", wingman.system.getProcessCount()))
+print(string.format("  Thread count: %d", wingman.system.getThreadCount()))
 
-print("\n=== 完成 ===")
+print("\n=== Done ===")

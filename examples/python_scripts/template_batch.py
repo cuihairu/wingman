@@ -1,14 +1,16 @@
-# Wingman 模板批量管理示例
-# 具名登记模板 + 一次调用批量识别（与 lua_scripts/template_batch.lua 对应）。
-# 单张找图见 image_matching。
+# Wingman template batch management example
+# Register named templates + match them all in one call (counterpart of
+# lua_scripts/template_batch.lua).
+# For single-template matching see image_matching.
 
 import wingman
 
-print("=== 模板批量管理示例 ===")
+print("=== Template Batch Management Example ===")
 
-# ========== 登记模板 ==========
+# ========== Registering templates ==========
 
-# 登记期校验：路径必须存在，重名会被拒绝（先 template_remove 才能重登记）。
+# Registration-time validation: the path must exist and duplicate names are
+# rejected (template_remove first before re-registering).
 TEMPLATES = [
     ("start_button", "templates/start_button.png"),
     ("shop_icon", "templates/shop_icon.png"),
@@ -17,46 +19,48 @@ TEMPLATES = [
 
 for name, path in TEMPLATES:
     if wingman.vision.template_add(name, path):
-        print(f"登记成功: {name} -> {path}")
+        print(f"registered: {name} -> {path}")
     else:
-        print(f"登记失败（路径不存在或重名）: {name}")
+        print(f"registration failed (path missing or duplicate name): {name}")
 
-# ========== 查询登记状态 ==========
+# ========== Querying registration state ==========
 
-print("--- 登记表 ---")
+print("--- Registry ---")
 for item in wingman.vision.template_list():
     print(f"  {item['name']} => {item['path']}")
 print("template_has('shop_icon') =", wingman.vision.template_has("shop_icon"))
 
-# ========== 批量识别 ==========
+# ========== Batch matching ==========
 
-# 一次调用在屏幕上找全部已登记模板；返回列表每项形如
-# {"name", "found", "position"?, "confidence"?, "region"?}，未命中项 found=False。
-print("--- 全量批量识别 ---")
+# One call finds every registered template on screen; each item of the
+# returned list looks like {"name", "found", "position"?, "confidence"?,
+# "region"?}, with found=False for misses.
+print("--- Full batch match ---")
 for hit in wingman.vision.template_find_all():
     if hit["found"]:
         pos = hit["position"]
-        print(f"命中 {hit['name']} @ ({pos['x']}, {pos['y']}) conf={hit['confidence']:.2f}")
+        print(f"hit {hit['name']} @ ({pos['x']}, {pos['y']}) conf={hit['confidence']:.2f}")
     else:
-        print(f"未命中 {hit['name']}")
+        print(f"miss {hit['name']}")
 
-# names 过滤只找指定模板（未知名跳过）；threshold/region 语义同 find_image。
-print("--- 过滤批量识别（只找 start_button / close_x，阈值 0.85） ---")
+# The names filter matches only the listed templates (unknown names are
+# skipped); threshold/region semantics are the same as find_image.
+print("--- Filtered batch match (only start_button / close_x, threshold 0.85) ---")
 for hit in wingman.vision.template_find_all(["start_button", "close_x"], 0.85):
-    print(f"  {hit['name']}: {'命中' if hit['found'] else '未命中'}")
+    print(f"  {hit['name']}: {'hit' if hit['found'] else 'miss'}")
 
-# 典型用法：命中即点击
+# Typical usage: click when hit
 for hit in wingman.vision.template_find_all():
     if hit["found"] and hit["name"] == "close_x":
         wingman.input.click(hit["position"]["x"], hit["position"]["y"])
-        print("已点击 close_x")
+        print("clicked close_x")
         break
 
-# ========== 注销模板 ==========
+# ========== Unregistering templates ==========
 
-print("--- 注销 ---")
+print("--- Unregister ---")
 for name, _ in TEMPLATES:
     wingman.vision.template_remove(name)
 print("template_has('shop_icon') =", wingman.vision.template_has("shop_icon"))
 
-print("=== 完成 ===")
+print("=== Done ===")

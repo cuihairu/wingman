@@ -1,44 +1,44 @@
--- Wingman 宏录制示例
--- 演示如何录制和回放操作序列（单例函数式 API）
+-- Wingman macro recording example
+-- Demonstrates how to record and replay an operation sequence (singleton functional API)
 
 local wingman = require("wingman")
 
-print("=== 宏录制示例 ===")
+print("=== Macro Recording Example ===")
 
-print("录制将在 3 秒后开始...")
-print("请执行您想录制的操作")
+print("Recording will start in 3 seconds...")
+print("Perform the operations you want to record")
 wingman.util.sleep(3000)
 
--- 开始录制
+-- Start recording
 wingman.macro.start()
-print("录制中... 按 F10 键停止")
+print("Recording... press F10 to stop")
 
--- 等待用户停止
-wingman.util.sleep(10000)  -- 录制 10 秒
+-- Wait for the user to stop it
+wingman.util.sleep(10000)  -- record for 10 seconds
 
--- 停止录制
+-- Stop recording
 wingman.macro.stop()
-print(string.format("录制完成! 共录制 %d 个事件", wingman.macro.getEventCount()))
+print(string.format("Recording finished! %d events captured", wingman.macro.getEventCount()))
 
--- 保存为 Lua 脚本
+-- Save as a Lua script
 local luaPath = "scripts/recorded/auto_playback.lua"
 if wingman.macro.saveToLua(luaPath) then
-    print(string.format("已保存到: %s", luaPath))
+    print(string.format("Saved to: %s", luaPath))
 end
 
--- 保存为 JSON
+-- Save as JSON
 local jsonPath = "scripts/recorded/macro.json"
 if wingman.macro.saveToJSON(jsonPath) then
-    print(string.format("已保存到: %s", jsonPath))
+    print(string.format("Saved to: %s", jsonPath))
 end
 
--- 回放录制的宏
-print("\n准备回放...")
+-- Replay the recorded macro
+print("\nPreparing playback...")
 wingman.util.sleep(2000)
 
-print("回放中...")
-wingman.macro.playback(100, 1)  -- 100% 速度，播放 1 次
+print("Playing back...")
+wingman.macro.playback(100, 1)  -- 100% speed, play once
 
-print("回放完成!")
+print("Playback finished!")
 
-print("=== 完成 ===")
+print("=== Done ===")

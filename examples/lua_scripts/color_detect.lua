@@ -1,14 +1,14 @@
--- Wingman 颜色检测示例
--- 演示如何检测屏幕上的特定颜色
+-- Wingman color detection example
+-- Demonstrates how to detect a specific color on screen
 
 local wingman = require("wingman")
 
-print("=== 颜色检测示例 ===")
+print("=== Color Detection Example ===")
 
--- 定义要查找的颜色 (红色: 0xFF0000)
+-- Define the color to look for (red: 0xFF0000)
 local targetColor = 0xFF0000
 
--- 检测区域 (全屏)
+-- Detection region (full screen)
 local region = {
     x = 0,
     y = 0,
@@ -16,31 +16,31 @@ local region = {
     height = wingman.screen.getScreenHeight()
 }
 
--- 容差值
+-- Tolerance value
 local tolerance = 10
 
-print("正在搜索红色...")
+print("Searching for red...")
 
--- 查找单个颜色点（返回数组：result[1]=点表或nil，result[2]=是否找到）
+-- Find a single color point (returns array: result[1]=point table or nil, result[2]=whether found)
 local result = wingman.screen.findColor(targetColor, region, tolerance)
 
 if result[2] then
-    print(string.format("找到红色! 位置: (%d, %d)", result[1].x, result[1].y))
+    print(string.format("Red found! Location: (%d, %d)", result[1].x, result[1].y))
 
-    -- 在该位置点击
+    -- Click at that position
     wingman.input.click(result[1].x, result[1].y)
-    print("已点击")
+    print("Clicked")
 else
-    print("未找到红色")
+    print("Red not found")
 end
 
--- 查找所有红色点
-print("\n正在搜索所有红色点...")
+-- Find all red points
+print("\nSearching for all red points...")
 local points = wingman.screen.findColors(targetColor, region, tolerance, 10)
 
-print(string.format("找到 %d 个红色点", #points))
+print(string.format("Found %d red points", #points))
 for i, point in ipairs(points) do
     print(string.format("  [%d] (%d, %d)", i, point.x, point.y))
 end
 
-print("=== 完成 ===")
+print("=== Done ===")

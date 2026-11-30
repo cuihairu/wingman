@@ -1,15 +1,16 @@
-# Wingman Python 入门示例
-# 与 hello_world.lua 对应的最小示例：KV 存储 + 通知。
+# Wingman Python getting-started example
+# A minimal counterpart of hello_world.lua: KV store + notifications.
 #
-# 命名约定：所有模块函数同时暴露 camelCase 原名与 snake_case 别名
-# （如 enableAutoSave 也可写作 enable_auto_save）。推荐统一用
-# snake_case 书写，与 libs/python/typing 提供的桩一致。
+# Naming convention: every module function is exposed under both its camelCase
+# original name and a snake_case alias (e.g. enableAutoSave may also be written
+# enable_auto_save). Writing snake_case consistently is recommended, matching
+# the stubs provided by libs/python/typing.
 
 import wingman
 
-print("=== Python 入门示例 ===")
+print("=== Python Getting-Started Example ===")
 
-# ========== KV 存储 ==========
+# ========== KV store ==========
 
 wingman.kv.set("demo:name", "Wingman")
 wingman.kv.set("demo:count", "1")
@@ -17,22 +18,22 @@ wingman.kv.set("demo:count", "1")
 print("name =", wingman.kv.get("demo:name"))
 print("exists('demo:name') =", wingman.kv.exists("demo:name"))
 
-# 原生计数器（无需读改写）
+# Native counter (no read-modify-write needed)
 wingman.kv.incr("demo:count")
 print("count after incr =", wingman.kv.get("demo:count"))
 
-# 过期键：30 秒后自动消失
+# Expiring key: vanishes automatically after 30 seconds
 wingman.kv.set("demo:tmp", "soon-gone")
 wingman.kv.expire("demo:tmp", 30)
 print("ttl('demo:tmp') =", wingman.kv.ttl("demo:tmp"))
 
-# ========== 通知 ==========
+# ========== Notifications ==========
 
-wingman.notify.info("Python 脚本运行中")
-wingman.notify.toast("demo", "Python 脚本运行完成")
+wingman.notify.info("Python script running")
+wingman.notify.toast("demo", "Python script finished")
 
-# ========== 清理 ==========
+# ========== Cleanup ==========
 
 wingman.kv.delete(["demo:name", "demo:count", "demo:tmp"])
 
-print("=== 完成 ===")
+print("=== Done ===")

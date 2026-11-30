@@ -1,73 +1,73 @@
--- 自动点击器示例
--- 检测指定颜色并自动点击
+-- Auto clicker example
+-- Detect a specified color and click automatically
 
 local wingman = require("wingman")
 
--- 配置
+-- Configuration
 local CONFIG = {
-    -- 目标颜色 (红色)
+    -- Target color (red)
     targetColor = { r = 255, g = 0, b = 0 },
-    -- 搜索区域
+    -- Search region
     searchRegion = { x = 0, y = 0, width = 800, height = 600 },
-    -- 颜色容差
+    -- Color tolerance
     tolerance = 20,
-    -- 最大点击次数 (0 表示无限制)
+    -- Maximum number of clicks (0 means unlimited)
     maxClicks = 5,
-    -- 点击间隔 (毫秒)
+    -- Click interval (milliseconds)
     clickInterval = 1000,
-    -- 鼠标移动动画时间
+    -- Mouse move animation duration
     moveDuration = 200
 }
 
-print("=== 自动点击器 ===")
-print("目标颜色: RGB(" .. CONFIG.targetColor.r .. "," .. CONFIG.targetColor.g .. "," .. CONFIG.targetColor.b .. ")")
-print("搜索区域: " .. CONFIG.searchRegion.width .. "x" .. CONFIG.searchRegion.height)
-print("颜色容差: " .. CONFIG.tolerance)
-print("最大点击次数: " .. (CONFIG.maxClicks > 0 and CONFIG.maxClicks or "无限制"))
-print("按 Ctrl+C 停止脚本")
+print("=== Auto Clicker ===")
+print("Target color: RGB(" .. CONFIG.targetColor.r .. "," .. CONFIG.targetColor.g .. "," .. CONFIG.targetColor.b .. ")")
+print("Search region: " .. CONFIG.searchRegion.width .. "x" .. CONFIG.searchRegion.height)
+print("Color tolerance: " .. CONFIG.tolerance)
+print("Max clicks: " .. (CONFIG.maxClicks > 0 and CONFIG.maxClicks or "unlimited"))
+print("Press Ctrl+C to stop the script")
 print()
 
 local clickCount = 0
 local running = true
 
--- Ctrl+C 处理
+-- Ctrl+C handler
 function onExit()
     print()
-    print("=== 脚本停止 ===")
-    print("总点击次数: " .. clickCount)
+    print("=== Script stopped ===")
+    print("Total clicks: " .. clickCount)
     return
 end
 
--- 主循环
+-- Main loop
 while running do
-    -- 检查是否达到最大点击次数
+    -- Check whether the maximum number of clicks has been reached
     if CONFIG.maxClicks > 0 and clickCount >= CONFIG.maxClicks then
-        print("达到最大点击次数，脚本结束")
+        print("Reached max clicks, script ending")
         break
     end
 
-    -- 查找目标颜色（返回数组：result[1]=点表或nil，result[2]=是否找到）
+    -- Find the target color (returns array: result[1]=point table or nil, result[2]=whether found)
     local result = wingman.screen.findColor(CONFIG.targetColor, CONFIG.searchRegion, CONFIG.tolerance)
 
     if result[2] then
-        -- 找到目标，执行点击
+        -- Target found, perform click
         clickCount = clickCount + 1
-        local timestamp = wingman.util.getTime()  -- 沙箱禁用 os：epoch 毫秒
+        local timestamp = wingman.util.getTime()  -- os disabled in sandbox: epoch milliseconds
         local pt = result[1]
-        print("[" .. timestamp .. "] 找到目标! 点击 #" .. clickCount .. " at (" .. pt.x .. "," .. pt.y .. ")")
+        print("[" .. timestamp .. "] Target found! Click #" .. clickCount .. " at (" .. pt.x .. "," .. pt.y .. ")")
 
-        -- 移动鼠标并点击
+        -- Move the mouse and click
         wingman.input.move(pt.x, pt.y, CONFIG.moveDuration)
         wingman.input.delay(50)
-        wingman.input.click(pt.x, pt.y)  -- 左键为默认按钮
+        wingman.input.click(pt.x, pt.y)  -- left button is the default
 
-        -- 等待指定时间
+        -- Wait the specified time
         wingman.input.delay(CONFIG.clickInterval)
     else
-        -- 未找到目标
-        print("未找到目标，等待...")
+        -- Target not found
+        print("Target not found, waiting...")
         wingman.input.delay(500)
     end
 end
 
-print("脚本结束")
+print("Script ended")

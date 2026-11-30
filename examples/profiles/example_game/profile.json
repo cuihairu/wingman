@@ -1,11 +1,11 @@
 {
   "id": "example_game",
-  "name": "示例游戏",
+  "name": "Example Game",
   "version": "1.0.0",
-  "description": "示例游戏自动化配置文件",
+  "description": "Example game automation profile",
 
   "window": {
-    "title": "游戏窗口",
+    "title": "Game Window",
     "processName": "game.exe",
     "exactMatch": false,
     "fullscreen": false
