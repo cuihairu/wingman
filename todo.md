@@ -239,7 +239,9 @@
 - [x] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-007（第七批：补漏——批次 2/3/6 的 agent 漏掉的 26 文件（lib/wingman/src 19 + apps/agent 7，~38 行纯注释，零断言耦合），亲自逐行翻译；lib/wingman 与 apps/agent 非 test 源码 CJK 归零（余 vision_module.cpp 2 行 + agent.cpp 9 行 i18n-keep，均有测试断言依据）；core_tests 2385/2287 过/0 失败，全量构建+边界门绿；commit `i18n: translate lib/wingman and apps/agent leftovers batch 7`）
 - [x] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-008（第八批：orchestrator/dashboard 前 40 非 locale 文件（config 5 + jest.config + src root/components 9 + RemoteDesktop 7 + 页面 17 + branding/access/requestErrorConfig 2）；注释全部英译；中文字符串字面量=UI 文案（message/JSX/placeholder/ProColumns label 等）+ 被 jest 精确断言的文案，全部保留中文并加 i18n-keep 标记（含 loading.js 模板字面量内 2 行、types/cache 模板 mock 数据 2 文件跳过=Ant Design Pro 模板夹具）；修复并行 agent 引入的 3 处 JSX 空格瑕疵（`解锁 {}`等）+prettier 重排 10 文件；本地 tsc 0 错/jest 449 全过/eslint 0 error/prettier 齐/max build 绿；commit `i18n: translate orchestrator/dashboard batch 8`）
 - [x] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-009（第九批：orchestrator/dashboard 收尾 40 文件（types 2 + services 13 + utils 3 + pages 12 + 前批小尾巴 10，~587 行）；类型/服务/页面注释英译；中文字符串=UI 文案/被 jest 断言的错误串（remote/vault/login/rateLimit 等）全部保留加 i18n-keep；`断开` 为后端错误关键字分类器中文字面量保留（改英译会破坏分类）；本地 tsc 0 错/jest 449 过/eslint 0 error/prettier 无新增偏差；commit `i18n: translate orchestrator/dashboard batch 9`）
-- [ ] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-010
+- [x] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-010（第十批：apps/gui 41 文件（src-tauri Rust 17 + stores 11 + 组件/布局 4 + 路由页 4 + App/css/vitest.config 等 5，~700 行）；Rust `//!` 文档与 TS store 架构头注释全英译；GUI 可见文案（托盘菜单、Svelte 页面、store 日志、IPC 错误串、dev mock 配置名等）全部保留加 i18n-keep；script_files.rs 2 条 Rust 单测 assert 消息（零外部引用）英译；vitest 529 全过 + cargo check 绿 + rustfmt 偏差 15 文件经 HEAD 基线比对证实为存量非本批引入；commit `i18n: translate apps/gui batch 10`）
+- [ ] I18N-DRAIN · P1 · 存量中文注释翻译下一批（40 文件/批，完成后勾此写新一条接力；全仓归零则只勾不写）——I18N-DRAIN-011
+
 
 
 
