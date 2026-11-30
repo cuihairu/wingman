@@ -1,41 +1,47 @@
 /**
- * 错误与降级展示（公共件，设计 §7 第 3 条第 3 件）。
+ * Error and degradation UI (shared module, design §7 item 3, third piece).
  *
- * 远控链路的失败分三类，处置完全不同，UI 必须区分（第二方 dashboard
- * 复刻时最容易把这三类揉成一句「连接失败」）：
+ * Remote-session failures fall into three categories with completely
+ * different handling, which the UI must distinguish (the most common mistake
+ * when a second dashboard copies this is collapsing all three into one
+ * generic "connection failed"):
  *
- *  | 类别 | 典型来源 | 处置 |
+ *  | Category | Typical source | Handling |
  *  |---|---|---|
- *  | 权限拒绝 | 403 desktop:control 缺失 / RBAC | 引导申请权限，**不重试** |
- *  | 能力未配置 | 501 录制未配置、guacd 不可达 | 展示后端 hint（配置指引） |
- *  | 瞬时断链 | 隧道异常断开 | 提示重新打开（票据一次性，**无法原地重连**） |
+ *  | Permission denied | 403 desktop:control / RBAC | Guide to request access, **no retry** |
+ *  | Capability unconfigured | 501 recording not set, guacd down | Show backend hint |
+ *  | Transient disconnect | tunnel dropped | Reopen (one-shot ticket, **no in-place reconnect**) |
  *
- * 票据一次性是硬约束：common-js 侧无法在原连接上重握手，所以「重试」
- * 只能是重新申请票据 + 重建会话，由消费方决定是否自动做。
+ * Single-use tickets are a hard constraint: common-js cannot re-handshake on
+ * the existing connection, so "retry" can only mean issuing a fresh ticket
+ * and rebuilding the session; whether to do that automatically is up to the
+ * consumer.
  */
 
-/** 错误分类（决定 UI 语气与是否可重试） */
+/** Error classification (determines UI tone and whether retry makes sense) */
 export type RemoteErrorKind = 'permission' | 'unconfigured' | 'disconnected' | 'unknown';
 
 export interface ClassifiedRemoteError {
   kind: RemoteErrorKind;
-  /** 面向用户的标题 */
+  /** User-facing title */
   title: string;
-  /** 面向用户的说明（保留后端原文，不二次臆造） */
+  /** User-facing detail (preserves the backend's original text, no invented copy) */
   detail: string;
-  /** 是否值得重试：权限与配置问题重试无意义 */
+  /** Whether retrying is worthwhile: pointless for permission and configuration problems */
   retryable: boolean;
 }
 
 /**
- * classifyRemoteError 从错误串判定类别。
+ * classifyRemoteError decides the category from the error string.
  *
- * 判定用服务端返回的原文（Go handler 的 error 字段是稳定契约，见
- * handlers/guacamole.go / recordings.go），不靠猜：命中权限码、
- * 501 hint 或 permission required 字样即判定，不匹配则落 unknown 走通用文案。
+ * Classification uses the raw server response (the Go handler's error field
+ * is a stable contract, see handlers/guacamole.go / recordings.go), not
+ * guessing: a permission code, 501 hint or "permission required" wording
+ * decides the case; anything else falls back to unknown with generic copy.
  *
- * detail 一律是原文或其兜底：命中的三类分支条件本身就要求 text 非空
- * （含关键词），故不存在「命中分支但原文为空」的情况，无需二次兜底。
+ * detail is always the original text or its fallback: all three matched
+ * branches require non-empty text (containing keywords), so there is no
+ * "matched branch with empty original" case and no second fallback needed.
  */
 export function classifyRemoteError(raw: string): ClassifiedRemoteError {
   const text = (raw || '').trim();
@@ -44,7 +50,7 @@ export function classifyRemoteError(raw: string): ClassifiedRemoteError {
   if (lower.includes('permission') || lower.includes('forbidden') || lower.includes('required')) {
     return {
       kind: 'permission',
-      title: '权限不足',
+      title: '权限不足', // i18n-keep
       detail: text,
       retryable: false,
     };
@@ -57,37 +63,39 @@ export function classifyRemoteError(raw: string): ClassifiedRemoteError {
   ) {
     return {
       kind: 'unconfigured',
-      title: '能力未配置',
+      title: '能力未配置', // i18n-keep
       detail: text,
       retryable: false,
     };
   }
   if (lower.includes('断开') || lower.includes('disconnect') || lower.includes('closed')) {
+    // i18n-keep
     return {
       kind: 'disconnected',
-      title: '会话已断开',
+      title: '会话已断开', // i18n-keep
       detail: text,
       retryable: true,
     };
   }
   return {
     kind: 'unknown',
-    title: '桌面连接失败',
-    detail: text || '桌面连接失败',
+    title: '桌面连接失败', // i18n-keep
+    detail: text || '桌面连接失败', // i18n-keep
     retryable: true,
   };
 }
 
 export interface RemoteErrorNoticeProps {
-  /** 后端 error / 异常 message 原文 */
+  /** Raw backend error / exception message */
   error: string;
-  /** 重试回调（不传则不渲染重试按钮） */
+  /** Retry callback (no retry button rendered when omitted) */
   onRetry?: () => void;
 }
 
 /**
- * RemoteErrorNotice 错误提示条。权限/配置类不渲染重试（重试无意义，
- * 反而诱导用户反复点）；瞬时/未知类在给了 onRetry 时渲染。
+ * RemoteErrorNotice error banner. Permission/configuration cases render no
+ * retry (retrying is pointless and only invites repeated clicking); transient
+ * and unknown cases render it when onRetry is provided.
  */
 export default function RemoteErrorNotice({ error, onRetry }: RemoteErrorNoticeProps) {
   if (!error) {
@@ -108,11 +116,13 @@ export default function RemoteErrorNotice({ error, onRetry }: RemoteErrorNoticeP
       <strong>{info.title}</strong>
       <div style={{ fontSize: 12, marginTop: 2 }}>{info.detail}</div>
       {onRetry && info.retryable && <ButtonLike onClick={onRetry}>重试</ButtonLike>}
+      {/* i18n-keep */}
     </div>
   );
 }
 
-// 局部按钮：避免为一个重试按钮把整个 antd Button 的样式语义带进公共件
+// Local button: avoid pulling all of antd Button's style semantics into the
+// shared module just for one retry button
 function ButtonLike({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
   return (
     <button

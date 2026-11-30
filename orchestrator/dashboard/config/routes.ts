@@ -1,10 +1,10 @@
 /**
- * @name umi 的路由配置
- * @description Wingman 游戏自动化控制引擎 - 路由配置
+ * @name Umi route config
+ * @description Wingman game automation control engine - route config
  * @doc https://umijs.org/docs/guides/routes
  */
 export default [
-  // 用户登录
+  // User login
   {
     path: '/user',
     layout: false,
@@ -16,19 +16,19 @@ export default [
       },
     ],
   },
-  // 主页
+  // Home page
   {
     path: '/',
     component: './Welcome',
   },
-  // Agent 管理
+  // Agent management
   {
     path: '/agents',
     name: 'Agents',
     icon: 'api',
     component: './Agents',
   },
-  // 团队协作（多 agent 协作团队与团队收件箱推送）
+  // Team collaboration (multi-agent teams and team inbox push)
   {
     path: '/teams',
     name: 'Teams',
@@ -36,35 +36,35 @@ export default [
     component: './Teams',
     access: 'canAgentManage',
   },
-  // 工作流管理
+  // Workflow management
   {
     path: '/workflows',
     name: 'Workflows',
     icon: 'block',
     component: './Workflows',
   },
-  // 执行记录（ADR: Execution as the Platform Core Object）
+  // Execution records (ADR: Execution as the Platform Core Object)
   {
     path: '/executions',
     name: 'Executions',
     icon: 'history',
     component: './Executions',
   },
-  // 脚本管理
+  // Script management
   {
     path: '/scripts',
     name: 'Scripts',
     icon: 'file',
     component: './Scripts',
   },
-  // 游戏监控
+  // Game monitoring
   {
     path: '/monitor',
     name: 'Monitor',
     icon: 'desktop',
     component: './Monitor',
   },
-  // 用户中心
+  // User center
   {
     path: '/account',
     name: 'Account',
@@ -86,21 +86,21 @@ export default [
       },
     ],
   },
-  // 支持反馈
+  // Support feedback
   {
     path: '/support/feedback',
     name: 'Feedback',
     icon: 'message',
     component: './Support/Feedback',
   },
-  // 设置
+  // Settings
   {
     path: '/settings',
     name: 'Settings',
     icon: 'setting',
     component: './Settings',
   },
-  // 管理员审计
+  // Admin audit
   {
     path: '/admin',
     name: 'Admin',
@@ -148,7 +148,7 @@ export default [
       },
     ],
   },
-  // 错误页面
+  // Error pages
   {
     path: '/403',
     layout: false,

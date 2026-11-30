@@ -23,7 +23,7 @@ const Footer: React.FC = () => {
         },
         {
           key: 'docs',
-          title: '文档',
+          title: '文档', // i18n-keep
           href: 'https://github.com/cuihairu/wingman/tree/main/docs',
           blankTarget: true,
         },

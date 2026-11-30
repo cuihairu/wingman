@@ -1,16 +1,19 @@
 /**
- * 监看/接管状态条 + 工具栏（公共件，设计 §7 第 3 条第 4 件）。
+ * View-only/takeover status bar + toolbar (shared component, design §7 clause 3 item 4).
  *
- * 抽出理由：模式语义（监看 = 无输入注入 + 无发送入口）是**安全约束**，
- * 必须两处 UI 用同一份判定，否则第二方很容易只隐藏一半。工具栏把
- * 「录制指示 / 剪贴板 / 文件传输」三块收在一个组件里，两处 dashboard
- * 只需传 props。
+ * Reason for extraction: the mode semantics (view-only = no input injection +
+ * no send entry points) are a **security constraint** and both UIs must use the
+ * same decision, otherwise a second-party integration could easily hide only
+ * half of it. The toolbar groups "recording indicator / clipboard / file
+ * transfer" in one component so both dashboards only pass props.
  *
- * 约束（设计 §14/§15/§16）：
- *  - 监看模式：隐藏剪贴板发送与上传启用（网关不解析指令，UI 层不给入口
- *    是无歧义的约束）；
- *  - VNC 无文件通道（RFB 协议层没有），整块文件 UI 不渲染；
- *  - 录制中明示「按键内容不会被录入录像」（安全默认，设计 §16）。
+ * Constraints (design §14/§15/§16):
+ *  - view-only mode: hide clipboard send and upload (the gateway does not
+ *    parse commands, so withholding UI entry points is an unambiguous guard);
+ *  - VNC has no file channel (none at the RFB protocol layer), so the whole
+ *    file UI is not rendered;
+ *  - while recording, make it explicit that "keystroke contents are not
+ *    recorded" (secure default, design §16).
  */
 import { useRef, useState } from 'react';
 import { Badge, Button, Input, Space, Tooltip, Typography } from 'antd';
@@ -29,28 +32,29 @@ const { Text } = Typography;
 
 export interface RemoteDesktopToolbarProps {
   protocol: RemoteProtocol;
-  /** true 监看 / false 接管 */
+  /** true = view-only / false = takeover */
   readOnly: boolean;
-  /** 会话是否录制中（控制红色指示） */
+  /** Whether the session is being recorded (drives the red indicator) */
   record: boolean;
-  /** 最近一次收到的远端剪贴板文本（空串 = 无） */
+  /** Most recent remote clipboard text (empty string = none) */
   clipboard: string;
-  /** 发送到远端剪贴板（监看模式下按钮不渲染） */
+  /** Send to the remote clipboard (button not rendered in view-only mode) */
   onSendClipboard: (text: string) => void;
-  /** 复制远端剪贴板到本机（需用户手势，由消费方执行 navigator.clipboard） */
+  /** Copy remote clipboard to local (requires a user gesture; caller runs navigator.clipboard) */
   onCopyToLocal: (text: string) => void;
-  /** 选择文件上传（监看模式禁用；VNC 无入口） */
+  /** Pick files to upload (disabled in view-only mode; no entry point for VNC) */
   onUploadFiles: (files: FileList | null) => void;
-  /** 文件浏览器（§15 SSH/SFTP 树）：已就绪（文件系统对象已上报）才可打开。
-      可选（缺省视为未就绪/收起）——第二方可以完全不用浏览器。 */
+  /** File browser (§15 SSH/SFTP tree): openable only when ready (filesystem
+      object reported). Optional — absence means not ready/collapsed; a second
+      party may omit the browser entirely. */
   fileBrowserReady?: boolean;
-  /** 浏览器当前是否展开 */
+  /** Whether the browser is currently expanded */
   fileBrowserOpen?: boolean;
-  /** 展开/收起文件浏览器 */
+  /** Expand/collapse the file browser */
   onToggleFileBrowser?: () => void;
 }
 
-/** RemoteDesktopToolbar 工具栏（无连接逻辑，纯粹受控渲染）。 */
+/** RemoteDesktopToolbar toolbar (no connection logic; purely controlled rendering). */
 export default function RemoteDesktopToolbar({
   protocol,
   readOnly,
@@ -82,14 +86,16 @@ export default function RemoteDesktopToolbar({
 
   const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     onUploadFiles(e.target.files);
-    // 复位 e.target 自身（不查 ref：input 恒在，查 ref 是不可达分支），
-    // 否则连续选同一个文件不会再触发 change
+    // Reset e.target itself (no ref lookup: the input is always present, so the
+    // ref branch would be unreachable), otherwise picking the same file again
+    // will not fire change
     e.target.value = '';
   };
 
   return (
     <Space direction="vertical" style={{ width: '100%' }} size="small">
-      {/* 会话模式条：监看/接管语义明示（监看 = 远端键鼠不被本机接管） */}
+      {/* Session mode bar: make view-only/takeover semantics explicit
+          (view-only = the local machine does not take over remote mouse/keyboard) */}
       <Space size="small">
         <Badge
           color={readOnly ? 'blue' : 'green'}
@@ -97,6 +103,7 @@ export default function RemoteDesktopToolbar({
             <Text type="secondary" style={{ fontSize: 12 }}>
               {readOnly ? <EyeOutlined /> : <DesktopOutlined />}{' '}
               {readOnly ? '监看模式：键鼠输入不注入远端' : '接管模式：本机键鼠即远端键鼠'}
+              {/* i18n-keep */}
             </Text>
           }
         />
@@ -106,17 +113,17 @@ export default function RemoteDesktopToolbar({
             status="processing"
             text={
               <Text type="secondary">
-                <VideoCameraOutlined /> 会话录制中（按键内容不会被录入录像）
+                <VideoCameraOutlined /> 会话录制中（按键内容不会被录入录像）{/* i18n-keep */}
               </Text>
             }
           />
         )}
       </Space>
 
-      {/* 剪贴板（设计 §14）：接收全协议可用；发送仅接管模式 */}
+      {/* Clipboard (design §14): receive on all protocols; send only in takeover mode */}
       <Space style={{ width: '100%', justifyContent: 'space-between' }} align="start">
         <Text type="secondary" style={{ whiteSpace: 'nowrap', lineHeight: '32px' }}>
-          剪贴板
+          剪贴板{/* i18n-keep */}
         </Text>
         <div style={{ flex: 1, minWidth: 0 }}>
           {clipboard ? (
@@ -125,12 +132,12 @@ export default function RemoteDesktopToolbar({
                 {clipboard}
               </Text>
               <Button size="small" icon={<CopyOutlined />} onClick={() => onCopyToLocal(clipboard)}>
-                复制到本地
+                复制到本地{/* i18n-keep */}
               </Button>
             </Space>
           ) : (
             <Text type="secondary" style={{ fontSize: 12 }}>
-              远端复制内容将显示在这里
+              远端复制内容将显示在这里{/* i18n-keep */}
             </Text>
           )}
         </div>
@@ -138,7 +145,7 @@ export default function RemoteDesktopToolbar({
       {!readOnly && (
         <Space.Compact style={{ width: '100%' }}>
           <Input
-            placeholder="输入文本发送到远端剪贴板"
+            placeholder="输入文本发送到远端剪贴板" // i18n-keep
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onPressEnter={submitClipboard}
@@ -150,19 +157,20 @@ export default function RemoteDesktopToolbar({
             onClick={submitClipboard}
             disabled={!draft.trim()}
           >
-            发送
+            发送{/* i18n-keep */}
           </Button>
         </Space.Compact>
       )}
 
-      {/* 文件传输（设计 §15）：SSH 走 SFTP、RDP 走驱动器重定向；VNC 无通道 */}
+      {/* File transfer (design §15): SSH uses SFTP, RDP uses drive redirection; VNC has no channel */}
       {caps.fileTransfer && (
         <Space>
           <Button size="small" icon={<UploadOutlined />} disabled={readOnly} onClick={pickFiles}>
             上传文件{readOnly ? '（监看模式不可用）' : ''}
+            {/* i18n-keep */}
           </Button>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            {caps.fileTransferHint}；远端下发的文件自动下载
+            {caps.fileTransferHint}；远端下发的文件自动下载{/* i18n-keep */}
           </Text>
           <input
             ref={fileInputRef}
@@ -175,12 +183,13 @@ export default function RemoteDesktopToolbar({
         </Space>
       )}
 
-      {/* 文件浏览器（§15 SSH/SFTP 树）：仅 SSH；SFTP 对象上报后才可用。
-          监看模式同样可浏览/下载（只读动作），上传入口在浏览器内部按
-          readOnly 隐藏——与剪贴板「收全协议、发仅接管」先例一致。 */}
+      {/* File browser (§15 SSH/SFTP tree): SSH only; usable once the SFTP object is
+          reported. View-only mode can still browse/download (read-only actions); the
+          upload entry inside the browser is hidden per readOnly — consistent with the
+          clipboard precedent of "receive on all protocols, send only in takeover". */}
       {protocol === 'ssh' && (
         <Tooltip
-          title={fileBrowserReady ? '浏览远端文件（列目录/下载/上传）' : '等待 SFTP 通道就绪…'}
+          title={fileBrowserReady ? '浏览远端文件（列目录/下载/上传）' : '等待 SFTP 通道就绪…'} // i18n-keep
         >
           <Button
             size="small"
@@ -190,7 +199,7 @@ export default function RemoteDesktopToolbar({
             onClick={() => onToggleFileBrowser?.()}
             data-testid="remote-fs-toggle"
           >
-            文件浏览
+            文件浏览{/* i18n-keep */}
           </Button>
         </Tooltip>
       )}

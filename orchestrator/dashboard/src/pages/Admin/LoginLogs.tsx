@@ -40,8 +40,8 @@ export default function LoginLogsPage() {
     load();
   }, [load]);
 
-  // OS/Browser 过滤基于 UA 在客户端进行（后端不支持），仅作用于当前页与导出。
-  // 分页由后端完成：rows 已是当前页数据，这里不再做本地二次分页。
+  // OS/Browser filtering happens client-side from the UA (not supported by the backend) and applies only to the current page and export.
+  // Pagination is done by the backend: rows are already the current page data, so no second local pagination here.
   const filtered = useMemo(() => {
     return rows.filter((event) => {
       const ua = String(event.meta?.ua || event.meta?.user_agent || '');

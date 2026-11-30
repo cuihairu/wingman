@@ -1,23 +1,25 @@
 /**
- * 远程桌面公共件出口（Guacamole 像素面，设计 §7 第 3 条）。
+ * Remote desktop shared-module entry point (Guacamole pixel surface, design §7 item 3).
  *
- * 消费方只需从这里 import；第二方 dashboard（cockpit）按同一入口接入，
- * 避免各自复制连接管理逻辑导致协议细节分叉（设计 §7 第 3 条明确禁止
- * 复制粘贴）。四件的对应关系：
+ * Consumers import only from here; the second dashboard (cockpit) plugs in
+ * through the same entry, avoiding each copying connection-management logic
+ * and forking the protocol details (design §7 item 3 explicitly forbids the
+ * copy-paste). The four pieces map to:
  *
- *  - 连接生命周期 hook → useGuacamoleSession
- *  - 票据获取客户端   → TicketClient（接口）+ createWingmanTicketClient
- *  - 错误与降级展示   → RemoteErrorNotice / classifyRemoteError
- *  - 监看接管与工具栏 → RemoteDesktopToolbar
+ *  - connection lifecycle hook → useGuacamoleSession
+ *  - ticket client             → TicketClient (interface) + createWingmanTicketClient
+ *  - error & degradation UI    → RemoteErrorNotice / classifyRemoteError
+ *  - view/takeover + toolbar   → RemoteDesktopToolbar
  */
 import { createRemoteTicket, guacamoleWSPath } from '@/services/remote';
 import type { RemoteSessionParams, TicketClient } from './types';
 
-/** wingman 默认票据客户端（对接本仓 Go server 的 /api/remote/*） */
+/** wingman default ticket client (talks to this repo's Go server /api/remote/*) */
 export const createWingmanTicketClient = (): TicketClient => ({
   issueTicket: (params: RemoteSessionParams) => createRemoteTicket(params),
-  // 只返回干净基址：票据由 useGuacamoleSession 作为 connect 数据传递
-  // （WebSocketTunnel.connect 会拼 `base + '?' + data`，见 guacamoleWSPath 注释）
+  // Returns a clean base URL only: the ticket is passed by
+  // useGuacamoleSession as the connect data (WebSocketTunnel.connect
+  // concatenates `base + '?' + data`; see the guacamoleWSPath comment)
   tunnelURL: () => guacamoleWSPath(),
 });
 

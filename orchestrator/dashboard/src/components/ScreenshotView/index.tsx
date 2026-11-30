@@ -67,11 +67,14 @@ const ScreenshotView: React.FC<ScreenshotViewProps> = ({ width = '100%', height 
 
   return (
     <Card
-      title="游戏画面"
+      title="游戏画面" /* i18n-keep */
       extra={
         <Space>
           <Text type="secondary">{dimensions && `${dimensions.width}x${dimensions.height}`}</Text>
-          <Text type="secondary">更新于: {formatTime(timestamp)}</Text>
+          <Text type="secondary">
+            更新于: {formatTime(timestamp)}
+            {/* i18n-keep */}
+          </Text>
           <Switch checked={enabled} onChange={handleToggle} size="small" />
           <Button
             icon={<ReloadOutlined />}
@@ -79,7 +82,7 @@ const ScreenshotView: React.FC<ScreenshotViewProps> = ({ width = '100%', height 
             onClick={handleRefresh}
             loading={loading}
             disabled={!enabled}
-            aria-label="刷新画面"
+            aria-label="刷新画面" /* i18n-keep */
           />
         </Space>
       }
@@ -108,23 +111,23 @@ const ScreenshotView: React.FC<ScreenshotViewProps> = ({ width = '100%', height 
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 <span style={{ color: 'rgba(255, 255, 255, 0.65)' }}>
-                  连接 Agent 后此处将实时显示游戏画面
+                  连接 Agent 后此处将实时显示游戏画面{/* i18n-keep */}
                 </span>
               }
             />
           ) : (
             <Result
               status="error"
-              title={<span style={{ color: '#ffffff' }}>画面流未连接</span>}
+              title={<span style={{ color: '#ffffff' }}>画面流未连接{/* i18n-keep */}</span>}
               subTitle={
                 <span style={{ color: 'rgba(255, 255, 255, 0.65)' }}>
-                  无法接收游戏画面，请检查与 Agent 的连接后重试
+                  无法接收游戏画面，请检查与 Agent 的连接后重试{/* i18n-keep */}
                 </span>
               }
             />
           )
         ) : (
-          <Text type="secondary">预览已关闭</Text>
+          <Text type="secondary">预览已关闭{/* i18n-keep */}</Text>
         )}
       </div>
     </Card>

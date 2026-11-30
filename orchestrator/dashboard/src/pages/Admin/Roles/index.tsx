@@ -65,7 +65,7 @@ export default function RolesPage() {
     loadPerms();
   }, []);
 
-  // 权限按类别分组，便于编辑时展示
+  // Group permissions by category for easier display while editing
   const groupedPermissions = useMemo(() => {
     const groups: Record<string, AdminPermission[]> = {};
     for (const p of permissions) {
@@ -283,7 +283,7 @@ export default function RolesPage() {
   );
 }
 
-// 按类别分组的权限多选组件
+// Multi-select permission picker grouped by category
 function PermissionSelect({
   grouped,
   disabled,

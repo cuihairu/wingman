@@ -1,14 +1,16 @@
 /**
- * 会话录像回放面板（公共件，设计 §16「回放」）。
+ * Session recording replay panel (shared component, design §16 "Replay").
  *
- * 受控 Modal：调用方（录像列表）给 name + load（取回录像 Blob 的动作）
- * 后，这里拉取 → SessionRecording 本地解析 → canvas 回放。播放/暂停/
- * 拖动进度全是浏览器本地行为（blob 解析 + canvas 绘制），不经网关、
- * 无注入面；取回录像的鉴权与审计在 recordings API（desktop:view，
- * desktop.recording_download）。
+ * Controlled Modal: the caller (recording list) supplies name + load (an action
+ * that fetches the recording Blob); this component fetches → parses locally with
+ * SessionRecording → replays on canvas. Play/pause/seek are all local browser
+ * behaviors (blob parsing + canvas drawing), bypassing the gateway with no
+ * injection surface; auth and audit for fetching recordings live in the
+ * recordings API (desktop:view, desktop.recording_download).
  *
- * 边界说明：不做变速播放——1.5.0 SessionRecording 没有变速 API，
- * 自行重排帧时序等于复刻解析器，不值得。
+ * Scope note: no variable-speed playback — 1.5.0 SessionRecording has no speed
+ * API; re-sequencing frame timing ourselves would duplicate the parser and is
+ * not worth it.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, Slider, Space, Spin, Typography } from 'antd';
@@ -18,14 +20,15 @@ import type { RecordingPlayer } from './recordingPlayer';
 
 const { Text } = Typography;
 
-/** 回放画面舞台高度（px）；宽度随 Modal，画面按舞台等比缩放 */
+/** Replay stage height (px); width follows the Modal, picture scales to fit */
 const STAGE_HEIGHT = 460;
 
 export interface RemoteRecordingPlayerProps {
   open: boolean;
-  /** 录像文件名（标题与加载标识） */
+  /** Recording filename (title and load identifier) */
   name: string;
-  /** 取回录像内容的动作（服务层 fetchRecordingBlob 的注入点，便于复用/测试） */
+  /** Action to fetch recording content (injection point for the service-layer
+   *  fetchRecordingBlob, for reuse/testing) */
   load: () => Promise<Blob>;
   onClose: () => void;
 }
@@ -46,11 +49,12 @@ export default function RemoteRecordingPlayer({
   const [attempt, setAttempt] = useState(0);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<RecordingPlayer | null>(null);
-  // load 走 ref：调用方常给内联箭头，进依赖会每次父渲染都重建播放器
+  // load goes through a ref: callers often pass inline arrows; in the
+  // dependencies it would rebuild the player on every parent render
   const loadRef = useRef(load);
   loadRef.current = load;
 
-  /** 按舞台尺寸等比缩放画面（解析完成前分辨率未知，跳过） */
+  /** Scale the picture proportionally to the stage (resolution unknown until parsing completes, so skip) */
   const fitScale = useCallback(() => {
     const stage = stageRef.current;
     const player = playerRef.current;
@@ -83,8 +87,8 @@ export default function RemoteRecordingPlayer({
           onReady: (ms) => {
             setDuration(ms);
             setPhase('ready');
-            // 等一拍让 stage 先挂出画面再量尺寸（分辨率没落定时
-            // onDisplayResize 会再触发一次 fitScale）
+            // Wait a tick for the stage to mount the picture before measuring
+            // (onDisplayResize fires fitScale again once the resolution settles)
             requestAnimationFrame(() => fitScale());
           },
           onError: (message) => {
@@ -105,7 +109,7 @@ export default function RemoteRecordingPlayer({
           return;
         }
         setPhase('error');
-        setErrorMsg(e instanceof Error ? e.message : '录像加载失败');
+        setErrorMsg(e instanceof Error ? e.message : '录像加载失败'); // i18n-keep
       });
     return () => {
       disposed = true;
@@ -128,13 +132,15 @@ export default function RemoteRecordingPlayer({
 
   const handleSeek = (value: number) => {
     playerRef.current?.seek(value);
-    // seek 回调链经 onseek 回流；这里先手工置位避免拖动中回弹
+    // The seek callback flows back via onseek; set locally first to avoid
+    // bouncing back while dragging
     setPosition(value);
   };
 
   const renderStage = () => {
     if (phase === 'loading') {
-      // Spin 的 tip 在无子内容时不渲染（antd v5 实测），文案独立成节点
+      // Spin's tip does not render without children (antd v5 observed), so the
+      // text is a separate node
       return (
         <div
           className="remote-recording-loading"
@@ -142,7 +148,7 @@ export default function RemoteRecordingPlayer({
         >
           <Spin />
           <Typography.Text type="secondary" style={{ marginLeft: 12 }}>
-            正在加载录像…
+            正在加载录像…{/* i18n-keep */}
           </Typography.Text>
         </div>
       );
@@ -152,11 +158,11 @@ export default function RemoteRecordingPlayer({
         <Alert
           type="error"
           showIcon
-          message="录像无法回放"
+          message="录像无法回放" // i18n-keep
           description={errorMsg}
           action={
             <Button size="small" icon={<ReloadOutlined />} onClick={() => setAttempt((n) => n + 1)}>
-              重试
+              重试{/* i18n-keep */}
             </Button>
           }
         />
@@ -168,12 +174,12 @@ export default function RemoteRecordingPlayer({
   return (
     <Modal
       open={open}
-      title={`回放：${name}`}
+      title={`回放：${name}`} // i18n-keep
       width={960}
       destroyOnClose
       footer={
         <Button type="primary" onClick={onClose}>
-          关闭
+          关闭{/* i18n-keep */}
         </Button>
       }
       onCancel={onClose}
@@ -197,7 +203,7 @@ export default function RemoteRecordingPlayer({
           shape="circle"
           icon={playing ? <PauseOutlined /> : <CaretRightOutlined />}
           disabled={phase !== 'ready'}
-          aria-label={playing ? '暂停' : '播放'}
+          aria-label={playing ? '暂停' : '播放'} // i18n-keep
           onClick={() => playerRef.current?.toggle()}
         />
         <Slider

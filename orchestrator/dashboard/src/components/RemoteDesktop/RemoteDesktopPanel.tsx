@@ -1,18 +1,19 @@
 /**
- * 远程桌面面板（公共件主出口）。
+ * Remote desktop panel (main shared-component entry point).
  *
- * 组件分层（设计 §7 第 3 条的四件都在这里汇合成可用单元）：
+ * Component layering (the four pieces of design §7 clause 3 converge here into
+ * a usable unit):
  *
- *   useGuacamoleSession   连接生命周期（票据→WS→guacd），零 UI
- *   RemoteDesktopToolbar  监看/接管 + 录制指示 + 剪贴板 + 文件
- *   RemoteErrorNotice     错误分类与降级展示
- *   base64                流载荷编解码
- *   types                 TicketClient / 协议能力
+ *   useGuacamoleSession   connection lifecycle (ticket → WS → guacd), zero UI
+ *   RemoteDesktopToolbar  view-only/takeover + recording indicator + clipboard + files
+ *   RemoteErrorNotice     error classification and fallback presentation
+ *   base64                stream payload encode/decode
+ *   types                 TicketClient / protocol capabilities
  *
- * 消费方（wingman Agents 页的 RemoteDesktopModal、cockpit drawer 等）只需：
- *   1) 提供 TicketClient（票据申请 + WS URL）；
- *   2) 传连接参数；
- *   3) 决定容器（Modal / Drawer / 全屏 div）——面板本身不假定容器。
+ * Consumers (wingman Agents page RemoteDesktopModal, cockpit drawer, etc.) only need to:
+ *   1) provide a TicketClient (ticket issue + WS URL);
+ *   2) pass connection params;
+ *   3) decide the container (Modal / Drawer / full-screen div) — the panel assumes none.
  */
 import { useCallback, useRef, useState } from 'react';
 import { Spin, message } from 'antd';
@@ -23,28 +24,30 @@ import { useGuacamoleSession } from './useGuacamoleSession';
 import type { RemoteFileOpAudit, RemoteSessionParams, TicketClient } from './types';
 
 export interface RemoteDesktopPanelProps {
-  /** true 建连 / false 断开（受控） */
+  /** true = connect / false = disconnect (controlled) */
   active: boolean;
-  /** 连接参数（任一字段变化即重建会话——票据一次性无法复用） */
+  /** Connection params (any field change rebuilds the session — tickets are single-use) */
   params: RemoteSessionParams;
-  /** 票据客户端（注入式，便于第二方对接自己的 API base，DG-6） */
+  /** Ticket client (injected so a second party can plug in its own API base, DG-6) */
   ticketClient: TicketClient;
-  /** 画布高度（px），默认 480 */
+  /** Canvas height (px), default 480 */
   height?: number;
-  /** 关闭回调：仅在会话可重试（error 且 retryable）时于错误条展示 */
+  /** Retry callback: shown on the error bar only when the session is retryable (error and retryable) */
   onRetry?: () => void;
-  /** 自定义提示（默认 antd message；第二方可换成自己的 toast） */
+  /** Custom notifier (default antd message; a second party can swap in its own toast) */
   notify?: (kind: 'success' | 'error', text: string) => void;
   /**
-   * 文件操作审计回调（§15.1 第二版）。面板自动补当前票据（服务端按票据
-   * 反解会话）；不传则浏览器照常工作、仅不上报。审计失败不影响操作。
+   * File-op audit callback (§15.1 second version). The panel fills in the current
+   * ticket automatically (the server resolves the session from the ticket); if
+   * omitted the browser still works, it just doesn't report. Audit failures do
+   * not affect operations.
    */
   audit?: (op: RemoteFileOpAudit) => void;
 }
 
 /**
- * RemoteDesktopPanel 远程桌面面板（无容器外壳）。内部自持连接状态机，
- * 卸载/参数变化即断开。
+ * RemoteDesktopPanel remote desktop panel (no container shell). It owns its
+ * connection state machine internally and disconnects on unmount/param change.
  */
 export default function RemoteDesktopPanel({
   active,
@@ -72,7 +75,7 @@ export default function RemoteDesktopPanel({
     [notify],
   );
 
-  // 文件下发：聚合成 Blob 后触发浏览器下载（设计 §15）
+  // File download: assemble into a Blob and trigger a browser download (design §15)
   const handleFile = useCallback(
     ({ filename, blob }: { filename: string; blob: Blob }) => {
       const url = URL.createObjectURL(blob);
@@ -81,7 +84,7 @@ export default function RemoteDesktopPanel({
       a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
-      handleNotify('success', `已下载 ${filename}`);
+      handleNotify('success', `已下载 ${filename}`); // i18n-keep
     },
     [handleNotify],
   );
@@ -90,9 +93,9 @@ export default function RemoteDesktopPanel({
     async (text: string) => {
       try {
         await navigator.clipboard.writeText(text);
-        handleNotify('success', '已复制到本地剪贴板');
+        handleNotify('success', '已复制到本地剪贴板'); // i18n-keep
       } catch {
-        handleNotify('error', '复制失败（浏览器剪贴板权限）');
+        handleNotify('error', '复制失败（浏览器剪贴板权限）'); // i18n-keep
       }
     },
     [handleNotify],
@@ -108,8 +111,9 @@ export default function RemoteDesktopPanel({
       onFile: handleFile,
     });
 
-  // 文件操作审计（§15.1）：票据由面板注入（服务端按票据反解会话），回调
-  // 引用进 ref 避免内联箭头函数成为浏览器 props 的渲染期变化源
+  // File-op audit (§15.1): the panel injects the ticket (server resolves the session
+  // from it); the callback goes into a ref so inline arrows don't become a
+  // render-time change source for the browser props
   const auditRef = useRef(audit);
   auditRef.current = audit;
   const handleAudit = useCallback(
@@ -119,15 +123,19 @@ export default function RemoteDesktopPanel({
     [ticket],
   );
 
-  // 文件浏览器展开态（§15 SSH/SFTP 树）。浏览器收起/展开只改变布局，
-  // stage 恒挂载——卸载会连带销毁 display 元素，像素面无法恢复。
+  // File browser expanded state (§15 SSH/SFTP tree). Collapsing/expanding the
+  // browser only changes layout; the stage stays mounted — unmounting would
+  // destroy the display element and the pixel feed could not recover.
   const [browserOpen, setBrowserOpen] = useState(false);
 
   return (
     <div data-testid="remote-desktop-panel">
       {phase === 'connecting' && (
-        // nest 模式（必须有 children）才允许 tip，否则 antd 5 报警告
-        <Spin tip="正在建立桌面会话…" style={{ display: 'block', margin: '48px auto' }}>
+        // Only nested mode (children required) supports tip; otherwise antd 5 warns
+        <Spin
+          tip="正在建立桌面会话…"
+          /* i18n-keep */ style={{ display: 'block', margin: '48px auto' }}
+        >
           <div style={{ height: 120 }} />
         </Spin>
       )}

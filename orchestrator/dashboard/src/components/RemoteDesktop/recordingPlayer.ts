@@ -1,32 +1,41 @@
 /**
- * 会话录像回放封装（设计 §16「回放」，公共件）。
+ * Session recording playback wrapper (design §16 "Playback", shared module).
  *
- * SessionRecording 是 guacamole-common-js 自带能力（零新增依赖）：构造
- * 即解析录像源——录像格式是裸 Guacamole 指令流，非 sync 指令累积、
- * `sync,<毫秒时间戳>;` 收口为一帧，回放位置以首帧时间戳为原点。这里包
- * 一层最小状态机（加载/错误/时长/播放态/位置），把回调式 API 收敛成
- * 可直接渲染的面板依赖；React 组件只做视图。
+ * SessionRecording is built into guacamole-common-js (zero new dependencies):
+ * constructing it parses the recording source — the format is a raw
+ * Guacamole instruction stream, with non-sync instructions accumulating and
+ * `sync,<millisecond timestamp>;` closing a frame; playback positions are
+ * relative to the first frame's timestamp. This adds a minimal state machine
+ * (load/error/duration/playing state/position), turning the callback-based
+ * API into something a panel can render directly; the React component only
+ * handles the view.
  *
- * 上游缺陷（1.5.0 dist 实测）：SessionRecording 的 Blob 直连分支把从未
- * 赋值的 recordingBlob 交给解析器（缺 `recordingBlob = source` 一行），
- * 构造即抛 TypeError；npm 无更新版本可升级。绕开方式：BlobRecording-
- * Tunnel 把 Blob 转成隧道源——connect() 后用官方 Parser 解析录像文本、
- * 逐条喂给 SessionRecording 接管的 oninstruction、读完发 CLOSED。这是
- * 官方播放器「边下边播」走的隧道分支，行为有保障；seek/play 所需的
- * recordingBlob 由 SessionRecording 自己从指令流重建，不依赖缺陷分支。
+ * Upstream bug (verified in 1.5.0 dist): SessionRecording's direct-Blob
+ * branch hands an unassigned recordingBlob to the parser (missing the
+ * `recordingBlob = source` line) and throws TypeError on construction; there
+ * is no newer npm version to upgrade to. Workaround: BlobRecordingTunnel
+ * converts the Blob into a tunnel source — after connect(), the official
+ * Parser parses the recording text and feeds each instruction to the
+ * oninstruction that SessionRecording takes over, then sends CLOSED when
+ * done. This is the same tunnel branch the official player uses for
+ * streaming playback, so behavior is guaranteed; the recordingBlob needed
+ * for seek/play is rebuilt by SessionRecording itself from the instruction
+ * stream, bypassing the broken branch.
  *
- * 权限与作用域：回放是纯浏览器本地行为（blob 解析 + canvas 绘制），
- * 不经网关、无注入面；录像取回的权限与审计在 recordings API
- * （desktop:view，desktop.recording_download）。
+ * Permissions and scope: playback is purely local to the browser (blob
+ * parsing + canvas drawing), never goes through the gateway and has no
+ * injection surface; retrieval permissions and audit live in the recordings
+ * API (desktop:view, desktop.recording_download).
  */
 import Guacamole from 'guacamole-common-js';
 import type { RecordingTunnelSource } from 'guacamole-common-js';
 
 /**
- * 只读回放隧道：把录像 Blob 喂给 SessionRecording（duck-type 满足
- * RecordingTunnelSource；生命周期由 SessionRecording 接管——构造时设置
- * oninstruction/onerror/onstatechange，abort 时调 disconnect）。导出供
- * 测试与后续二方复用（绕上游缺陷的官方入口）。
+ * Read-only playback tunnel: feeds a recording Blob to SessionRecording
+ * (duck-typed to satisfy RecordingTunnelSource; SessionRecording owns the
+ * lifecycle — it sets oninstruction/onerror/onstatechange at construction
+ * and calls disconnect on abort). Exported for tests and future reuse by the
+ * second consumer (the official entry that bypasses the upstream bug).
  */
 export class BlobRecordingTunnel implements RecordingTunnelSource {
   oninstruction?: (opcode: string, args: string[]) => void;
@@ -39,12 +48,12 @@ export class BlobRecordingTunnel implements RecordingTunnelSource {
 
   constructor(private readonly blob: Blob) {}
 
-  /** 读全文（FileReader：jsdom 的 Blob 没有 text()，浏览器端两者皆可） */
+  /** Read the whole text (FileReader: jsdom's Blob has no text(); either works in browsers) */
   private readText(): Promise<string> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(reader.error ?? new Error('录像读取失败'));
+      reader.onerror = () => reject(reader.error ?? new Error('录像读取失败')); // i18n-keep
       reader.readAsText(this.blob);
     });
   }
@@ -60,8 +69,9 @@ export class BlobRecordingTunnel implements RecordingTunnelSource {
         try {
           parser.receive(text);
         } catch (e) {
-          // 解析错误经隧道错误通道上报（SessionRecording 记 errorEncountered，
-          // 之后的 CLOSED 不再视为加载完成）
+          // Report parse errors through the tunnel error channel
+          // (SessionRecording sets errorEncountered, so a later CLOSED is no
+          // longer treated as a successful load)
           this.onerror?.({ message: e instanceof Error ? e.message : String(e) });
           return;
         }
@@ -69,13 +79,13 @@ export class BlobRecordingTunnel implements RecordingTunnelSource {
       })
       .catch((e: unknown) => {
         if (!this.closed) {
-          this.onerror?.({ message: e instanceof Error ? e.message : '录像读取失败' });
+          this.onerror?.({ message: e instanceof Error ? e.message : '录像读取失败' }); // i18n-keep
         }
       });
   }
 
   sendMessage(): void {
-    // 回放隧道只进不出
+    // Playback tunnel is inbound-only
   }
 
   disconnect(): void {
@@ -84,37 +94,38 @@ export class BlobRecordingTunnel implements RecordingTunnelSource {
 }
 
 export interface RecordingPlayerEvents {
-  /** 解析完成：时长就绪，可挂载画面并 play/seek */
+  /** Parsing done: duration ready, display can be mounted and play/seek used */
   onReady?: (durationMs: number) => void;
-  /** 解析失败（非法指令流等），回放不可用 */
+  /** Parsing failed (invalid instruction stream, etc.), playback unavailable */
   onError?: (message: string) => void;
-  /** 位置变化（播放逐帧推进与 seek 都走这里，毫秒） */
+  /** Position change (both frame-advance during play and seek come here, in ms) */
   onPosition?: (positionMs: number) => void;
-  /** 播放/暂停切换（含播到结尾的自动暂停） */
+  /** Play/pause toggle (including the automatic pause at the end) */
   onPlayingChange?: (playing: boolean) => void;
   /**
-   * 画面分辨率确定/变化（size 指令经显示任务队列落定后触发；
-   * onReady 时分辨率可能尚未落定，自适应缩放以本事件为准）
+   * Display resolution determined/changed (fires after the size instruction
+   * settles through the display task queue; resolution may not be settled at
+   * onReady, so adaptive scaling follows this event)
    */
   onDisplayResize?: (width: number, height: number) => void;
 }
 
 export interface RecordingPlayer {
-  /** 画面元素（canvas 容器 div），由调用方挂到 DOM */
+  /** Display element (canvas container div), mounted into the DOM by the caller */
   element: HTMLElement;
   play(): void;
   pause(): void;
   toggle(): void;
-  /** 跳到指定位置（毫秒，越界收敛到 [0, 时长]） */
+  /** Seek to a position (milliseconds, clamped to [0, duration]) */
   seek(positionMs: number): void;
-  /** 按录像画面分辨率等比缩放显示（1 = 原始分辨率；只影响显示尺寸） */
+  /** Scale display to the recording resolution (1 = native; display size only) */
   scale(factor: number): void;
-  /** 录像画面分辨率（size 指令决定；解析完成前为 0） */
+  /** Recording display resolution (set by the size instruction; 0 before parsing completes) */
   displaySize(): { width: number; height: number };
   isPlaying(): boolean;
   getPosition(): number;
   getDuration(): number;
-  /** 停止播放并终止后续解析；调用后实例不再使用 */
+  /** Stop playback and abort further parsing; the instance must not be used afterwards */
   dispose(): void;
 }
 
@@ -122,16 +133,17 @@ export function createRecordingPlayer(
   blob: Blob,
   events: RecordingPlayerEvents = {},
 ): RecordingPlayer {
-  // Blob 走隧道适配器（Blob 直连分支 1.5.0 有缺陷，见头注）
+  // Blobs go through the tunnel adapter (the direct-Blob branch is buggy in 1.5.0, see header)
   const recording = new Guacamole.SessionRecording(new BlobRecordingTunnel(blob));
   recording.onload = () => events.onReady?.(recording.getDuration());
-  recording.onerror = (message) => events.onError?.(message || '录像解析失败');
+  recording.onerror = (message) => events.onError?.(message || '录像解析失败'); // i18n-keep
   recording.onseek = (position) => events.onPosition?.(position);
   recording.onplay = () => events.onPlayingChange?.(true);
   recording.onpause = () => events.onPlayingChange?.(false);
   const display = recording.getDisplay();
   display.onresize = (width, height) => events.onDisplayResize?.(width, height);
-  // 隧道源不自动喂数据：connect() 触发适配器解析并装载（官方播放器同款时序）
+  // Tunnel sources don't feed data automatically: connect() triggers the
+  // adapter's parsing and load (same timing as the official player)
   recording.connect();
   return {
     element: display.getElement(),
@@ -154,7 +166,7 @@ export function createRecordingPlayer(
   };
 }
 
-/** 毫秒 → mm:ss（录像进度展示口径） */
+/** milliseconds → mm:ss (recording progress display format) */
 export function formatRecordingTime(ms: number): string {
   const total = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : 0;
   const m = Math.floor(total / 60);

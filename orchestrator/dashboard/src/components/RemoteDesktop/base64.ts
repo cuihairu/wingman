@@ -1,13 +1,13 @@
 /**
- * Guacamole 流载荷 base64 编解码（公共件）。
+ * Base64 encode/decode for Guacamole stream payloads (shared module).
  *
- * Guacamole 的 blob/clipboard 载荷是 base64 文本，但 `btoa`/`atob` 只吃
- * latin1——中文/emoji 会抛 InvalidCharacterError。经 UTF-8 字节中转是
- * 浏览器端唯一无依赖的正确做法（与 guacamole-common-js 内部
- * Guacamole.StringUtils 的处理同思路）。
+ * Guacamole blob/clipboard payloads are base64 text, but `btoa`/`atob` only
+ * accept latin1 — Chinese/emoji throws InvalidCharacterError. Going through
+ * UTF-8 bytes is the only dependency-free correct approach on the browser
+ * side (same idea as guacamole-common-js's internal Guacamole.StringUtils).
  */
 
-/** 文本 → base64（经 UTF-8 字节，绕过 btoa 的 latin1 限制） */
+/** text → base64 (via UTF-8 bytes, bypassing btoa's latin1 limitation) */
 export function guacEncodeBase64(text: string): string {
   const bytes = new TextEncoder().encode(text);
   let binary = '';
@@ -17,7 +17,7 @@ export function guacEncodeBase64(text: string): string {
   return btoa(binary);
 }
 
-/** base64 → 文本（经 UTF-8 字节） */
+/** base64 → text (via UTF-8 bytes) */
 export function guacDecodeBase64(data: string): string {
   const binary = atob(data);
   const bytes = new Uint8Array(binary.length);
@@ -27,13 +27,13 @@ export function guacDecodeBase64(data: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-/** base64 → Uint8Array（文件下载聚合用：二进制不经文本中转） */
+/** base64 → Uint8Array (for file download aggregation: binary skips the text hop) */
 export function guacDecodeBase64ToBytes(data: string): Uint8Array<ArrayBuffer> {
   const binary = atob(data);
-  // 显式 new ArrayBuffer 再包 Uint8Array：TS 5.7+ 的 TypedArray 泛型据此
-  // 推断为 Uint8Array<ArrayBuffer>（BlobPart 的要求）；直接
-  // new Uint8Array(len) 会落到 ArrayBufferLike（含 SharedArrayBuffer），
-  // 传给 Blob 构造即类型报错。
+  // Explicit `new ArrayBuffer` then wrap in Uint8Array: TS 5.7+ TypedArray
+  // generics infer Uint8Array<ArrayBuffer> from it (required by BlobPart);
+  // a plain `new Uint8Array(len)` would land on ArrayBufferLike (which
+  // includes SharedArrayBuffer), and the Blob constructor rejects it.
   const bytes = new Uint8Array(new ArrayBuffer(binary.length));
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);

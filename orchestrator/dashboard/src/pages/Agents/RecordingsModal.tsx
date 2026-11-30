@@ -13,16 +13,16 @@ import {
 import { formatBytes } from '@/services/wingman';
 import { extractErrorMessage } from './shared';
 
-// 会话录像面板（设计 §16）：guacd 录制目录检索；.mjs 下载后可用 guacenc
-// 离线转 mp4；删除需 desktop:control；浏览器内回放本地解析 .mjs 不经网关。
-// 列表/错误/回放均为组件内部状态，父级只持有面板开关。
+// Session recording panel (design §16): searches the guacd recording directory; downloaded .mjs files can be
+// converted offline to mp4 with guacenc; deletion requires desktop:control; in-browser playback parses .mjs locally, bypassing the gateway.
+// List/error/playback are all internal state to this component; the parent only holds the panel open state.
 const RecordingsModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const access = useAccess();
   const intl = useIntl();
   const formatMessage = (id: string) => intl.formatMessage({ id });
   const canDesktopControl = Boolean(access.canDesktopControl);
 
-  // 浏览器内回放（§16「回放」）：点回放拉取 Blob 本地解析，不经网关
+  // In-browser playback (§16 "playback"): pulling the blob and parsing it locally, bypassing the gateway
   const [playingRecording, setPlayingRecording] = useState<string | null>(null);
   const [recordings, setRecordings] = useState<RecordingEntry[]>([]);
   const [recordingsError, setRecordingsError] = useState('');
@@ -37,7 +37,7 @@ const RecordingsModal: React.FC<{ open: boolean; onClose: () => void }> = ({ ope
     try {
       setRecordings(await listRecordings());
     } catch (e) {
-      // 501（未配置）与其他错误都转为面板文案：错误串本身带配置指引
+      // 501 (not configured) and all other errors become panel text: the error message itself carries setup guidance
       setRecordingsError(
         e instanceof Error ? e.message : formatMessage('pages.agents.recordings.listFailed'),
       );
@@ -46,7 +46,7 @@ const RecordingsModal: React.FC<{ open: boolean; onClose: () => void }> = ({ ope
     }
   };
 
-  // 面板打开即拉取列表（父级按钮只负责开门）
+  // Fetch the list as soon as the panel opens (the parent button only opens the panel)
   useEffect(() => {
     if (open) {
       fetchRecordings();

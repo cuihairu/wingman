@@ -63,7 +63,7 @@ export default function UsersPage() {
       const resp = await listRoles();
       setRoles(resp.items || []);
     } catch {
-      // 忽略：角色加载失败时仍允许按角色码手动输入
+      // Ignore errors: manual role-code entry stays available even if role loading fails
     }
   };
 
@@ -81,7 +81,7 @@ export default function UsersPage() {
     return 'default';
   };
 
-  // 角色下拉选项：内置角色在名称后追加分隔标注
+  // Role dropdown options: built-in roles get a separate marker appended to the name
   const roleOptions = (list: AdminRole[]) =>
     list.map((r) => ({
       label: r.builtin
@@ -99,7 +99,7 @@ export default function UsersPage() {
       createForm.resetFields();
       load();
     } catch (err: any) {
-      if (err?.errorFields) return; // 校验错误
+      if (err?.errorFields) return; // Validation error
       message.error(err?.message || formatMessage('pages.adminUsers.createFailed'));
     }
   };

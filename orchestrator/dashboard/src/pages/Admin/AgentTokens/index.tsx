@@ -24,11 +24,11 @@ import {
 } from '@/services/api';
 
 /**
- * Agent 注册 Token 管理（A3-P2）：
- * - 明文只在签发弹窗出现一次（轮换 = 重新签发）；
- * - 吊销立即生效（listener 校验点实时查库），幂等；
- * - DB 源启用口径 = 存在签发记录（含已吊销，fail-closed）；
- *   与 WINGMAN_AGENT_TOKENS env 白名单双源并存，清空 env 即纯管理面模式。
+ * Agent registration token management (A3-P2):
+ * - The plaintext is shown only once in the issuance modal (rotation = reissuance);
+ * - Revocation takes effect immediately (the listener checks the database in real time) and is idempotent;
+ * - The DB source is considered enabled when an issuance record exists (including revoked ones, fail-closed);
+ *   it coexists with the WINGMAN_AGENT_TOKENS env allowlist as a second source; clearing env leaves pure admin-plane mode.
  */
 export default function AgentTokensPage() {
   const intl = useIntl();
@@ -45,7 +45,7 @@ export default function AgentTokensPage() {
     try {
       setRows(await listAgentTokens());
     } catch {
-      // 错误横幅由全局拦截器提示；列表保持上次数据
+      // Error banners are handled by the global interceptor; keep the last list data
     } finally {
       setLoading(false);
     }
@@ -172,7 +172,10 @@ export default function AgentTokensPage() {
             label={formatMessage('pages.agentTokens.label')}
             rules={[{ required: true, message: formatMessage('pages.agentTokens.labelRequired') }]}
           >
-            <Input placeholder="pixel-8 真机" maxLength={128} />
+            <Input
+              placeholder="pixel-8 真机"
+              /* i18n-keep: user-visible placeholder */ maxLength={128}
+            />
           </Form.Item>
           <Form.Item
             name="agentId"
@@ -204,9 +207,7 @@ export default function AgentTokensPage() {
         <Typography.Paragraph copyable code style={{ wordBreak: 'break-all' }}>
           {issued?.token}
         </Typography.Paragraph>
-        {issued?.label ? (
-          <Typography.Text type="secondary">{issued.label}</Typography.Text>
-        ) : null}
+        {issued?.label ? <Typography.Text type="secondary">{issued.label}</Typography.Text> : null}
       </Modal>
     </PageContainer>
   );

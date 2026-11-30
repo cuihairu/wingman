@@ -68,7 +68,7 @@ import { CapabilityTags, PlatformTag, extractErrorMessage } from './shared';
 
 const { Text } = Typography;
 
-/** 设备列表视图模式：平铺 ↔ 按标签分组 */
+/** Device list view mode: flat <-> grouped by tag */
 type ViewMode = 'flat' | 'grouped';
 
 const Agents: React.FC = () => {
@@ -78,29 +78,29 @@ const Agents: React.FC = () => {
   const canAgentManage = Boolean(access.canAgentManage);
   const canScriptRun = Boolean(access.canScriptRun);
   const [selectedAgent, setSelectedAgent] = useState<AgentInfo | null>(null);
-  // 远程桌面（Guacamole 像素面）：row 操作写入连接表单初值，表单态/保险箱
-  // 探测态/建连目标均由 DesktopConnectModal 内部持有（DesktopConnectForm）
+  // Remote desktop (Guacamole pixel surface): row actions write initial form values; form state,
+  // vault probe state, and connection target are all held inside DesktopConnectModal (DesktopConnectForm)
   const [desktopForm, setDesktopForm] = useState<DesktopConnectForm | null>(null);
-  // ===== 凭据保险箱管理弹窗开关（连接表单内的探测/解锁在 DesktopConnectModal） =====
+  // ===== Credential vault manager modal switch (probing/unlocking inside the connection form lives in DesktopConnectModal) =====
   const [vaultOpen, setVaultOpen] = useState(false);
-  // ===== 会话录像（设计 §16）：desktop:view 列/下载/回放，desktop:control 删 =====
+  // ===== Session recordings (design §16): desktop:view lists/downloads/plays back, desktop:control deletes =====
   const canDesktopView = Boolean(access.canDesktopView);
   const [recordingsOpen, setRecordingsOpen] = useState(false);
   const openRecordings = () => {
     setRecordingsOpen(true);
   };
-  // 会话审计报表（设计 §11 P1）：只读视图，desktop:view 即可
+  // Session audit report (design §11 P1): read-only view, desktop:view is sufficient
   const [sessionReportOpen, setSessionReportOpen] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
-  const [agents, setAgents] = useState<AgentInfo[]>([]); // 本地状态用于实时更新
+  const [agents, setAgents] = useState<AgentInfo[]>([]); // Local state for real-time updates
   const [tagDraft, setTagDraft] = useState<{ agentId: string; tags: string[] } | null>(null);
-  // ===== 批量操作：rowSelection + 批量运行/停止脚本 + 批量下发触发器 =====
+  // ===== Batch operations: rowSelection + batch run/stop scripts + batch trigger deployment =====
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
-  const [tagFilter, setTagFilter] = useState<string[]>([]); // 只过滤视图，不影响选中集
-  // 按标签批量下发：选择器 = 勾选 agentIds ∪ 标签命中 tags（服务端取并集），
-  // 与「按标签筛选」tagFilter 语义正交——后者只过滤可见行，不参与下发选择器。
+  const [tagFilter, setTagFilter] = useState<string[]>([]); // Filters the view only; does not affect the selection set
+  // Batch deployment by tag: selector = checked agentIds ∪ tags matched by tag (the server takes the union).
+  // Orthogonal to the "filter by tag" tagFilter — the latter only filters visible rows and does not participate in the deployment selector.
   const [batchTags, setBatchTags] = useState<string[]>([]);
-  // 列表视图模式：平铺（单一表格）↔ 按标签分组（每组一表，勾选跨组共享）
+  // List view mode: flat (single table) <-> grouped by tag (one table per group, selection shared across groups)
   const [viewMode, setViewMode] = useState<'flat' | 'grouped'>('flat');
   const [batchModal, setBatchModal] = useState<'run' | 'stop' | null>(null);
   const [scripts, setScripts] = useState<ScriptInfo[]>([]);
@@ -112,62 +112,62 @@ const Agents: React.FC = () => {
 
   const selectedIds = selectedRowKeys.map(String);
   const requestFailed = formatMessage('pages.agents.requestFailed');
-  // 标签选项从全量 agent 去重派生
+  // Tag options derived (deduplicated) from all agents
   const tagOptions = Array.from(new Set(agents.flatMap((a) => a.tags ?? []))).sort();
   const visibleAgents =
     tagFilter.length === 0
       ? agents
       : agents.filter((a) => (a.tags ?? []).some((t) => tagFilter.includes(t)));
-  // 下发选择器（agentIds ∪ tags）：两端皆空时按钮禁用
+  // Deployment selector (agentIds ∪ tags): buttons disabled when both sides are empty
   const batchSelector = { agentIds: selectedIds, tags: batchTags };
   const batchSelectorEmpty = selectedIds.length === 0 && batchTags.length === 0;
   const batchTagText = batchTags.join(',');
-  // 分组视图：在「按标签筛选」后的可见行上再分组（筛选项优先收敛范围）
+  // Grouped view: group the already tag-filtered visible rows (filtering narrows the scope first)
   const tagGroups = groupAgentsByTag(visibleAgents);
   const platformCounts = countByPlatform(agents);
 
-  // 获取 Agent 列表。umi 的 useRequest 包装器默认注入 formatResult:
-  // r => r?.data（见 .umi/plugin-request/request.ts），因此 service 须返回
-  // 完整 ApiResponse 信封由 formatResult 解包——返回裸数组会被二次取
-  // .data 变 undefined，列表恒空。
+  // Fetch the agent list. umi's useRequest wrapper injects a default formatResult:
+  // r => r?.data (see .umi/plugin-request/request.ts), so the service must return
+  // the full ApiResponse envelope, which formatResult unwraps — returning a bare
+  // array gets its .data taken a second time, becoming undefined, leaving the list permanently empty.
   const { loading, refresh } = useRequest(async () => getAgents(), {
     onSuccess: (data) => {
       setAgents(Array.isArray(data) ? (data as AgentInfo[]) : []);
     },
-    pollingInterval: 10000, // 降低轮询频率，主要依靠 WebSocket
+    pollingInterval: 10000, // Keep polling infrequent; WebSocket is the primary channel
   });
 
-  // WebSocket 连接状态
+  // WebSocket connection state
   useEffect(() => {
     const unsubscribe = wsService.onConnectionState((connected) => {
       setWsConnected(connected);
     });
 
-    // 连接 WebSocket
+    // Connect to WebSocket
     wsService.connect();
 
     return () => {
       unsubscribe();
-      // 不自动断开，保持全局连接
+      // Do not disconnect automatically; keep the global connection alive
     };
   }, []);
 
-  // 监听 Agent 事件
+  // Listen for agent events
   useEffect(() => {
     const unsubscribes: (() => void)[] = [];
 
-    // Agent 连接
+    // Agent connected
     unsubscribes.push(
       wsService.onAgentConnected((data) => {
         setAgents((prev) => {
           const exists = prev.some((a) => a.agentId === data.agentId);
           if (exists) {
-            // 更新现有 Agent
+            // Update the existing agent
             return prev.map((a) =>
               a.agentId === data.agentId ? { ...a, ...data, status: AgentStatus.Online } : a,
             );
           }
-          // 添加新 Agent
+          // Add a new agent
           return [...prev, { ...data, status: AgentStatus.Online } as AgentInfo];
         });
         message.success(
@@ -179,7 +179,7 @@ const Agents: React.FC = () => {
       }),
     );
 
-    // Agent 断开
+    // Agent disconnected
     unsubscribes.push(
       wsService.onAgentDisconnected((data) => {
         setAgents((prev) =>
@@ -194,7 +194,7 @@ const Agents: React.FC = () => {
       }),
     );
 
-    // Agent 状态变化
+    // Agent status changed
     unsubscribes.push(
       wsService.onAgentStatusChanged((data) => {
         setAgents((prev) => prev.map((a) => (a.agentId === data.agentId ? { ...a, ...data } : a)));
@@ -206,7 +206,7 @@ const Agents: React.FC = () => {
     };
   }, []);
 
-  // 关闭 Agent
+  // Shut down an agent
   const handleShutdown = async (agentId: string) => {
     Modal.confirm({
       title: formatMessage('pages.agents.shutdownConfirmTitle'),
@@ -223,7 +223,7 @@ const Agents: React.FC = () => {
     });
   };
 
-  // 保存标签
+  // Save tags
   const handleSaveTags = async (agentId: string) => {
     if (!tagDraft) return;
     if (!canAgentManage) {
@@ -240,9 +240,9 @@ const Agents: React.FC = () => {
     }
   };
 
-  // ===== 批量操作：一律先 Modal.confirm 二次确认，完成后弹结果表并清空选择 =====
+  // ===== Batch operations: always confirm via Modal.confirm first; on completion, show the result table and clear the selection =====
 
-  // showBatchResult 展示逐台结果，清空勾选与标签选择器并刷新列表
+  // showBatchResult renders per-agent results, clears the checkbox selection and tag selector, and refreshes the list
   const showBatchResult = (summary: BatchSummary | undefined) => {
     setBatchResult(summary ?? { total: 0, succeeded: 0, failed: 0, results: [] });
     setSelectedRowKeys([]);
@@ -250,7 +250,7 @@ const Agents: React.FC = () => {
     refresh();
   };
 
-  // openBatchRun 打开运行脚本弹窗并加载脚本列表
+  // openBatchRun opens the run-script modal and loads the script list
   const openBatchRun = async () => {
     setRunPath(undefined);
     setBatchModal('run');
@@ -326,7 +326,7 @@ const Agents: React.FC = () => {
     });
   };
 
-  // 资源卡片组件
+  // Resource card component
   const ResourceCard: React.FC<{ agent: AgentInfo }> = ({ agent }) => {
     const { cpu, memory, disk, network } = agent.resources;
 
@@ -577,7 +577,7 @@ const Agents: React.FC = () => {
               onClick={() => setSelectedAgent(record)}
             />
           </Tooltip>
-          <Tooltip title="远程桌面">
+          <Tooltip title="远程桌面" /* i18n-keep: user-visible tooltip label */>
             <Button
               type="link"
               size="small"
@@ -613,7 +613,7 @@ const Agents: React.FC = () => {
     },
   ];
 
-  // 设备表（平铺与分组视图共用同一列定义、勾选集与行点击行为）
+  // Device table (flat and grouped views share the same column definitions, selection set, and row-click behavior)
   const renderAgentTable = (dataSource: AgentInfo[]) => (
     <ProTable<AgentInfo>
       columns={columns}
@@ -637,7 +637,7 @@ const Agents: React.FC = () => {
       }
       onRow={(record) => ({
         onClick: (event) => {
-          // 勾选批量选择框时不打开详情面板
+          // Do not open the detail panel when clicking the batch selection checkbox
           if ((event.target as HTMLElement).closest('.ant-table-selection-column')) {
             return;
           }
@@ -666,7 +666,7 @@ const Agents: React.FC = () => {
       }}
     >
       <Row gutter={[16, 16]}>
-        {/* 统计卡片 */}
+        {/* Statistic cards */}
         <Col xs={24} sm={6}>
           <Card>
             <Statistic
@@ -674,7 +674,7 @@ const Agents: React.FC = () => {
               value={agents.length}
               prefix={<NodeIndexOutlined />}
             />
-            {/* 平台维度大盘：desktop/android/ios 计数（缺失 platform 按桌面口径） */}
+            {/* Platform breakdown: desktop/android/ios counts (missing platform counted as desktop) */}
             <div style={{ marginTop: 8 }}>
               {platformCounts.map((entry) => (
                 <PlatformTag key={entry.platform} platform={entry.platform} count={entry.count} />
@@ -717,7 +717,7 @@ const Agents: React.FC = () => {
       </Row>
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
-        {/* Agent 列表 */}
+        {/* Agent list */}
         <Col xs={24} lg={selectedAgent ? 16 : 24}>
           <ProCard
             title={formatMessage('pages.agents.list')}
@@ -730,19 +730,19 @@ const Agents: React.FC = () => {
                 )}
                 {canDesktopView && (
                   <Button icon={<VideoCameraOutlined />} onClick={openRecordings}>
-                    会话录像
+                    会话录像{/* i18n-keep: user-visible button label */}
                   </Button>
                 )}
-                {/* 会话审计报表（设计 §11 P1）：录像看文件，报表看行为 */}
+                {/* Session audit report (design §11 P1): recordings cover files, the report covers behavior */}
                 {canDesktopView && (
                   <Button icon={<AuditOutlined />} onClick={() => setSessionReportOpen(true)}>
-                    会话审计
+                    会话审计{/* i18n-keep: user-visible button label */}
                   </Button>
                 )}
-                {/* 凭据保险箱：主口令加密存储 + 连接快捷调用（vault.go） */}
+                {/* Credential vault: master passphrase encrypted storage + connection-time quick reuse (vault.go) */}
                 {canDesktopView && (
                   <Button icon={<SafetyCertificateOutlined />} onClick={() => setVaultOpen(true)}>
-                    凭据保险箱
+                    凭据保险箱{/* i18n-keep: user-visible button label */}
                   </Button>
                 )}
                 <Button icon={<ReloadOutlined />} onClick={refresh} loading={loading}>
@@ -751,7 +751,7 @@ const Agents: React.FC = () => {
               </Space>
             }
           >
-            {/* 批量工具栏：标签筛选只过滤视图；批量按钮在选择器为空时禁用 */}
+            {/* Batch toolbar: tag filtering affects the view only; batch buttons are disabled while the selector is empty */}
             <Space style={{ marginBottom: 16, display: 'flex' }} wrap>
               <Select
                 mode="multiple"
@@ -762,7 +762,7 @@ const Agents: React.FC = () => {
                 onChange={(vals) => setTagFilter(vals)}
                 options={tagOptions.map((tag) => ({ value: tag, label: tag }))}
               />
-              {/* 视图切换：平铺 ↔ 按标签分组（有标签时才有意义） */}
+              {/* View toggle: flat <-> grouped by tag (only meaningful when tags exist) */}
               {tagOptions.length > 0 && (
                 <Segmented<ViewMode>
                   value={viewMode}
@@ -773,7 +773,7 @@ const Agents: React.FC = () => {
                   ]}
                 />
               )}
-              {/* 按标签下发：与勾选取并集（docs/architecture-decisions.md 批量下发表） */}
+              {/* Deploy by tag: union with the checkbox selection (see the batch deployment table in docs/architecture-decisions.md) */}
               {canScriptRun && tagOptions.length > 0 && (
                 <Select
                   mode="multiple"
@@ -834,7 +834,7 @@ const Agents: React.FC = () => {
                 </Text>
               )}
             </Space>
-            {/* 列表：平铺单表 或 按标签分组多表（勾选跨组共享同一选择集） */}
+            {/* List: a single flat table, or multiple tables grouped by tag (selection shared across groups) */}
             {(viewMode === 'flat' || tagGroups.length === 0) && renderAgentTable(visibleAgents)}
             {viewMode === 'grouped' &&
               tagGroups.map((group) => (
@@ -849,7 +849,7 @@ const Agents: React.FC = () => {
           </ProCard>
         </Col>
 
-        {/* Agent 详情 */}
+        {/* Agent details */}
         {selectedAgent && (
           <Col xs={24} lg={8}>
             <Space direction="vertical" style={{ width: '100%' }} size="large">
@@ -921,19 +921,19 @@ const Agents: React.FC = () => {
         )}
       </Row>
 
-      {/* 远程桌面（Guacamole 像素面）：一次性票据 + WS 隧道，关闭即断开。
-          连接参数（协议/凭据/监看）经小表单确认后下发，建连在组件内部完成。 */}
+      {/* Remote desktop (Guacamole pixel surface): one-time ticket + WS tunnel; closing disconnects.
+          Connection parameters (protocol/credentials/view-only) are confirmed in a small form before dispatch; the connection is established inside the component. */}
       <DesktopConnectModal form={desktopForm} onCancel={() => setDesktopForm(null)} />
 
-      {/* 凭据保险箱管理：主口令生命周期 + 条目列表（改标签/删除）+ 密文导出 */}
+      {/* Credential vault management: master passphrase lifecycle + entry list (relabel/delete) + ciphertext export */}
       <VaultManagerModal open={vaultOpen} onClose={() => setVaultOpen(false)} />
 
-      {/* 会话录像（设计 §16）：guacd 录制目录检索；.mjs 下载后可用
-          guacenc 离线转 mp4；删除需 desktop:control；列表/回放在组件内部 */}
+      {/* Session recordings (design §16): searches the guacd recording directory; downloaded .mjs files
+          convert offline to mp4 with guacenc; deletion requires desktop:control; list/playback live inside the component */}
       <RecordingsModal open={recordingsOpen} onClose={() => setRecordingsOpen(false)} />
 
-      {/* 远程桌面会话审计报表（设计 §11 P1）：谁在何时接管了哪台机器、多久、
-          失败几次；与录像面板同属一批会话的两个侧面（文件 vs 行为） */}
+      {/* Remote desktop session audit report (design §11 P1): who took over which machine, when, for how long,
+          and how many failures; two sides of the same batch of sessions as the recordings panel (files vs behavior) */}
       {canDesktopView && (
         <RemoteSessionReportModal
           open={sessionReportOpen}
@@ -941,7 +941,7 @@ const Agents: React.FC = () => {
         />
       )}
 
-      {/* 批量运行脚本：脚本列表来自 /api/scripts，服务端会先做路径校验 */}
+      {/* Batch run script: the script list comes from /api/scripts and the server validates paths first */}
       <Modal
         open={batchModal === 'run'}
         title={intl.formatMessage(
@@ -970,7 +970,7 @@ const Agents: React.FC = () => {
         />
       </Modal>
 
-      {/* 批量停止脚本：executionId 即脚本名，与单 agent stop 语义一致 */}
+      {/* Batch stop script: executionId is the script name, same semantics as stopping a single agent */}
       <Modal
         open={batchModal === 'stop'}
         title={intl.formatMessage(
@@ -991,7 +991,7 @@ const Agents: React.FC = () => {
         />
       </Modal>
 
-      {/* 批量下发触发器：复用共享表单，提交即 fan-out trigger.add */}
+      {/* Batch trigger deployment: reuses the shared form; submitting fans out trigger.add */}
       <TriggerFormModal
         open={triggerModalOpen}
         title={intl.formatMessage(
@@ -1019,7 +1019,7 @@ const Agents: React.FC = () => {
         onClose={() => setTriggerModalOpen(false)}
       />
 
-      {/* 批量操作结果：汇总 + 逐台明细（含离线/失败原因） */}
+      {/* Batch operation results: summary + per-agent details (including offline/failure reasons) */}
       <BatchResultModal result={batchResult} onClose={() => setBatchResult(null)} />
     </PageContainer>
   );

@@ -15,11 +15,13 @@ import { setAppApi } from './utils/antdApp';
 const isDev = process.env.NODE_ENV === 'development';
 const loginPath = '/user/login';
 
-// 登录页等 layout:false 路由不经过 ProLayout 的 childrenRender —— AntdApp 若只挂
-// 在那里，登录页上 getMessage() 恒为 undefined，requestErrorConfig 的 errorHandler
-// 与页面 catch 的 toast 全部静默（2026-10-03 线上实测 401/429 均无任何提示）。
-// 把 provider 提到 rootContainer，全站（含 layout:false 页面）都能拿到
-// context-aware message/notification API。
+// Routes with layout:false (e.g. the login page) never go through ProLayout's
+// childrenRender — if AntdApp were only mounted there, getMessage() on the login
+// page would always be undefined, leaving both requestErrorConfig's errorHandler
+// and page-level catch toasts totally silent (verified live on 2026-10-03:
+// 401/429 produced no prompt at all). Hoisting the provider into rootContainer
+// makes the context-aware message/notification API available site-wide
+// (including layout:false pages).
 const AppApiRegistrar: React.FC = () => {
   const inst = AntdApp.useApp();
   useEffect(() => {
@@ -58,7 +60,7 @@ export async function getInitialState(): Promise<{
     try {
       const token = localStorage.getItem('token');
       if (!token) return undefined;
-      // 简化：直接使用 token 作为用户名
+      // Simplification: use the token directly as the username
       const profile = await getMyProfile();
       const roleNames: string[] = Array.isArray(profile?.roles) ? profile.roles : ['user'];
       let permissionIDs: string[] = [];
@@ -110,7 +112,7 @@ export async function getInitialState(): Promise<{
   };
 }
 
-// ProLayout 支持的api https://procomponents.ant.design/components/layout
+// ProLayout supported API: https://procomponents.ant.design/components/layout
 export const layout: RunTimeLayoutConfig = ({ initialState, setInitialState }) => {
   const isAuthed = !!initialState?.currentUser;
 
@@ -187,8 +189,8 @@ export const layout: RunTimeLayoutConfig = ({ initialState, setInitialState }) =
 };
 
 /**
- * @name request 配置
- * @doc https://umijs.org/docs/max/request#配置
+ * @name request configuration
+ * @doc https://umijs.org/docs/max/request#configuration
  */
 export const request = {
   ...errorConfig,

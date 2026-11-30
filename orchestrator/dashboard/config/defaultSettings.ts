@@ -8,7 +8,7 @@ const Settings: ProLayoutProps & {
   logo?: string;
 } = {
   navTheme: 'light',
-  // 拂晓蓝
+  // Daybreak blue
   colorPrimary: '#1890ff',
   layout: 'mix',
   contentWidth: 'Fluid',

@@ -1,17 +1,21 @@
 /**
- * 远程桌面弹窗（Guacamole 像素面，P0 + 阶段二）——**薄壳**。
+ * Remote desktop modal (Guacamole pixel surface, P0 + phase two) — a **thin shell**.
  *
- * 真正的能力都在公共件 `@/components/RemoteDesktop`（设计 §7 第 3 条抽取的
- * 四件：连接生命周期 hook / 票据获取客户端 / 错误与降级展示 / 监看接管与
- * 工具栏）。本文件只负责 wingman 侧的容器决策：Modal 外壳 + 默认票据
- * 客户端 + 标题拼装。
+ * All real capability lives in the shared `@/components/RemoteDesktop` module
+ * (the four pieces extracted per design §7 item 3: connection lifecycle hook /
+ * ticket-fetching client / error-and-fallback display / view-and-control and
+ * toolbar). This file only handles wingman-side container decisions: the Modal
+ * wrapper + default ticket client + title assembly.
  *
- * 为什么留这一层：cockpit 侧要的是「任意容器里的面板」（抽屉/全屏页），
- * 而 wingman Agents 页要的是「弹窗」。两者共用同一份连接语义，抽公共件
- * 正是为了这个；本壳是可替换的容器适配器，不是逻辑所在地。
+ * Why keep this layer: the cockpit side wants a "panel in any container"
+ * (drawer / fullscreen page), while the wingman Agents page wants a "modal".
+ * Both share the same connection semantics — that's exactly why the shared
+ * module was extracted. This shell is a replaceable container adapter, not
+ * where the logic lives.
  *
- * 历史导出保留：`guacEncodeBase64` / `guacDecodeBase64` 由此转发，
- * 既有调用方与测试无需改路径（工具函数的所有权已移交公共件）。
+ * Historical exports are preserved: `guacEncodeBase64` / `guacDecodeBase64`
+ * are re-exported here so existing callers and tests need no path changes
+ * (ownership of the utility functions has moved to the shared module).
  */
 import { useMemo } from 'react';
 import { Modal } from 'antd';
@@ -38,24 +42,24 @@ export interface RemoteDesktopModalProps {
   username?: string;
   password?: string;
   domain?: string;
-  /** true 监看 / false 接管（后端按 desktop:control 校验） */
+  /** true = view-only, false = control (backend enforces via desktop:control) */
   readOnly?: boolean;
-  /** 会话录制（需服务端已配置录制双路径，否则票据申请 400） */
+  /** Session recording (requires server-side dual recording paths configured, otherwise ticket requests return 400) */
   record?: boolean;
-  /** 从保险箱取已存凭据填充缺失字段（凭据保险箱，vault.go）：显式传值优先 */
+  /** Fill missing fields with stored credentials from the vault (vault.go): explicit values take precedence */
   useSaved?: boolean;
   width?: number;
   height?: number;
-  /** 画布高度（px），默认 480 */
+  /** Canvas height (px), defaults to 480 */
   stageHeight?: number;
   /**
-   * 票据客户端覆盖（默认对接本仓 Go server）。cockpit 等第二方可注入
-   * 自己的 API base，无需 fork 组件。
+   * Ticket client override (defaults to this repo's Go server). Second parties
+   * such as cockpit can inject their own API base without forking the component.
    */
   ticketClient?: TicketClient;
 }
 
-/** RemoteDesktopModal 远程桌面弹窗（容器适配器）。 */
+/** RemoteDesktopModal — remote desktop modal (container adapter). */
 export default function RemoteDesktopModal({
   open,
   onCancel,
@@ -73,12 +77,14 @@ export default function RemoteDesktopModal({
   stageHeight = 480,
   ticketClient,
 }: RemoteDesktopModalProps) {
-  // 默认客户端模块级单例：每次渲染新建对象会让 hook 的 ticketClient
-  // 依赖变化 → 重建会话 → 白白消耗一次性票据。
+  // Module-level singleton for the default client: creating a new object on each
+  // render changes the hook's ticketClient dependency → rebuilds the session →
+  // wastes one-time tickets.
   const defaultClient = useMemo(() => createWingmanTicketClient(), []);
   const client = ticketClient ?? defaultClient;
 
-  // 文件操作审计上报（§15.1）：best-effort，失败静默（审计不打断操作主流程）
+  // File operation audit reporting (§15.1): best-effort, fails silently
+  // (auditing must not interrupt the main operation flow)
   const handleAudit = (op: RemoteFileOpAudit) => {
     reportRemoteFileOp(op).catch(() => undefined);
   };
@@ -114,7 +120,7 @@ export default function RemoteDesktopModal({
 
   return (
     <Modal
-      title={`远程桌面 - ${agentId} (${REMOTE_PROTOCOL_LABEL[protocol]}${readOnly ? ' · 监看' : ' · 接管'}${record ? ' · 录制中' : ''})`}
+      title={`远程桌面 - ${agentId} (${REMOTE_PROTOCOL_LABEL[protocol]}${readOnly ? ' · 监看' : ' · 接管'}${record ? ' · 录制中' : ''})`} // i18n-keep
       open={open}
       onCancel={onCancel}
       footer={null}

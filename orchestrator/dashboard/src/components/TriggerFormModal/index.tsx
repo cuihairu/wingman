@@ -1,15 +1,17 @@
 /**
- * TriggerFormModal 触发器新增/编辑表单（共享组件）
- * 从 Monitor 页抽取：Monitor 单 agent 透传与 Agents 页批量下发共用。
- * 组件本身不感知提交目标，表单校验后经 onSubmit 回调上送 runtime
- * TriggerConfig 载荷（trigger.add / trigger.update 语义由调用方决定）。
+ * TriggerFormModal trigger create/edit form (shared component).
+ * Extracted from the Monitor page: shared by Monitor's single-agent passthrough
+ * and the Agents page's bulk dispatch. The component itself does not know the
+ * submission target; after form validation it sends the runtime TriggerConfig
+ * payload via the onSubmit callback (trigger.add / trigger.update semantics are
+ * decided by the caller).
  */
 import React, { useEffect, useState } from 'react';
 import { Button, Divider, Form, Input, InputNumber, Modal, Select, Space, Switch } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import type { AgentTrigger, AgentTriggerConfigInput } from '@/services/wingman';
 
-// runtime TriggerType 全量 11 种（与 trigger_handler.cpp 对齐）
+// All 11 runtime TriggerType values (aligned with trigger_handler.cpp)
 export const TRIGGER_CONDITION_TYPES = [
   'ColorFound',
   'ColorLost',
@@ -24,7 +26,7 @@ export const TRIGGER_CONDITION_TYPES = [
   'PixelChanged',
 ];
 
-// runtime BasicTriggerAction 全量 10 种
+// All 10 runtime BasicTriggerAction values
 export const TRIGGER_ACTION_TYPES = [
   'RunScript',
   'Click',
@@ -53,7 +55,7 @@ export interface TriggerFormValues {
   actions: Array<{ type: string; value: string; x: number; y: number; delay: number }>;
 }
 
-// trigger → 表单值（编辑模式回填）
+// trigger → form values (edit-mode backfill)
 export function triggerToFormValues(trigger: AgentTrigger): TriggerFormValues {
   const condition = trigger.condition || ({} as AgentTrigger['condition']);
   return {
@@ -78,7 +80,7 @@ export function triggerToFormValues(trigger: AgentTrigger): TriggerFormValues {
   };
 }
 
-// 表单值 → runtime TriggerConfig 载荷
+// form values → runtime TriggerConfig payload
 export function formValuesToConfig(values: TriggerFormValues): AgentTriggerConfigInput {
   return {
     name: values.name,
@@ -104,18 +106,18 @@ export function formValuesToConfig(values: TriggerFormValues): AgentTriggerConfi
 
 export interface TriggerFormModalProps {
   open: boolean;
-  /** 覆盖默认标题（"新增触发器"/"编辑触发器：name"）；批量下发等场景自定义 */
+  /** Override the default title (create default / "edit trigger: name"); customize for bulk dispatch etc. */
   title?: string;
-  /** 编辑回填数据；null/undefined = 新增默认值 */
+  /** Edit backfill data; null/undefined = create defaults */
   initial?: AgentTrigger | null;
-  /** 提交回调：resolve 即视为保存成功（随后触发 onSaved 并关闭）；reject 则弹窗提示且不关闭 */
+  /** Submit callback: resolve counts as saved (then onSaved fires and the modal closes); reject shows an error dialog and keeps it open */
   onSubmit: (config: AgentTriggerConfigInput) => Promise<unknown>;
   onClose: () => void;
-  /** 保存成功后的提示回调 */
+  /** Success notification callback after save */
   onSaved?: (message: string) => void;
 }
 
-// TriggerFormModal 触发器新增/编辑表单（经 Go server 透传 runtime trigger.add/update）
+// TriggerFormModal trigger create/edit form (passed through the Go server to runtime trigger.add/update)
 function TriggerFormModal({
   open,
   title,
@@ -162,12 +164,12 @@ function TriggerFormModal({
     try {
       const config = formValuesToConfig(values);
       await onSubmit(config);
-      onSaved?.(`触发器 ${values.name} 已${initial ? '更新' : '创建'}`);
+      onSaved?.(`触发器 ${values.name} 已${initial ? '更新' : '创建'}`); // i18n-keep
       onClose();
     } catch (error) {
-      // 交给外层事件流提示（onError 简化为 Modal 内提示）
-      const message = (error as { message?: string })?.message || '保存失败';
-      Modal.error({ title: '触发器保存失败', content: message });
+      // Let the outer event stream notify (onError simplified to a dialog here)
+      const message = (error as { message?: string })?.message || '保存失败'; // i18n-keep
+      Modal.error({ title: '触发器保存失败', content: message }); // i18n-keep
     } finally {
       setSubmitting(false);
     }
@@ -176,7 +178,7 @@ function TriggerFormModal({
   return (
     <Modal
       open={open}
-      title={title ?? (initial ? `编辑触发器：${initial.name}` : '新增触发器')}
+      title={title ?? (initial ? `编辑触发器：${initial.name}` : '新增触发器')} // i18n-keep
       width={680}
       confirmLoading={submitting}
       onOk={handleOk}
@@ -187,43 +189,50 @@ function TriggerFormModal({
         <Space size={16} style={{ display: 'flex' }} align="start">
           <Form.Item
             name="name"
-            label="名称"
-            rules={[{ required: true, message: '请输入触发器名称' }]}
+            label="名称" // i18n-keep
+            rules={[{ required: true, message: '请输入触发器名称' }]} // i18n-keep
             style={{ flex: 1, minWidth: 240 }}
           >
             <Input placeholder="如 hp-watch" />
+            {/* i18n-keep */}
           </Form.Item>
           <Form.Item name="cooldown" label="冷却 (ms)">
+            {/* i18n-keep */}
             <InputNumber min={0} step={500} />
           </Form.Item>
           <Form.Item name="enabled" label="启用" valuePropName="checked">
+            {/* i18n-keep */}
             <Switch size="small" />
           </Form.Item>
           <Form.Item name="oneShot" label="一次性" valuePropName="checked">
+            {/* i18n-keep */}
             <Switch size="small" />
           </Form.Item>
         </Space>
 
         <Divider orientation="left" plain>
-          触发条件
+          触发条件{/* i18n-keep */}
         </Divider>
         <Space size={16} style={{ display: 'flex' }} align="start" wrap>
           <Form.Item name={['condition', 'type']} label="类型" style={{ minWidth: 160 }}>
+            {/* i18n-keep */}
             <Select
               options={TRIGGER_CONDITION_TYPES.map((type) => ({ value: type, label: type }))}
             />
           </Form.Item>
           <Form.Item
             name={['condition', 'value']}
-            label="条件值（颜色 #rrggbb / 图片路径 / 窗口标题 / 进程名 / 毫秒 / 键名）"
+            label="条件值（颜色 #rrggbb / 图片路径 / 窗口标题 / 进程名 / 毫秒 / 键名）" // i18n-keep
             style={{ flex: 1, minWidth: 260 }}
           >
             <Input placeholder="#ff0000" />
           </Form.Item>
           <Form.Item name={['condition', 'tolerance']} label="容差">
+            {/* i18n-keep */}
             <InputNumber min={0} max={255} />
           </Form.Item>
           <Form.Item name={['condition', 'interval']} label="检测间隔 (ms)">
+            {/* i18n-keep */}
             <InputNumber min={0} step={100} />
           </Form.Item>
         </Space>
@@ -232,7 +241,7 @@ function TriggerFormModal({
             <Form.Item
               key={key}
               name={['condition', 'region', key]}
-              label={`区域 ${key}`}
+              label={`区域 ${key}`} // i18n-keep
               initialValue={0}
             >
               <InputNumber min={0} />
@@ -241,7 +250,7 @@ function TriggerFormModal({
         </Space>
 
         <Divider orientation="left" plain>
-          触发动作
+          触发动作{/* i18n-keep */}
         </Divider>
         <Form.List name="actions">
           {(fields, { add, remove }) => (
@@ -256,6 +265,7 @@ function TriggerFormModal({
                   </Form.Item>
                   <Form.Item name={[field.name, 'value']} noStyle>
                     <Input placeholder="脚本路径 / 按键 / 文本 / 消息" style={{ width: 220 }} />
+                    {/* i18n-keep */}
                   </Form.Item>
                   <Form.Item name={[field.name, 'x']} noStyle>
                     <InputNumber placeholder="x" style={{ width: 80 }} />
@@ -265,6 +275,7 @@ function TriggerFormModal({
                   </Form.Item>
                   <Form.Item name={[field.name, 'delay']} noStyle>
                     <InputNumber placeholder="延迟" style={{ width: 90 }} />
+                    {/* i18n-keep */}
                   </Form.Item>
                   <Button
                     type="text"
@@ -281,7 +292,7 @@ function TriggerFormModal({
                   icon={<PlusOutlined />}
                   onClick={() => add({ type: 'Log' })}
                 >
-                  添加动作
+                  添加动作{/* i18n-keep */}
                 </Button>
               </Form.Item>
             </>

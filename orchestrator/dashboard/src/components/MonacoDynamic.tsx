@@ -91,7 +91,7 @@ export const DiffEditor: React.FC<{
     };
   }, []);
   if (!Monaco) {
-    // fallback simple render; caller可以降级
+    // fallback simple render; the caller can degrade gracefully
     return null as any;
   }
   const M = Monaco.DiffEditor || (Monaco as any).default?.DiffEditor;

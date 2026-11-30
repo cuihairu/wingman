@@ -1,42 +1,53 @@
 /**
- * 远端文件系统操作助手（公共件，设计 §15 SSH/SFTP 树第一版）。
+ * Remote filesystem operation helpers (shared module, design §15 SSH/SFTP tree v1).
  *
- * 全部经 Guacamole 对象流协议（get/put）与 guacd 通信，网关纯透传——
- * 这里是浏览器侧唯一的协议编排点，cockpit 复用同一份（§7 第 3 条：
- * 协议细节禁止复制分叉）。线协议 1.5.x 没有删除/重命名指令，故只有
- * 列目录/下载/上传三种操作（见 types.ts RemoteFileSystemObject 注）。
+ * All communication with guacd goes through the Guacamole object stream
+ * protocol (get/put); the gateway is a pure pass-through. This is the only
+ * protocol orchestration point on the browser side, and cockpit reuses the
+ * same copy (§7 item 3: never duplicate/branch protocol details). Wire
+ * protocol 1.5.x has no delete/rename instruction, so only list/download/
+ * upload are available (see the RemoteFileSystemObject note in types.ts).
  *
- * ack 纪律与剪贴板/文件下载一致：每个 blob 都必须 ack，否则 guacd 停发。
+ * Ack discipline matches clipboard/file download: every blob must be acked
+ * or guacd stops sending.
  */
 import Guacamole from 'guacamole-common-js';
 import type { OutputStream } from 'guacamole-common-js';
 import { guacDecodeBase64, guacDecodeBase64ToBytes } from './base64';
 import type { RemoteFileEntry, RemoteFileSystemObject } from './types';
 
-/** 拼接对象内绝对路径（根目录不留双斜杠）。 */
+/** Join an absolute path inside an object (no double slash at the root). */
 export function joinRemotePath(directory: string, name: string): string {
   const dir = directory.endsWith('/') && directory !== '/' ? directory.slice(0, -1) : directory;
   return dir === '/' ? `/${name}` : `${dir}/${name}`;
 }
 
-/** 取路径末段作文件名（下载落盘名）。 */
+/** Take the last path segment as the filename (name used when downloading). */
 export function remoteBaseName(path: string): string {
   const trimmed = path.endsWith('/') && path !== '/' ? path.slice(0, -1) : path;
   const idx = trimmed.lastIndexOf('/');
   return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
 }
 
-/** 传输进度回调：current 已传输字节；total 已知时给总字节（下载侧由调用方按 entry.size 补）。 */
+/**
+ * Progress callback: current = bytes transferred; total = bytes when known
+ * (on the download side the caller fills it from entry.size).
+ */
 export type RemoteProgressCallback = (current: number, total?: number) => void;
 
-/** 大目录列取护栏（解码后字符数；异常目录不打爆内存，超限停 ack 靠流控止住）。 */
+/**
+ * Guardrail for large listings (decoded character count): a bad directory
+ * cannot exhaust memory — on limit we stop acking, so flow control halts it.
+ */
 export const DEFAULT_LIST_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
- * 列目录：请求 name = 目录路径 的输入流，body 是 UTF-8 JSON 数组
- * （[{name, directory, mimetype, size}]，guacd SFTP 契约）。协议一次 get
- * 返回整个目录体（无服务端分页），分页是浏览器侧 UI 行为；此处只做
- * 大小护栏（maxBytes，超限拒绝并停止 ack——guacd 依 ack 纪律停发）。
+ * List a directory: request an input stream with name = directory path; the
+ * body is a UTF-8 JSON array ([{name, directory, mimetype, size}], the guacd
+ * SFTP contract). A single get returns the whole directory body in the
+ * protocol (no server-side pagination); paging is a browser UI concern. Only
+ * a size guard is applied here (maxBytes: reject and stop acking on overflow —
+ * guacd stops sending per the ack discipline).
  */
 export async function listRemoteDirectory(
   fs: RemoteFileSystemObject,
@@ -53,9 +64,9 @@ export async function listRemoteDirectory(
         if (text.length > maxBytes) {
           if (!settled) {
             settled = true;
-            reject(new Error('目录内容过大（超过安全上限）'));
+            reject(new Error('目录内容过大（超过安全上限）')); // i18n-keep
           }
-          return; // 不 ack → guacd 停发（流控），内存不再增长
+          return; // No ack → guacd stops sending (flow control), memory stops growing
         }
         stream.sendAck('ok', Guacamole.Status.Code.SUCCESS);
       };
@@ -67,12 +78,12 @@ export async function listRemoteDirectory(
         try {
           const parsed: unknown = JSON.parse(text);
           if (!Array.isArray(parsed)) {
-            reject(new Error('目录内容格式异常（非数组）'));
+            reject(new Error('目录内容格式异常（非数组）')); // i18n-keep
             return;
           }
           resolve(parsed as RemoteFileEntry[]);
         } catch {
-          reject(new Error('目录内容解析失败（非 JSON）'));
+          reject(new Error('目录内容解析失败（非 JSON）')); // i18n-keep
         }
       };
     });
@@ -80,10 +91,11 @@ export async function listRemoteDirectory(
 }
 
 /**
- * 下载文件：请求 name = 文件路径 的输入流，聚合为 Blob；逐块上报进度。
- * 下载侧协议没有错误 ack 可判（get 的 ack 由 common-js 输入侧处理），失败
- * 检测靠无进展看门狗（stallTimeoutMs，默认 60s，0 关闭）——停滞即 reject，
- * 上层可重试。
+ * Download a file: request an input stream with name = file path, aggregate
+ * it into a Blob, and report progress per chunk. The download side has no
+ * error ack to inspect (common-js handles acks on the input side), so failure
+ * detection relies on a no-progress watchdog (stallTimeoutMs, default 60s, 0
+ * disables) — a stall rejects, and the caller may retry.
  */
 export async function downloadRemoteFile(
   fs: RemoteFileSystemObject,
@@ -111,7 +123,7 @@ export async function downloadRemoteFile(
             blob: new Blob(chunks, { type: mimetype || 'application/octet-stream' }),
           });
         } else {
-          reject(err ?? new Error('下载失败'));
+          reject(err ?? new Error('下载失败')); // i18n-keep
         }
       };
       const stallMs = opts.stallTimeoutMs ?? 60_000;
@@ -123,7 +135,7 @@ export async function downloadRemoteFile(
           clearTimeout(timer);
         }
         timer = setTimeout(() => {
-          settle(false, new Error(`下载超时（${Math.round(stallMs / 1000)} 秒无进展回应）`));
+          settle(false, new Error(`下载超时（${Math.round(stallMs / 1000)} 秒无进展回应）`)); // i18n-keep
         }, stallMs);
       };
 
@@ -142,12 +154,16 @@ export async function downloadRemoteFile(
 }
 
 /**
- * 上传文件到指定目录（createOutputStream → put，写在该目录下同名路径）。
- * BlobWriter 分块；完成回调里手动 sendEnd（1.5.0 BlobWriter 无 sendFile）。
+ * Upload a file into the given directory (createOutputStream → put, writing
+ * to the same-named path inside that directory). BlobWriter chunks it; the
+ * completion callback sends sendEnd manually (1.5.0 BlobWriter has no
+ * sendFile).
  *
- * 失败判定：1.5.0 对错误 ack 只停发不报错（onerror 仅本地读文件失败触发，
- * dist/esm 实测），失败必须从 onack（status.code !== 0）判定；再叠一个
- * 无进展看门狗（stallTimeoutMs，默认 60s，0 关闭）兜底协议静默。
+ * Failure detection: in 1.5.0 an error ack only stops sending without
+ * reporting (onerror fires only on local file-read failure, verified against
+ * dist/esm), so failure must be detected from onack (status.code !== 0); on
+ * top of that, a no-progress watchdog (stallTimeoutMs, default 60s, 0
+ * disables) backstops protocol silence.
  */
 export async function uploadRemoteFile(
   fs: RemoteFileSystemObject,
@@ -160,8 +176,9 @@ export async function uploadRemoteFile(
       file.type || 'application/octet-stream',
       joinRemotePath(directory, file.name),
     );
-    // 结构面 RemoteStreamOut 与真实 OutputStream 只差 index 元数据；
-    // BlobWriter 只透传 sendBlob/sendEnd（不读 index），在此收口转换。
+    // Structurally RemoteStreamOut differs from a real OutputStream only by
+    // the index metadata; BlobWriter only passes sendBlob/sendEnd through
+    // (never reads index), so collapse the cast here.
     const writer = new Guacamole.BlobWriter(stream as unknown as OutputStream);
 
     let settled = false;
@@ -178,11 +195,12 @@ export async function uploadRemoteFile(
       if (ok) {
         resolve();
       } else {
-        reject(err ?? new Error(`${file.name} 上传失败`));
+        reject(err ?? new Error(`${file.name} 上传失败`)); // i18n-keep
       }
     };
-    // 看门狗量的是「无进展时长」而非总时长：每次 ack/进度推进都重置，
-    // 大文件传输不受总时长限制
+    // The watchdog measures "time without progress", not total time: every
+    // ack/progress advance resets it, so large transfers are not bound by a
+    // total-duration limit
     const stallMs = opts.stallTimeoutMs ?? 60_000;
     const arm = () => {
       if (stallMs <= 0) {
@@ -194,7 +212,7 @@ export async function uploadRemoteFile(
       timer = setTimeout(() => {
         settle(
           false,
-          new Error(`${file.name} 上传超时（${Math.round(stallMs / 1000)} 秒无进展回应）`),
+          new Error(`${file.name} 上传超时（${Math.round(stallMs / 1000)} 秒无进展回应）`), // i18n-keep
         );
       }, stallMs);
     };
@@ -203,7 +221,7 @@ export async function uploadRemoteFile(
       if (status.code !== 0) {
         settle(
           false,
-          new Error(`${file.name} 上传失败（协议错误码 0x${status.code.toString(16)}）`),
+          new Error(`${file.name} 上传失败（协议错误码 0x${status.code.toString(16)}）`), // i18n-keep
         );
         return;
       }
@@ -217,16 +235,17 @@ export async function uploadRemoteFile(
       stream.sendEnd();
       settle(true);
     };
-    writer.onerror = () => settle(false, new Error(`${file.name} 上传失败（本地读取失败）`));
+    writer.onerror = () => settle(false, new Error(`${file.name} 上传失败（本地读取失败）`)); // i18n-keep
     arm();
     writer.sendBlob(file);
   });
 }
 
 /**
- * 有限重试： attempts 总尝试次数（默认 2 = 失败重试 1 次），第 n 次重试前
- * 延迟 baseDelayMs*n（默认基数 300ms）。返回实际尝试次数供审计上报。
- * sleep 可注入（测试免真实等待）。
+ * Bounded retry: attempts = total tries (default 2 = 1 retry after failure);
+ * before the n-th retry, sleep baseDelayMs*n first (default base 300ms).
+ * Returns the actual attempt count for audit reporting. sleep is injectable
+ * (tests avoid real waiting).
  */
 export async function withRetry<T>(
   op: () => Promise<T>,
@@ -253,7 +272,7 @@ export async function withRetry<T>(
   throw lastErr;
 }
 
-/** 按字节人类可读（浏览器树里直接展示；目录不显示大小）。 */
+/** Human-readable byte size (shown directly in the browser tree; directories show no size). */
 export function formatRemoteSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return '-';

@@ -1,21 +1,26 @@
 /**
- * 连接生命周期 hook（公共件，设计 §7 第 3 条第 1 件）。
+ * Connection lifecycle hook (shared component, design §7 clause 3 item 1).
  *
- * 职责边界：建连 / 断连状态机 + guacamole client 生命周期 + 剪贴板与文件流
- * 收发编排。**不含任何 UI**——显示挂载、工具栏、错误展示都在上层组件，
- * 这样 cockpit 可以在任意容器（抽屉/全屏页/侧边栏）里复用同一套连接语义。
+ * Scope: connect/disconnect state machine + guacamole client lifecycle +
+ * clipboard and file stream send/receive orchestration. **No UI at all** —
+ * display mounting, toolbar, and error presentation live in upper-layer
+ * components, so cockpit can reuse the same connection semantics in any
+ * container (drawer, full-screen page, sidebar).
  *
- * 状态机（票据一次性，断线重连必须重新申请，故无自动重连）：
+ * State machine (tickets are single-use; reconnecting requires a new ticket,
+ * hence no automatic reconnect):
  *
  *   idle ──activate()──> connecting ──client.connect()──> connected
  *                            │                                │
- *                            └──── 票据/握手失败 ──> error <───┘
- *                                                    （onerror → error）
+ *                            └──── ticket/handshake failure ──> error <───┘
+ *                                                    (onerror → error)
  *
- * 关键不变式：
- *  - effect 依赖变化/卸载时必定 disconnect 并清空 stage（不留幽灵隧道）；
- *  - 异步建连途中组件卸载（cancelled）时不再 setState，也不建 client；
- *  - 监看模式（readOnly）不挂 Keyboard/Mouse 输入面。
+ * Key invariants:
+ *  - on effect dependency change/unmount always disconnect and clear the stage
+ *    (no ghost tunnels left behind);
+ *  - if the component unmounts mid-connect (cancelled), no setState and no
+ *    client creation;
+ *  - view-only mode (readOnly) attaches no Keyboard/Mouse input surface.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Guacamole from 'guacamole-common-js';
@@ -29,48 +34,51 @@ import {
 } from './types';
 
 export interface UseGuacamoleSessionOptions {
-  /** true 时建连；false 时断开（受控开关，对应弹窗 open） */
+  /** true = connect; false = disconnect (controlled flag, maps to modal open) */
   active: boolean;
-  /** 连接参数（变更即重建会话——票据一次性，无法复用） */
+  /** Connection params (any change rebuilds the session — tickets are single-use) */
   params: RemoteSessionParams;
-  /** 票据客户端（注入，便于第二方对接自己的 API base） */
+  /** Ticket client (injected so a second party can plug in its own API base) */
   ticketClient: TicketClient;
-  /** 远端剪贴板内容更新（仅 text/*，已逐块 ack） */
+  /** Remote clipboard content update (text/* only, each chunk already acked) */
   onClipboard?: (text: string) => void;
-  /** 远端文件下发完成（blob 已聚合，调用方负责触发浏览器下载） */
+  /** Remote file download complete (blob assembled; caller triggers browser download) */
   onFile?: (file: { filename: string; blob: Blob }) => void;
-  /** 提示回调（上传完成/失败、剪贴板 ack 失败等瞬时反馈） */
+  /** Notification callback (upload success/failure, clipboard ack failure, etc.) */
   onNotify?: (kind: 'success' | 'error', text: string) => void;
-  /** 画布挂载点 ref（display 元素注入这里；为空时跳过挂载） */
+  /** Canvas mount point ref (display element injected here; skip if empty) */
   stageRef: React.RefObject<HTMLDivElement>;
 }
 
 export interface GuacamoleSessionState {
   phase: RemotePhaseName;
   error: string;
-  /** 最近一次收到的远端剪贴板文本 */
+  /** Most recent remote clipboard text received */
   clipboard: string;
   /**
-   * 远端文件系统对象（§15 SSH/SFTP 树）：guacd 随 SFTP 子系统上报后出现，
-   * 会话重建即清空。RDP 驱动器对象也走此通道（UI 是否使用由消费方决定）。
+   * Remote filesystem object (§15 SSH/SFTP tree): reported by guacd when the
+   * SFTP subsystem comes up, cleared on session rebuild. RDP drive objects
+   * arrive on this channel too (whether the UI uses them is up to the caller).
    */
   filesystem?: RemoteFileSystemObject;
   /**
-   * 当前会话的一次性票据（§15.1 文件操作审计上报的会话反查键；会话重建即
-   * 失效置空，断连后的迟到上报由服务端落 no_session 降级行）
+   * Current session's one-time ticket (session lookup key for §15.1 file-op
+   * audit reports; invalidated on session rebuild. Late reports after
+   * disconnect are downgraded by the server to a no_session row).
    */
   ticket?: string;
-  /** 当前 client（发送通道用；未建连时 undefined） */
+  /** Current client (for sending; undefined when not connected) */
   client?: Client;
-  /** 发送文本到远端剪贴板（text/plain 单流；未建连或空文本为 no-op） */
+  /** Send text to the remote clipboard (single text/plain stream; no-op if disconnected or empty) */
   sendClipboard: (text: string) => void;
-  /** 上传文件（逐个 createFileStream + BlobWriter；未建连为 no-op） */
+  /** Upload files (createFileStream + BlobWriter per file; no-op if disconnected) */
   uploadFiles: (files: FileList | null) => void;
 }
 
 /**
- * useGuacamoleSession 返回连接状态机与发送通道。UI 层只读 phase/error/
- * clipboard 并调用 sendClipboard/uploadFiles。
+ * useGuacamoleSession returns the connection state machine and send channels.
+ * The UI layer only reads phase/error/clipboard and calls
+ * sendClipboard/uploadFiles.
  */
 export function useGuacamoleSession(options: UseGuacamoleSessionOptions): GuacamoleSessionState {
   const { active, params, ticketClient, onClipboard, onFile, onNotify, stageRef } = options;
@@ -94,8 +102,9 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
   const [filesystem, setFilesystem] = useState<RemoteFileSystemObject>();
   const [ticket, setTicket] = useState<string>();
 
-  // 回调进 ref：消费方通常传内联箭头函数，放进 effect 依赖会导致每渲染
-  // 重建会话（票据一次性，重建即浪费一次申请 + 打断像素面）。
+  // Callbacks go into refs: callers usually pass inline arrows; adding them to
+  // the effect dependencies would rebuild the session on every render (tickets
+  // are single-use, so each rebuild wastes an issue + interrupts the pixel feed).
   const notifyRef = useRef(onNotify);
   notifyRef.current = onNotify;
   const clipboardRef = useRef(onClipboard);
@@ -135,7 +144,8 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
         if (cancelled) {
           return;
         }
-        // 票据在消费（建连）后才可用于审计反查，留给上层做文件操作上报
+        // The ticket is only usable for audit lookup after being consumed (connect);
+        // leave file-op reporting to the upper layer.
         setTicket(ticket);
 
         const tunnel = new Guacamole.WebSocketTunnel(ticketClient.tunnelURL(ticket));
@@ -144,11 +154,12 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
         client.onerror = () => {
           if (!cancelled) {
             setPhase('error');
-            setError('桌面会话异常断开，请重新打开');
+            setError('桌面会话异常断开，请重新打开'); // i18n-keep
           }
         };
 
-        // 剪贴板接收（设计 §14）：只收 text/*；每个 blob 都要 ack，否则远端停发
+        // Clipboard receive (design §14): accept text/* only; ack every blob or
+        // the remote side stops sending.
         client.onclipboard = (stream, mimetype) => {
           if (!mimetype.startsWith('text/')) {
             stream.sendAck('unsupported', Guacamole.Status.Code.UNSUPPORTED);
@@ -167,7 +178,8 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
           };
         };
 
-        // 文件下载（设计 §15）：onfile 聚合 blob 成 Blob 交上层触发下载
+        // File download (design §15): onfile assembles blobs into a Blob and hands
+        // it to the upper layer to trigger the browser download.
         client.onfile = (stream, filename, mimetype) => {
           const chunks: BlobPart[] = [];
           stream.onblob = (data) => {
@@ -185,8 +197,9 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
           };
         };
 
-        // 文件系统对象上线（§15 SSH/SFTP 树）：对象随握手后的 SFTP 子系统
-        // 就绪到达；会话重建/断连时随 effect 清理置空（上面已 reset）
+        // Filesystem object online (§15 SSH/SFTP tree): the object arrives when
+        // the SFTP subsystem is ready after handshake; cleared by effect cleanup
+        // on session rebuild/disconnect (already reset above).
         client.onfilesystem = (object) => {
           if (!cancelled) {
             setFilesystem(object);
@@ -202,8 +215,9 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
         display.getElement().style.height = '100%';
         stage.appendChild(display.getElement());
 
-        // 显示自适应：按 stage 尺寸等比缩放远端桌面
-        // （scale 是方法，1.5.0 dist/esm 实测——赋值只会顶掉方法、缩放不生效）
+        // Display scaling: scale the remote desktop proportionally to the stage
+        // (scale is a method; 1.5.0 dist/esm confirmed — assigning only replaces
+        // the method and breaks scaling)
         const fitScale = () => {
           if (display.getWidth() > 0 && stage.clientWidth > 0) {
             display.scale(
@@ -218,7 +232,8 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
         const onWindowResize = () => fitScale();
         window.addEventListener('resize', onWindowResize);
 
-        // 键鼠注入：监看模式不挂输入面（UI 层也无发送入口，双层约束）
+        // Keyboard/mouse injection: view-only mode attaches no input surface
+        // (the UI has no send entry point either — defense in depth).
         if (!readOnly) {
           const mouse = new Guacamole.Mouse(display.getElement());
           mouse.onmousedown =
@@ -234,8 +249,9 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
 
         cleanups.push(() => window.removeEventListener('resize', onWindowResize));
 
-        // 票据走 connect 数据：WebSocketTunnel.connect 拼 `base + '?' + data`，
-        // 传空参会拼出 `?undefined` 污染查询串（服务端按 ticket 参数解析）
+        // Ticket goes in the connect data: WebSocketTunnel.connect builds
+        // `base + '?' + data`; passing no data would produce a `?undefined`
+        // polluting the query string (the server parses the ticket param).
         client.connect(`ticket=${encodeURIComponent(ticket)}`);
         if (!cancelled) {
           setPhase('connected');
@@ -243,7 +259,7 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
       } catch (e) {
         if (!cancelled) {
           setPhase('error');
-          setError(e instanceof Error ? e.message : '桌面连接失败');
+          setError(e instanceof Error ? e.message : '桌面连接失败'); // i18n-keep
         }
       }
     })();
@@ -254,7 +270,8 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
       try {
         clientRef.current?.disconnect();
       } catch {
-        // 断开失败无需处理（会话侧 5 分钟票据超时兜底）
+        // Disconnect failure needs no handling (the 5-minute server-side ticket
+        // timeout is the backstop)
       }
       clientRef.current = undefined;
       if (stageRef.current) {
@@ -276,7 +293,7 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
     ticketClient,
   ]);
 
-  /** 发送文本到远端剪贴板（text/plain 单流；ack 非成功即报错） */
+  /** Send text to the remote clipboard (single text/plain stream; a non-success ack is reported) */
   const sendClipboard = useCallback((text: string) => {
     const client = clientRef.current;
     const trimmed = text.trim();
@@ -286,14 +303,14 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
     const stream = client.createClipboardStream('text/plain');
     stream.onack = (status) => {
       if (status.code !== Guacamole.Status.Code.SUCCESS) {
-        notifyRef.current?.('error', `剪贴板发送失败（0x${status.code.toString(16)}）`);
+        notifyRef.current?.('error', `剪贴板发送失败（0x${status.code.toString(16)}）`); // i18n-keep
       }
     };
     stream.sendBlob(guacEncodeBase64(trimmed));
     stream.sendEnd();
   }, []);
 
-  /** 上传文件：createFileStream + BlobWriter 分块，完成后手动 sendEnd */
+  /** Upload files: createFileStream + BlobWriter chunks; manually sendEnd when done */
   const uploadFiles = useCallback((files: FileList | null) => {
     const client = clientRef.current;
     if (!client || !files || files.length === 0) {
@@ -304,9 +321,9 @@ export function useGuacamoleSession(options: UseGuacamoleSessionOptions): Guacam
       const writer = new Guacamole.BlobWriter(stream);
       writer.oncomplete = () => {
         stream.sendEnd();
-        notifyRef.current?.('success', `${file.name} 上传完成`);
+        notifyRef.current?.('success', `${file.name} 上传完成`); // i18n-keep
       };
-      writer.onerror = () => notifyRef.current?.('error', `${file.name} 上传失败`);
+      writer.onerror = () => notifyRef.current?.('error', `${file.name} 上传失败`); // i18n-keep
       writer.sendBlob(file);
     });
   }, []);

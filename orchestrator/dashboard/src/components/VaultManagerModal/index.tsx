@@ -1,9 +1,12 @@
 /**
- * 凭据保险箱管理弹窗（添加由连接表单承担，这里管生命周期与条目）：
- * 主口令设置 / 解锁 / 锁定 / 改口令、条目列表（改标签 / 删除）、密文导出。
+ * Credential vault management modal (adding credentials is handled by the
+ * connection form; this modal covers lifecycle and entries): master password
+ * setup / unlock / lock / change, entry list (relabel / delete), ciphertext
+ * export.
  *
- * 文案与远程桌面一族（Agents 页连接表单、会话录像、会话审计）保持一致，
- * 均为本仓中文直书；后端语义见 services/vault.ts 头注释。
+ * Copy is kept consistent with the remote desktop family (Agents page
+ * connection form, session recordings, session audit) — all written in Chinese
+ * in this repo; backend semantics: see the services/vault.ts header comment.
  */
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -37,7 +40,7 @@ import { REMOTE_PROTOCOL_LABEL, type RemoteProtocol } from '@/components/RemoteD
 
 const PROTOCOL_DEFAULT_PORT: Record<RemoteProtocol, number> = { rdp: 3389, vnc: 5900, ssh: 22 };
 
-/** 解锁/设置/改口令共用的小表单弹窗 */
+/** Small form modal shared by unlock/setup/change-password */
 function MasterPasswordModal({
   open,
   mode,
@@ -45,7 +48,7 @@ function MasterPasswordModal({
   onDone,
 }: {
   open: boolean;
-  /** setup = 设置（两次输入）；unlock = 解锁（一次）；change = 改口令（当前+新两次） */
+  /** setup = set up (two inputs); unlock = unlock (one); change = change password (current + new twice) */
   mode: 'setup' | 'unlock' | 'change';
   onCancel: () => void;
   onDone: () => void;
@@ -59,18 +62,18 @@ function MasterPasswordModal({
     try {
       if (mode === 'setup') {
         await setupVault(values.masterPassword);
-        message.success('保险箱已设置并解锁');
+        message.success('保险箱已设置并解锁'); // i18n-keep
       } else if (mode === 'unlock') {
         await unlockVault(values.masterPassword);
-        message.success('保险箱已解锁');
+        message.success('保险箱已解锁'); // i18n-keep
       } else {
         await changeVaultPassword(values.currentPassword, values.newPassword);
-        message.success('主口令已修改（已存凭据不受影响）');
+        message.success('主口令已修改（已存凭据不受影响）'); // i18n-keep
       }
       form.resetFields();
       onDone();
     } catch (err) {
-      message.error(err instanceof Error ? err.message : '操作失败');
+      message.error(err instanceof Error ? err.message : '操作失败'); // i18n-keep
     } finally {
       setBusy(false);
     }
@@ -80,7 +83,7 @@ function MasterPasswordModal({
     <Modal
       open={open}
       title={
-        mode === 'setup' ? '设置保险箱主口令' : mode === 'unlock' ? '解锁保险箱' : '修改主口令'
+        mode === 'setup' ? '设置保险箱主口令' : mode === 'unlock' ? '解锁保险箱' : '修改主口令' // i18n-keep
       }
       onOk={submit}
       confirmLoading={busy}
@@ -93,20 +96,21 @@ function MasterPasswordModal({
       <Form form={form} layout="vertical">
         {mode === 'change' && (
           <Form.Item name="currentPassword" label="当前主口令">
+            {/* i18n-keep */}
             <Input.Password autoFocus />
           </Form.Item>
         )}
         <Form.Item
           name={mode === 'change' ? 'newPassword' : 'masterPassword'}
-          label="主口令"
-          rules={[{ min: 8, message: '主口令至少 8 个字符' }]}
+          label="主口令" // i18n-keep
+          rules={[{ min: 8, message: '主口令至少 8 个字符' }]} // i18n-keep
         >
           <Input.Password autoFocus={mode !== 'change'} />
         </Form.Item>
         {(mode === 'setup' || mode === 'change') && (
           <Form.Item
             name="masterPasswordAgain"
-            label="再次输入主口令"
+            label="再次输入主口令" // i18n-keep
             dependencies={[mode === 'change' ? 'newPassword' : 'masterPassword']}
             rules={[
               ({ getFieldValue }) => ({
@@ -118,7 +122,7 @@ function MasterPasswordModal({
                   if (!value || value === first) {
                     return Promise.resolve();
                   }
-                  return Promise.reject(new Error('两次输入不一致'));
+                  return Promise.reject(new Error('两次输入不一致')); // i18n-keep
                 },
               }),
             ]}
@@ -131,7 +135,7 @@ function MasterPasswordModal({
   );
 }
 
-/** 凭据保险箱管理弹窗 */
+/** Credential vault management modal */
 const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [entries, setEntries] = useState<VaultEntryMeta[]>([]);
@@ -146,7 +150,7 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
       setStatus(s);
       setEntries(list);
     } catch (err) {
-      message.error(err instanceof Error ? err.message : '获取保险箱状态失败');
+      message.error(err instanceof Error ? err.message : '获取保险箱状态失败'); // i18n-keep
     }
   }, []);
 
@@ -160,7 +164,7 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
     setBusy(true);
     try {
       await lockVault();
-      message.success('保险箱已锁定');
+      message.success('保险箱已锁定'); // i18n-keep
       await refresh();
     } finally {
       setBusy(false);
@@ -169,7 +173,7 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
 
   const handleDelete = async (entry: VaultEntryMeta) => {
     await deleteVaultCredential(entry.id);
-    message.success('已删除');
+    message.success('已删除'); // i18n-keep
     await refresh();
   };
 
@@ -177,7 +181,7 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
     if (!editing) return;
     setBusy(true);
     try {
-      // 秘密字段留空 = 保留旧值（后端语义），这里只改标签
+      // Empty secret field = keep the old value (backend semantics); only the label changes here
       await saveVaultCredential({
         agentId: editing.agentId,
         protocol: editing.protocol,
@@ -197,7 +201,8 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
     setBusy(true);
     try {
       const bundle = await exportVaultBundle();
-      // 密文束落盘为 JSON（主口令加密、不含明文，可用主口令在未来恢复）
+      // The ciphertext bundle is saved to disk as JSON (encrypted with the master
+      // password, no plaintext; recoverable later with the master password)
       const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -205,9 +210,9 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
       a.download = 'wingman-vault-export.json';
       a.click();
       URL.revokeObjectURL(url);
-      message.success('已导出密文束（不含明文）');
+      message.success('已导出密文束（不含明文）'); // i18n-keep
     } catch (err) {
-      message.error(err instanceof Error ? err.message : '导出失败');
+      message.error(err instanceof Error ? err.message : '导出失败'); // i18n-keep
     } finally {
       setBusy(false);
     }
@@ -217,7 +222,7 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
 
   const columns = [
     {
-      title: '标签',
+      title: '标签', // i18n-keep
       dataIndex: 'label',
       render: (_: unknown, entry: VaultEntryMeta) =>
         editing?.id === entry.id ? (
@@ -230,10 +235,10 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
               onPressEnter={handleSaveLabel}
             />
             <Button size="small" type="link" disabled={busy} onClick={handleSaveLabel}>
-              保存
+              保存{/* i18n-keep */}
             </Button>
             <Button size="small" type="link" onClick={() => setEditing(null)}>
-              取消
+              取消{/* i18n-keep */}
             </Button>
           </Space>
         ) : (
@@ -244,21 +249,21 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
     },
     { title: 'Agent', dataIndex: 'agentId' },
     {
-      title: '协议',
+      title: '协议', // i18n-keep
       dataIndex: 'protocol',
       render: (protocol: RemoteProtocol) => (
         <Tag>{REMOTE_PROTOCOL_LABEL[protocol] || protocol}</Tag>
       ),
     },
-    { title: '端口', dataIndex: 'port' },
-    { title: '用户名', dataIndex: 'username' },
+    { title: '端口', dataIndex: 'port' }, // i18n-keep
+    { title: '用户名', dataIndex: 'username' }, // i18n-keep
     {
-      title: '更新时间',
+      title: '更新时间', // i18n-keep
       dataIndex: 'updatedAt',
       render: (v: string) => new Date(v).toLocaleString(),
     },
     {
-      title: '操作',
+      title: '操作', // i18n-keep
       render: (_: unknown, entry: VaultEntryMeta) => (
         <Space>
           <Button
@@ -270,15 +275,15 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
               setEditLabel(entry.label);
             }}
           >
-            改标签
+            改标签{/* i18n-keep */}
           </Button>
           <Popconfirm
-            title={`删除 ${entry.label || entry.agentId} 的已存凭据？`}
+            title={`删除 ${entry.label || entry.agentId} 的已存凭据？`} // i18n-keep
             disabled={!unlocked}
             onConfirm={() => handleDelete(entry)}
           >
             <Button size="small" type="link" danger disabled={!unlocked}>
-              删除
+              删除{/* i18n-keep */}
             </Button>
           </Popconfirm>
         </Space>
@@ -289,7 +294,7 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
   return (
     <Modal
       open={open}
-      title="凭据保险箱"
+      title="凭据保险箱" // i18n-keep
       width={860}
       onCancel={onClose}
       footer={null}
@@ -300,11 +305,11 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
           <Alert
             type="info"
             showIcon
-            message="保险箱未设置"
-            description="设置主口令后，连接远程桌面时可保存凭据并自动取用（主口令丢失不可恢复）。"
+            message="保险箱未设置" // i18n-keep
+            description="设置主口令后，连接远程桌面时可保存凭据并自动取用（主口令丢失不可恢复）。" // i18n-keep
             action={
               <Button type="primary" onClick={() => setPwModal('setup')}>
-                设置主口令
+                设置主口令{/* i18n-keep */}
               </Button>
             }
           />
@@ -313,11 +318,11 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
           <Alert
             type="warning"
             showIcon
-            message="保险箱已锁定"
-            description="解锁后方可取用、修改或删除已存凭据。"
+            message="保险箱已锁定" // i18n-keep
+            description="解锁后方可取用、修改或删除已存凭据。" // i18n-keep
             action={
               <Button icon={<UnlockOutlined />} onClick={() => setPwModal('unlock')}>
-                解锁
+                解锁{/* i18n-keep */}
               </Button>
             }
           />
@@ -326,22 +331,22 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
           <Alert
             type="success"
             showIcon
-            message={`已解锁 · 空闲 ${Math.round(status.autoLockAfterS / 60)} 分钟自动锁定`}
+            message={`已解锁 · 空闲 ${Math.round(status.autoLockAfterS / 60)} 分钟自动锁定`} // i18n-keep
             action={
               <Space>
                 <Button icon={<LockOutlined />} loading={busy} onClick={handleLock}>
-                  锁定
+                  锁定{/* i18n-keep */}
                 </Button>
                 <Button icon={<KeyOutlined />} onClick={() => setPwModal('change')}>
-                  修改主口令
+                  修改主口令{/* i18n-keep */}
                 </Button>
                 <Popconfirm
-                  title="导出保险箱（密文束）？"
-                  description="导出内容为主口令加密的密文，不含任何明文凭据。"
+                  title="导出保险箱（密文束）？" // i18n-keep
+                  description="导出内容为主口令加密的密文，不含任何明文凭据。" // i18n-keep
                   onConfirm={handleExport}
                 >
                   <Button icon={<ExportOutlined />} loading={busy}>
-                    导出
+                    导出{/* i18n-keep */}
                   </Button>
                 </Popconfirm>
               </Space>
@@ -354,10 +359,11 @@ const VaultManagerModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
           columns={columns}
           dataSource={entries}
           pagination={false}
-          locale={{ emptyText: '暂无已存凭据（连接时勾选「保存到保险箱」生成）' }}
+          locale={{ emptyText: '暂无已存凭据（连接时勾选「保存到保险箱」生成）' }} // i18n-keep
         />
         <Typography.Text type="secondary">
           凭据只保存在本机服务端（主口令加密），连接时自动填充、不经浏览器回显；导出为密文且需显式确认。
+          {/* i18n-keep */}
         </Typography.Text>
       </Space>
 

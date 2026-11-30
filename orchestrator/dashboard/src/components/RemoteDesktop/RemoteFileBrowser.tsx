@@ -1,14 +1,17 @@
 /**
- * 远端文件浏览器（公共件，设计 §15 SSH/SFTP 树）。
+ * Remote file browser (shared component, design §15 SSH/SFTP tree).
  *
- * 纯受控组件：文件系统对象由 useGuacamoleSession 上报后经 props 注入，
- * 这里不含任何连接逻辑。能力边界即协议边界（1.5.x 线协议只有 get/put）：
- * 列目录 / 下载 / 上传；没有删除/重命名——不是 UI 取舍，是协议层不存在。
+ * Purely controlled: the filesystem object is reported by useGuacamoleSession
+ * and injected via props; no connection logic lives here. Capability limits are
+ * protocol limits (the 1.5.x wire protocol only has get/put): list directory /
+ * download / upload; no delete/rename — not a UI choice, the protocol lacks them.
  *
- * 第二版（§15.1）：大目录浏览器侧分页（协议一次 get 返回整个目录体，无
- * 服务端分页）、传输进度与有限重试、下载/上传结果经 audit 回调上报
- * （列表高频不审计）。权限沿用 §14/§15 先例（收发不对称）：监看模式可
- * 浏览与下载（只读动作），上传入口仅接管模式渲染。
+ * Second version (§15.1): browser-side pagination for large directories (one
+ * protocol get returns the whole directory body; no server-side pagination),
+ * transfer progress with bounded retries, and download/upload results reported
+ * through the audit callback (listing is too frequent to audit). Permissions
+ * follow the §14/§15 precedent (send/receive asymmetry): view-only mode may
+ * browse and download (read-only actions); upload is rendered only in takeover mode.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Progress, Space, Table, Tooltip, Typography } from 'antd';
@@ -33,7 +36,7 @@ import type { RemoteFileEntry, RemoteFileOpAudit, RemoteFileSystemObject } from 
 
 const { Text } = Typography;
 
-/** 进行中的传输（进度条渲染；key = kind:name） */
+/** In-flight transfer (progress bar render; key = kind:name) */
 interface ActiveTransfer {
   kind: 'download' | 'upload';
   current: number;
@@ -41,24 +44,25 @@ interface ActiveTransfer {
 }
 
 export interface RemoteFileBrowserProps {
-  /** 会话上报的文件系统对象（SSH=SFTP；RDP 驱动器同协议） */
+  /** Filesystem object reported by the session (SSH=SFTP; RDP drive, same protocol) */
   fs: RemoteFileSystemObject;
-  /** true 监看：隐藏上传入口（下载/浏览仍可用） */
+  /** true view-only: hide the upload entry (download/browse still work) */
   readOnly: boolean;
-  /** 瞬时反馈（上传完成/失败、列目录失败等） */
+  /** Ephemeral feedback (upload success/failure, directory listing failure, etc.) */
   notify: (kind: 'success' | 'error', text: string) => void;
   /**
-   * 文件操作审计回调（下载/上传的最终结果；list 不上报）。可选：无消费者
-   * （cockpit 二方未接审计端点）时不上报。票据由容器层注入。
+   * File-op audit callback (final download/upload results; listing not reported).
+   * Optional: when no consumer (cockpit second-party has no audit endpoint), skip
+   * reporting. The ticket is injected by the container layer.
    */
   audit?: (op: RemoteFileOpAudit) => void;
-  /** 每页行数（浏览器侧分页；协议无服务端分页），默认 50 */
+  /** Rows per page (browser-side pagination; no server-side pagination), default 50 */
   pageSize?: number;
-  /** 列表滚动区高度（px），默认 240 */
+  /** List scroll area height (px), default 240 */
   height?: number;
 }
 
-/** 触发浏览器下载（与面板 onfile 下发同款实现）。 */
+/** Trigger a browser download (same implementation as the panel's onfile). */
 function saveBlobDownload(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -68,7 +72,7 @@ function saveBlobDownload(filename: string, blob: Blob) {
   URL.revokeObjectURL(url);
 }
 
-/** RemoteFileBrowser 远端文件树浏览器（列目录/下载/上传）。 */
+/** RemoteFileBrowser remote file tree browser (list/download/upload). */
 export default function RemoteFileBrowser({
   fs,
   readOnly,
@@ -77,7 +81,7 @@ export default function RemoteFileBrowser({
   pageSize = 50,
   height = 240,
 }: RemoteFileBrowserProps) {
-  // 路径以段表示（根 = []），面包屑与导航共用
+  // Paths are represented as segments (root = []), shared by breadcrumb and navigation
   const [segments, setSegments] = useState<string[]>([]);
   const [entries, setEntries] = useState<RemoteFileEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -103,13 +107,13 @@ export default function RemoteFileBrowser({
       setLoading(true);
       try {
         const list = await listRemoteDirectory(fs, dir);
-        // 目录在前、名称升序（guacd listing 的顺序不保证）
+        // Directories first, names ascending (guacd listing order is not guaranteed)
         list.sort(
           (a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name),
         );
         setEntries(list);
       } catch (e) {
-        notify('error', e instanceof Error ? e.message : '目录读取失败');
+        notify('error', e instanceof Error ? e.message : '目录读取失败'); // i18n-keep
       } finally {
         setLoading(false);
       }
@@ -138,7 +142,7 @@ export default function RemoteFileBrowser({
         { attempts: 2 },
       );
       saveBlobDownload(value.filename, value.blob);
-      notify('success', `已下载 ${value.filename}`);
+      notify('success', `已下载 ${value.filename}`); // i18n-keep
       audit?.({
         action: 'download',
         path: fullPath,
@@ -147,7 +151,7 @@ export default function RemoteFileBrowser({
         attempts,
       });
     } catch (e) {
-      const message = e instanceof Error ? e.message : `${entry.name} 下载失败`;
+      const message = e instanceof Error ? e.message : `${entry.name} 下载失败`; // i18n-keep
       notify('error', message);
       audit?.({
         action: 'download',
@@ -163,7 +167,7 @@ export default function RemoteFileBrowser({
 
   const onFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    e.target.value = ''; // 复位以允许连续选同一文件（与工具栏上传一致）
+    e.target.value = ''; // reset so picking the same file again fires change (matches toolbar upload)
     if (!files || files.length === 0) {
       return;
     }
@@ -180,7 +184,7 @@ export default function RemoteFileBrowser({
             }),
           { attempts: 2 },
         );
-        notify('success', `${file.name} 上传完成`);
+        notify('success', `${file.name} 上传完成`); // i18n-keep
         audit?.({
           action: 'upload',
           path: fullPath,
@@ -189,7 +193,7 @@ export default function RemoteFileBrowser({
           attempts,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : `${file.name} 上传失败`;
+        const message = err instanceof Error ? err.message : `${file.name} 上传失败`; // i18n-keep
         notify('error', message);
         audit?.({
           action: 'upload',
@@ -207,7 +211,7 @@ export default function RemoteFileBrowser({
 
   const columns: ColumnsType<RemoteFileEntry> = [
     {
-      title: '名称',
+      title: '名称', // i18n-keep
       dataIndex: 'name',
       render: (name: string, entry) =>
         entry.directory ? (
@@ -228,7 +232,7 @@ export default function RemoteFileBrowser({
         ),
     },
     {
-      title: '大小',
+      title: '大小', // i18n-keep
       dataIndex: 'size',
       width: 90,
       render: (size: number, entry) => (
@@ -238,12 +242,13 @@ export default function RemoteFileBrowser({
       ),
     },
     {
-      title: '操作',
+      title: '操作', // i18n-keep
       key: 'actions',
       width: 90,
       render: (_, entry) =>
         entry.directory ? null : (
           <Tooltip title="下载到本机">
+            {/* i18n-keep */}
             <Button
               type="text"
               size="small"
@@ -258,7 +263,7 @@ export default function RemoteFileBrowser({
 
   return (
     <div data-testid="remote-file-browser">
-      {/* 路径导航 + 刷新 + 上传 */}
+      {/* Path navigation + refresh + upload */}
       <Space
         style={{ width: '100%', justifyContent: 'space-between', marginBottom: 8 }}
         align="center"
@@ -269,14 +274,14 @@ export default function RemoteFileBrowser({
               size="small"
               icon={<ArrowUpOutlined />}
               onClick={() => jump(segments.length - 1)}
-              title="上一级"
+              title="上一级" // i18n-keep
             />
           )}
           <BreadcrumbNav segments={segments} onJump={jump} />
         </Space>
         <Space size="small">
           <Button size="small" icon={<ReloadOutlined />} onClick={() => load(path)}>
-            刷新
+            刷新{/* i18n-keep */}
           </Button>
           {!readOnly && (
             <>
@@ -285,7 +290,7 @@ export default function RemoteFileBrowser({
                 icon={<UploadOutlined />}
                 onClick={() => fileInputRef.current?.click()}
               >
-                上传到当前目录
+                上传到当前目录{/* i18n-keep */}
               </Button>
               <input
                 ref={fileInputRef}
@@ -302,7 +307,7 @@ export default function RemoteFileBrowser({
       {Object.entries(transfers).length > 0 && (
         <div data-testid="remote-fs-transfers" style={{ marginBottom: 8 }}>
           {Object.entries(transfers).map(([key, t]) => {
-            const label = `${t.kind === 'download' ? '下载' : '上传'} ${key.slice(key.indexOf(':') + 1)}`;
+            const label = `${t.kind === 'download' ? '下载' : '上传'} ${key.slice(key.indexOf(':') + 1)}`; // i18n-keep
             const pct = t.total
               ? Math.min(100, Math.floor((t.current / t.total) * 100))
               : undefined;
@@ -340,16 +345,16 @@ export default function RemoteFileBrowser({
           pageSize,
           hideOnSinglePage: true,
           showSizeChanger: false,
-          showTotal: (total) => `共 ${total} 项`,
+          showTotal: (total) => `共 ${total} 项`, // i18n-keep
         }}
         scroll={{ y: height }}
-        locale={{ emptyText: '（空目录）' }}
+        locale={{ emptyText: '（空目录）' }} // i18n-keep
       />
     </div>
   );
 }
 
-/** 面包屑：根 + 各级目录，点任意级跳转。 */
+/** Breadcrumb: root + each directory level, click any level to jump. */
 function BreadcrumbNav({
   segments,
   onJump,
@@ -360,7 +365,7 @@ function BreadcrumbNav({
   return (
     <Text style={{ fontSize: 13 }}>
       <Button type="link" size="small" style={{ padding: 0 }} onClick={() => onJump(0)}>
-        根目录
+        根目录{/* i18n-keep */}
       </Button>
       {segments.map((seg, i) => (
         <span key={`${i}-${seg}`}>

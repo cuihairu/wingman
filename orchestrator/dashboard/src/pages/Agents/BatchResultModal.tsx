@@ -3,8 +3,8 @@ import { useIntl } from '@umijs/max';
 import { Alert, Button, Modal, Space, Table, Tag } from 'antd';
 import type { BatchSummary } from '@/services/wingman';
 
-// 批量操作结果：汇总 + 逐台明细（含离线/失败原因）。展示为纯受控组件，
-// 结果数据与关闭动作均来自父级。
+// Batch operation results: summary plus per-agent details (including offline/failure reasons).
+// Rendered as a purely controlled component; both result data and close action come from the parent.
 const BatchResultModal: React.FC<{
   result: BatchSummary | null;
   onClose: () => void;

@@ -1,6 +1,6 @@
 /**
- * @name 代理的配置
- * @see 在生产环境 代理是无法生效的，所以这里没有生产环境的配置
+ * @name proxy config
+ * @see Proxies don't work in production, so there is no production config here
  * -------------------------------
  * The agent cannot take effect in the production environment
  * so there is no configuration of the production environment
@@ -10,7 +10,7 @@
  * @doc https://umijs.org/docs/guides/proxy
  */
 export default {
-  // 本地开发代理到 Server 后端 API
+  // Local dev proxy to the server backend API
   dev: {
     '/api/': {
       target: 'http://localhost:9527',
@@ -19,7 +19,7 @@ export default {
   },
 
   /**
-   * @name 详细的代理配置
+   * @name detailed proxy config
    * @doc https://github.com/chimurai/http-proxy-middleware
    */
   test: {

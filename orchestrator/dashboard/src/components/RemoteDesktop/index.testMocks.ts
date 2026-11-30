@@ -1,21 +1,23 @@
 /**
- * guacamole-common-js 的 jest.mock 工厂内容（jsdom 无真实 WS）。
+ * Contents of the jest.mock factory for guacamole-common-js (jsdom has no real WS).
  *
- * 拆分前 guac mock 只在 index.test.tsx 里有一份；拆分后各测试文件统一以
+ * Before the split there was one guac mock in index.test.tsx only; after the
+ * split every test file reuses this module uniformly via:
  *   jest.mock('guacamole-common-js', () => {
  *     const m = require('./index.testMocks');
  *     return { __esModule: true, default: m.mocks, ...m.mocks };
  *   })
- * 复用本模块，mock 形状与拆分前逐字一致（named + default 双出口：
- * 组件源码 default 导入、测试读 named 句柄）。
+ * The mock shape is byte-for-byte identical to before the split (both named
+ * and default exports: component source imports default, tests read the
+ * named handles).
  */
 
-// 每个 Client 一个稳定 display 实例：测试要读 scale 调用断言缩放
+// One stable display instance per Client: tests read scale calls to assert scaling
 const makeDisplay = () => ({
   getElement: () => document.createElement('div'),
   getWidth: jest.fn(() => 1280),
   getHeight: jest.fn(() => 800),
-  // 1.5.0 的 scale 是方法（this.scale = function(scale)），赋值不生效
+  // In 1.5.0 scale is a method (this.scale = function(scale)); assignment won't work
   scale: jest.fn(),
   showCursor: jest.fn(),
   onresize: undefined as undefined | (() => void),
