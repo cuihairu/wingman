@@ -333,7 +333,7 @@ export default {
   'pages.adminRoles.assignedCount': '{count}টি অনুমতি বরাদ্দ করা হয়েছে',
   'pages.adminRoles.noCatalog': 'কোনো অনুমতি ক্যাটালগ নেই',
   'pages.adminRoles.selectPlaceholder': 'অনুমতি নির্বাচন করুন',
-  // ===== 监控 =====
+  // ===== Monitor =====
   'pages.monitor.title': 'গেম মনিটর',
   'pages.monitor.wsConnected': 'WebSocket সংযুক্ত',
   'pages.monitor.wsDisconnected': 'রিয়েলটাইম সংযোগ বিচ্ছিন্ন, পুনরায় সংযোগ করতে ক্লিক করুন',
@@ -398,7 +398,7 @@ export default {
   'pages.monitor.lastSeenSecondsAgo': '{seconds} সেকেন্ড আগে',
   'pages.monitor.lastSeenMinutesAgo': '{minutes} মিনিট আগে',
   'pages.monitor.lastSeenHoursAgo': '{hours} ঘণ্টা আগে',
-  // ===== 设置 =====
+  // ===== Settings =====
   'pages.settings.title': 'সার্ভার সেটিংস',
   'pages.settings.readOnlyTag': 'শুধুপাঠ্য (অ্যাডমিন প্রয়োজন)',
   'pages.settings.serverPort': 'HTTP পোর্ট (শুধুপাঠ্য)',

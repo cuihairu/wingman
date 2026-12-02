@@ -625,7 +625,7 @@ export default {
   'pages.adminRoles.assignedCount': '{count} permissions assigned',
   'pages.adminRoles.noCatalog': 'No permission catalog',
   'pages.adminRoles.selectPlaceholder': 'Select permissions',
-  // ===== 监控 =====
+  // ===== Monitor =====
   'pages.monitor.title': 'Game Monitor',
   'pages.monitor.wsConnected': 'WebSocket connected',
   'pages.monitor.wsDisconnected': 'Live connection lost, click to reconnect',
@@ -691,7 +691,7 @@ export default {
   'pages.monitor.lastSeenSecondsAgo': '{seconds}s ago',
   'pages.monitor.lastSeenMinutesAgo': '{minutes}m ago',
   'pages.monitor.lastSeenHoursAgo': '{hours}h ago',
-  // ===== 设置 =====
+  // ===== Settings =====
   'pages.settings.title': 'Server settings',
   'pages.settings.readOnlyTag': 'Read-only (admin required)',
   'pages.settings.serverPort': 'HTTP port (read-only)',

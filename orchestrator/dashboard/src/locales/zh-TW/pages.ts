@@ -65,7 +65,7 @@ export default {
   'pages.searchTable.batchDeletion': '批量刪除',
   'pages.searchTable.batchApproval': '批量審批',
 
-  // ===== 公共（跨頁面共享）=====
+  // ===== Common (shared across pages) =====
   'pages.common.cancel': '取消',
   'pages.common.save': '儲存',
   'pages.common.close': '關閉',
@@ -76,7 +76,7 @@ export default {
   'pages.common.success': '成功',
   'pages.common.failure': '失敗',
   'pages.common.total': '總數',
-  // ===== Agent 管理 =====
+  // ===== Agent management =====
   'pages.agents.title': 'Agent 管理',
   'pages.agents.subtitle': '監控與管理所有已註冊的 Agent',
   'pages.agents.realtimeConnected': '即時連線',
@@ -190,7 +190,7 @@ export default {
   'pages.agents.recordings.downloadFailed': '下載會話錄影失敗',
   'pages.agents.recordings.deleted': '已刪除 {name}',
   'pages.agents.recordings.deleteFailed': '刪除會話錄影失敗',
-  // ===== 腳本管理 =====
+  // ===== Scripts =====
   'pages.scripts.title': '腳本管理',
   'pages.scripts.create': '新增腳本',
   'pages.scripts.list': '腳本列表',
@@ -223,7 +223,7 @@ export default {
   'pages.scripts.nameRule': '腳本名稱必須以 .lua 結尾',
   'pages.scripts.descriptionPlaceholder': '請輸入腳本描述',
 
-  // ===== 工作流 =====
+  // ===== Workflows =====
   'pages.workflows.title': '工作流管理',
   'pages.workflows.subtitle': '建立和管理自動化工作流任務',
   'pages.workflows.realtimeConnected': '即時連線',
@@ -266,7 +266,7 @@ export default {
   'pages.workflows.stepDetails': '步驟詳情',
   'pages.workflows.runningNow': '工作流正在執行中',
   'pages.workflows.currentStep': '當前步驟: {step}',
-  // ===== 使用者管理 =====
+  // ===== User Management =====
   'pages.adminUsers.loadFailed': '載入使用者失敗',
   'pages.adminUsers.created': '使用者已建立',
   'pages.adminUsers.createFailed': '建立失敗',
@@ -297,7 +297,7 @@ export default {
   'pages.adminUsers.newPassword': '新密碼',
   'pages.adminUsers.newPasswordRequired': '請輸入新密碼',
   'pages.adminUsers.builtinRole': '{name} (內建)',
-  // ===== 角色管理 =====
+  // ===== Role Management =====
   'pages.adminRoles.loadFailed': '載入角色失敗',
   'pages.adminRoles.loadPermsFailed': '載入權限目錄失敗',
   'pages.adminRoles.created': '角色已建立',
@@ -324,7 +324,7 @@ export default {
   'pages.adminRoles.assignedCount': '已指派 {count} 項權限',
   'pages.adminRoles.noCatalog': '無權限目錄',
   'pages.adminRoles.selectPlaceholder': '選擇權限',
-  // ===== 监控 =====
+  // ===== Monitor =====
   'pages.monitor.title': '遊戲監控',
   'pages.monitor.wsConnected': 'WebSocket 已連線',
   'pages.monitor.wsDisconnected': '即時連線已斷開，點擊重連',
@@ -388,7 +388,7 @@ export default {
   'pages.monitor.lastSeenSecondsAgo': '{seconds} 秒前',
   'pages.monitor.lastSeenMinutesAgo': '{minutes} 分鐘前',
   'pages.monitor.lastSeenHoursAgo': '{hours} 小時前',
-  // ===== 设置 =====
+  // ===== Settings =====
   'pages.settings.title': '伺服器設定',
   'pages.settings.readOnlyTag': '唯讀（需管理員）',
   'pages.settings.serverPort': 'HTTP 連接埠（唯讀）',
@@ -405,7 +405,7 @@ export default {
   'pages.settings.saved': '設定已儲存',
   'pages.settings.saveFailed': '儲存失敗（可能需要管理員權限）',
 
-  // ===== 登入日誌 =====
+  // ===== Login Logs =====
   'pages.adminLoginLogs.title': '登入日誌',
   'pages.adminLoginLogs.actorPlaceholder': '操作者',
   'pages.adminLoginLogs.search': '搜尋',
@@ -421,7 +421,7 @@ export default {
   'pages.adminLoginLogs.colBrowser': '瀏覽器',
   'pages.adminLoginLogs.expandedBrowser': '瀏覽器：',
   'pages.adminLoginLogs.expandedUa': 'UA：',
-  // ===== 操作日誌 =====
+  // ===== Operation Logs =====
   'pages.adminOperationLogs.title': '操作日誌',
   'pages.adminOperationLogs.actorPlaceholder': '操作者',
   'pages.adminOperationLogs.search': '搜尋',
@@ -434,7 +434,7 @@ export default {
   'pages.adminOperationLogs.colAgent': 'Agent',
   'pages.adminOperationLogs.colWorkflow': '工作流',
   'pages.adminOperationLogs.colScriptPath': '腳本路徑',
-  // ===== 訊息中心 =====
+  // ===== Message Center =====
   'pages.accountMessages.title': '訊息中心',
   'pages.accountMessages.loadFailed': '載入訊息失敗',
   'pages.accountMessages.operationFailed': '操作失敗',
@@ -442,7 +442,7 @@ export default {
   'pages.accountMessages.empty': '暫無訊息',
   'pages.accountMessages.emptyUnread': '暫無未讀訊息',
   'pages.accountMessages.systemNotice': '系統通知',
-  // ===== 回饋中心 =====
+  // ===== Feedback Center =====
   'pages.supportFeedback.title': '回饋中心',
   'pages.supportFeedback.alertMessage': '提交後會產生站內訊息',
   'pages.supportFeedback.alertDescription':
@@ -465,7 +465,7 @@ export default {
   'pages.supportFeedback.submit': '提交回饋',
   'pages.supportFeedback.submitFailed': '提交失敗',
   'pages.supportFeedback.submitted': '回饋已提交',
-  // ===== Welcome 首頁 + 403/404 異常頁 + 登入 + Profile 頭像段（批 5）=====
+  // ===== Welcome home + 403/404 pages + Login + Profile avatar (batch 5) =====
   'pages.welcome.tagOrchestration': '多節點編排',
   'pages.welcome.tagWorkflow': '工作流引擎',
   'pages.welcome.tagMonitor': '即時監控',
@@ -533,7 +533,7 @@ export default {
   'profile.avatar.modal.invalid': '請輸入合法 URL',
   'profile.avatar.modal.placeholder': 'https://example.com/avatar.png',
 
-  // 團隊
+  // Teams
   'pages.teams.title': '團隊協作',
   'pages.teams.teamId': '團隊 ID',
   'pages.teams.name': '團隊名稱',

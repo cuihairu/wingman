@@ -334,7 +334,7 @@ export default {
   'pages.adminRoles.assignedCount': '{count} izin ditetapkan',
   'pages.adminRoles.noCatalog': 'Tidak ada katalog izin',
   'pages.adminRoles.selectPlaceholder': 'Pilih izin',
-  // ===== 监控 =====
+  // ===== Monitor =====
   'pages.monitor.title': 'Monitor Game',
   'pages.monitor.wsConnected': 'WebSocket terhubung',
   'pages.monitor.wsDisconnected': 'Koneksi realtime terputus, klik untuk menyambung ulang',
@@ -400,7 +400,7 @@ export default {
   'pages.monitor.lastSeenSecondsAgo': '{seconds} detik lalu',
   'pages.monitor.lastSeenMinutesAgo': '{minutes} menit lalu',
   'pages.monitor.lastSeenHoursAgo': '{hours} jam lalu',
-  // ===== 设置 =====
+  // ===== Settings =====
   'pages.settings.title': 'Pengaturan server',
   'pages.settings.readOnlyTag': 'Hanya baca (perlu admin)',
   'pages.settings.serverPort': 'Port HTTP (hanya baca)',

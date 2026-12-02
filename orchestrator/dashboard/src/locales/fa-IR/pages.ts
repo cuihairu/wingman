@@ -333,7 +333,7 @@ export default {
   'pages.adminRoles.assignedCount': '{count} دسترسی اختصاص یافته است',
   'pages.adminRoles.noCatalog': 'فهرست دسترسی‌ها خالی است',
   'pages.adminRoles.selectPlaceholder': 'انتخاب دسترسی‌ها',
-  // ===== 监控 =====
+  // ===== Monitor =====
   'pages.monitor.title': 'مانیتور بازی',
   'pages.monitor.wsConnected': 'WebSocket متصل است',
   'pages.monitor.wsDisconnected': 'اتصال زنده قطع شده است؛ برای اتصال مجدد کلیک کنید',
@@ -400,7 +400,7 @@ export default {
   'pages.monitor.lastSeenSecondsAgo': '{seconds} ثانیه پیش',
   'pages.monitor.lastSeenMinutesAgo': '{minutes} دقیقه پیش',
   'pages.monitor.lastSeenHoursAgo': '{hours} ساعت پیش',
-  // ===== 设置 =====
+  // ===== Settings =====
   'pages.settings.title': 'تنظیمات سرور',
   'pages.settings.readOnlyTag': 'فقط‌خواندنی (نیازمند مدیر)',
   'pages.settings.serverPort': 'پورت HTTP (فقط‌خواندنی)',

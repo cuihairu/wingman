@@ -337,7 +337,7 @@ export default {
   'pages.adminRoles.assignedCount': '{count} permissões atribuídas',
   'pages.adminRoles.noCatalog': 'Nenhum catálogo de permissões',
   'pages.adminRoles.selectPlaceholder': 'Selecionar permissões',
-  // ===== 监控 =====
+  // ===== Monitor =====
   'pages.monitor.title': 'Monitor de jogo',
   'pages.monitor.wsConnected': 'WebSocket conectado',
   'pages.monitor.wsDisconnected': 'Conexão em tempo real perdida, clique para reconectar',
@@ -407,7 +407,7 @@ export default {
   'pages.monitor.lastSeenSecondsAgo': '{seconds} s atrás',
   'pages.monitor.lastSeenMinutesAgo': '{minutes} min atrás',
   'pages.monitor.lastSeenHoursAgo': '{hours} h atrás',
-  // ===== 设置 =====
+  // ===== Settings =====
   'pages.settings.title': 'Configurações do servidor',
   'pages.settings.readOnlyTag': 'Somente leitura (requer administrador)',
   'pages.settings.serverPort': 'Porta HTTP (somente leitura)',

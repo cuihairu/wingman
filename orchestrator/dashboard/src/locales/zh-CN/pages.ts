@@ -341,7 +341,7 @@ export default {
   'pages.account.messages.mark.all.read': '全部标记已读',
   'pages.account.messages.marked.read': '已标记为已读',
 
-  // ===== 公共（跨页面共享）=====
+  // ===== Common (shared across pages) =====
   'pages.common.cancel': '取消',
   'pages.common.save': '保存',
   'pages.common.close': '关闭',
@@ -352,7 +352,7 @@ export default {
   'pages.common.success': '成功',
   'pages.common.failure': '失败',
   'pages.common.total': '总数',
-  // ===== Agent 管理 =====
+  // ===== Agent management =====
   'pages.agents.title': 'Agent 管理',
   'pages.agents.subtitle': '监控和管理所有已注册的 Agent',
   'pages.agents.realtimeConnected': '实时连接',
@@ -466,7 +466,7 @@ export default {
   'pages.agents.recordings.downloadFailed': '下载会话录像失败',
   'pages.agents.recordings.deleted': '已删除 {name}',
   'pages.agents.recordings.deleteFailed': '删除会话录像失败',
-  // ===== 脚本管理 =====
+  // ===== Scripts =====
   'pages.scripts.title': '脚本管理',
   'pages.scripts.create': '新建脚本',
   'pages.scripts.list': '脚本列表',
@@ -499,7 +499,7 @@ export default {
   'pages.scripts.nameRule': '脚本名称必须以 .lua 结尾',
   'pages.scripts.descriptionPlaceholder': '请输入脚本描述',
 
-  // ===== 工作流 =====
+  // ===== Workflows =====
   'pages.workflows.title': '工作流管理',
   'pages.workflows.subtitle': '创建和管理自动化工作流任务',
   'pages.workflows.realtimeConnected': '实时连接',
@@ -542,7 +542,7 @@ export default {
   'pages.workflows.stepDetails': '步骤详情',
   'pages.workflows.runningNow': '工作流正在运行中',
   'pages.workflows.currentStep': '当前步骤: {step}',
-  // ===== 用户管理 =====
+  // ===== User Management =====
   'pages.adminUsers.loadFailed': '加载用户失败',
   'pages.adminUsers.created': '用户已创建',
   'pages.adminUsers.createFailed': '创建失败',
@@ -573,7 +573,7 @@ export default {
   'pages.adminUsers.newPassword': '新密码',
   'pages.adminUsers.newPasswordRequired': '请输入新密码',
   'pages.adminUsers.builtinRole': '{name} (内置)',
-  // ===== 角色管理 =====
+  // ===== Role Management =====
   'pages.adminRoles.loadFailed': '加载角色失败',
   'pages.adminRoles.loadPermsFailed': '加载权限目录失败',
   'pages.adminRoles.created': '角色已创建',
@@ -600,7 +600,7 @@ export default {
   'pages.adminRoles.assignedCount': '已分配 {count} 项权限',
   'pages.adminRoles.noCatalog': '无权限目录',
   'pages.adminRoles.selectPlaceholder': '选择权限',
-  // ===== 监控 =====
+  // ===== Monitor =====
   'pages.monitor.title': '游戏监控',
   'pages.monitor.wsConnected': 'WebSocket 已连接',
   'pages.monitor.wsDisconnected': '实时连接已断开，点击重连',
@@ -664,7 +664,7 @@ export default {
   'pages.monitor.lastSeenSecondsAgo': '{seconds} 秒前',
   'pages.monitor.lastSeenMinutesAgo': '{minutes} 分钟前',
   'pages.monitor.lastSeenHoursAgo': '{hours} 小时前',
-  // ===== 设置 =====
+  // ===== Settings =====
   'pages.settings.title': '服务器设置',
   'pages.settings.readOnlyTag': '只读（需管理员）',
   'pages.settings.serverPort': 'HTTP 端口（只读）',
@@ -681,7 +681,7 @@ export default {
   'pages.settings.saved': '设置已保存',
   'pages.settings.saveFailed': '保存失败（可能需要管理员权限）',
 
-  // ===== 登录日志 =====
+  // ===== Login Logs =====
   'pages.adminLoginLogs.title': '登录日志',
   'pages.adminLoginLogs.actorPlaceholder': '操作者',
   'pages.adminLoginLogs.search': '搜索',
@@ -697,7 +697,7 @@ export default {
   'pages.adminLoginLogs.colBrowser': '浏览器',
   'pages.adminLoginLogs.expandedBrowser': '浏览器：',
   'pages.adminLoginLogs.expandedUa': 'UA：',
-  // ===== 操作日志 =====
+  // ===== Operation Logs =====
   'pages.adminOperationLogs.title': '操作日志',
   'pages.adminOperationLogs.actorPlaceholder': '操作者',
   'pages.adminOperationLogs.search': '搜索',
@@ -710,7 +710,7 @@ export default {
   'pages.adminOperationLogs.colAgent': 'Agent',
   'pages.adminOperationLogs.colWorkflow': '工作流',
   'pages.adminOperationLogs.colScriptPath': '脚本路径',
-  // ===== 消息中心 =====
+  // ===== Message Center =====
   'pages.accountMessages.title': '消息中心',
   'pages.accountMessages.loadFailed': '加载消息失败',
   'pages.accountMessages.operationFailed': '操作失败',
@@ -718,7 +718,7 @@ export default {
   'pages.accountMessages.empty': '暂无消息',
   'pages.accountMessages.emptyUnread': '暂无未读消息',
   'pages.accountMessages.systemNotice': '系统通知',
-  // ===== 反馈中心 =====
+  // ===== Feedback Center =====
   'pages.supportFeedback.title': '反馈中心',
   'pages.supportFeedback.alertMessage': '提交后会生成站内消息',
   'pages.supportFeedback.alertDescription':
@@ -741,7 +741,7 @@ export default {
   'pages.supportFeedback.submit': '提交反馈',
   'pages.supportFeedback.submitFailed': '提交失败',
   'pages.supportFeedback.submitted': '反馈已提交',
-  // ===== Welcome 首页 + 403/404 异常页 + 登录 + Profile 头像段（批 5）=====
+  // ===== Welcome home + 403/404 pages + Login + Profile avatar (batch 5) =====
   'pages.welcome.tagOrchestration': '多节点编排',
   'pages.welcome.tagWorkflow': '工作流引擎',
   'pages.welcome.tagMonitor': '实时监控',
@@ -827,7 +827,7 @@ export default {
   'pages.agentTokens.issuedAck': '我已保存',
   'pages.agentTokens.issuedWarning': '请立即复制保存——关闭后无法再次查看',
 
-  // 团队
+  // Teams
   'pages.teams.title': '团队协作',
   'pages.teams.teamId': '团队 ID',
   'pages.teams.name': '团队名称',

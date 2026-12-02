@@ -66,7 +66,7 @@ export default {
   'pages.searchTable.batchDeletion': 'バッチ削除',
   'pages.searchTable.batchApproval': 'バッチ承認',
 
-  // ===== 共通（ページ間共有）=====
+  // ===== Common (shared across pages) =====
   'pages.common.cancel': 'キャンセル',
   'pages.common.save': '保存',
   'pages.common.close': '閉じる',
@@ -77,7 +77,7 @@ export default {
   'pages.common.success': '成功',
   'pages.common.failure': '失敗',
   'pages.common.total': '合計',
-  // ===== Agent 管理 =====
+  // ===== Agent management =====
   'pages.agents.title': 'Agent 管理',
   'pages.agents.subtitle': '登録済みのすべての Agent を監視・管理',
   'pages.agents.realtimeConnected': 'リアルタイム接続',
@@ -271,7 +271,7 @@ export default {
   'pages.workflows.stepDetails': 'ステップ詳細',
   'pages.workflows.runningNow': 'ワークフローは実行中です',
   'pages.workflows.currentStep': '現在のステップ: {step}',
-  // ===== ユーザー管理 =====
+  // ===== User Management =====
   'pages.adminUsers.loadFailed': 'ユーザーの読み込みに失敗しました',
   'pages.adminUsers.created': 'ユーザーを作成しました',
   'pages.adminUsers.createFailed': '作成に失敗しました',
@@ -302,7 +302,7 @@ export default {
   'pages.adminUsers.newPassword': '新しいパスワード',
   'pages.adminUsers.newPasswordRequired': '新しいパスワードを入力してください',
   'pages.adminUsers.builtinRole': '{name} (組み込み)',
-  // ===== ロール管理 =====
+  // ===== Role Management =====
   'pages.adminRoles.loadFailed': 'ロールの読み込みに失敗しました',
   'pages.adminRoles.loadPermsFailed': '権限カタログの読み込みに失敗しました',
   'pages.adminRoles.created': 'ロールを作成しました',
@@ -330,7 +330,7 @@ export default {
   'pages.adminRoles.assignedCount': '{count} 件の権限を割り当て済み',
   'pages.adminRoles.noCatalog': '権限カタログがありません',
   'pages.adminRoles.selectPlaceholder': '権限を選択',
-  // ===== 监控 =====
+  // ===== Monitor =====
   'pages.monitor.title': 'ゲーム監視',
   'pages.monitor.wsConnected': 'WebSocket 接続中',
   'pages.monitor.wsDisconnected': 'リアルタイム接続が切断されました。クリックで再接続',
@@ -398,7 +398,7 @@ export default {
   'pages.monitor.lastSeenSecondsAgo': '{seconds} 秒前',
   'pages.monitor.lastSeenMinutesAgo': '{minutes} 分前',
   'pages.monitor.lastSeenHoursAgo': '{hours} 時間前',
-  // ===== 设置 =====
+  // ===== Settings =====
   'pages.settings.title': 'サーバー設定',
   'pages.settings.readOnlyTag': '読み取り専用（管理者が必要）',
   'pages.settings.serverPort': 'HTTP ポート（読み取り専用）',
@@ -415,7 +415,7 @@ export default {
   'pages.settings.saved': '設定を保存しました',
   'pages.settings.saveFailed': '保存に失敗しました（管理者権限が必要な可能性があります）',
 
-  // ===== ログイン履歴 =====
+  // ===== Login Logs =====
   'pages.adminLoginLogs.title': 'ログイン履歴',
   'pages.adminLoginLogs.actorPlaceholder': '操作者',
   'pages.adminLoginLogs.search': '検索',
@@ -431,7 +431,7 @@ export default {
   'pages.adminLoginLogs.colBrowser': 'ブラウザー',
   'pages.adminLoginLogs.expandedBrowser': 'ブラウザー：',
   'pages.adminLoginLogs.expandedUa': 'UA：',
-  // ===== 操作履歴 =====
+  // ===== Operation Logs =====
   'pages.adminOperationLogs.title': '操作履歴',
   'pages.adminOperationLogs.actorPlaceholder': '操作者',
   'pages.adminOperationLogs.search': '検索',
